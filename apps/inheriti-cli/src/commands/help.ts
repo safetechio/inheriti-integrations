@@ -86,7 +86,7 @@ function rawCommandUsage(topic: readonly string[], environmentVariables: Readonl
 Configure a SafeKey Agent, link it to your Inheriti® Business organisation, and manage its plan access.`,
     'safekey-agent init': `Usage: inheriti safekey-agent init DIRECTORY
 
-Create a starter with the bundled SafeKey Agent SDK in a new directory. Read the generated README.md for setup.`,
+Create a starter with the pinned SafeKey Agent SDK in a new directory. Read the generated README.md for setup.`,
     'safekey-agent setup': `Usage: inheriti safekey-agent setup DIRECTORY
 
 Configure a generated starter and create its private keys and data directory. Existing files are never overwritten.`,
