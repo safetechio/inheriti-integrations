@@ -1,5 +1,7 @@
 # Automation providers and runtime
 
+For new setup, resolve the [responsible member decision](automations.md#choose-the-responsible-member) before making connection, grant or workload changes.
+
 Read only the section for the workload that will actually execute the protected process. Use `inheriti help automations create`, `pair`, `setup`, and `runtime` for exact options in the installed build. Operator-side `gh`, `gcloud`, or AWS CLI authentication permits discovery and setup; the runtime identity must still be the identity configured on the connection. Discover only in the chosen account/profile and region or project, then pass that same context to the Inheriti® CLI. Offer safe names/IDs when several candidates exist and let the user choose; a single result is not an implicit selection. List and inspect only projected non-secret metadata; never print an unfiltered `describe-*` response or full workload configuration, which may contain environment values. For AWS, keep `AWS_PROFILE=PROFILE AWS_REGION=REGION` identical on every `aws` and `inheriti` subprocess, including preview and installation; for example, `AWS_PROFILE=PROFILE AWS_REGION=REGION inheriti automations setup ...`.
 
 ## GitHub Actions
@@ -18,7 +20,6 @@ Ask only questions not already answered by Business, the user, or verified metad
 - “Which GitHub environment and branch should be allowed?” Explain that these identify the trusted workload, rather than choosing `production` or `main` by default.
 - “Which plan fields does that job need, and which variable names does the application expect?” Resolve field selectors from safe plan metadata; never ask for their values.
 - “Should this run manually, on a schedule, or as part of the existing deployment?” Ask only when a trigger or execution step must be added; preserve an existing trigger unless a change is requested.
-- Ask for the responsible member only when absent or rejected by Business. Do not ask again for a supplied plan or connection.
 
 ### First connection and pairing
 
@@ -53,7 +54,7 @@ Execute only the authorized run and inspect its safe status plus plan/member log
 
 ### Reuse example
 
-User: “Use the Enterprise Safe plan in the existing deploy job in acme/payments. Business supplied connection C and member M.” Inspect C's GitHub trust and the plan grant. If its repository, environment, and workflow/ref match and C is verified, retain C, skip connection creation and pairing, and reuse an active matching grant. If the grant is missing, preview creating/activating it for M; do not silently replace a grant's responsible member. Inspect the deploy job, resolve only missing field mappings, generate usage with C explicitly, and preview the smallest workflow diff. If the actual job differs from C's trust, explain the mismatch and ask which target is intended instead of silently rebinding C.
+User: “Use the Enterprise Safe plan in the existing deploy job in acme/payments. Business supplied connection C and member M.” Resolve M's type using the [responsible member decision](automations.md#choose-the-responsible-member), then inspect C's GitHub trust and the plan grant. If its repository, environment, and workflow/ref match and C is verified, retain C, skip connection creation and pairing, and reuse an active matching grant. If the grant is missing, preview creating/activating it for M after verifying the prerequisites for the selected member type. Do not silently replace a grant's responsible member. Inspect the deploy job, resolve only missing field mappings, generate usage with C explicitly, and preview the smallest workflow diff. If the actual job differs from C's trust, explain the mismatch and ask which target is intended instead of silently rebinding C.
 
 ### Pairing and run recovery
 

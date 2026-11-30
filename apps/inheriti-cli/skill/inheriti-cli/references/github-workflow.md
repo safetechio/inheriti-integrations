@@ -2,6 +2,8 @@
 
 Use this only for a selected GitHub Actions automation. Carry forward any organisation, plan, field, responsible member, repository, workflow/ref, and job environment already selected in Business or supplied by the user; do not ask for them again. Keep the selected Business deployment and connection environment distinct from the GitHub job environment throughout inspection, connection creation, pairing, and protected execution.
 
+For new setup, apply the [responsible member decision](automations.md#choose-the-responsible-member) before creating the connection or applying workflow changes. When the user chooses SafeKey Agent, check its [plan and custody prerequisites](safekey-agent.md#configure-an-automation-with-safekey-agent) before granting access.
+
 ## Automatic setup from the project folder
 
 When the user identifies their current repository/project folder, derive its GitHub identity with the CLI; do not ask them to inspect workflows or type the repository name. Keep all selected toolbar values and follow the same separate stages as the manual guide:
@@ -11,7 +13,7 @@ When the user identifies their current repository/project folder, derive its Git
 
    During `--apply`, an interactive terminal shows the current setup step, elapsed time, and a GitHub run link once available. Redirected output shows one plain line per step. If pairing remains pending, rerun the same command to resume the saved attempt; do not dispatch a second job manually.
 3. After `VERIFIED`, use the separate `automations grant create --organization ORGANISATION_ID` and `grant activate --organization ORGANISATION_ID` commands with the selected plan, connection and responsible member. Preserve the same grant ID on retries: create succeeds again only when that exact ID, connection and member already have a `PENDING_VERIFICATION` or `ACTIVE` grant; activation succeeds again only when that exact grant is `ACTIVE`. Conflicting grants still need review. Let Business validate eligibility.
-4. Only after access is active, the generated workflow can run normally. The protected plan's usual SafeKey Mobile approval may still be required during that run. Do not dispatch protected usage merely to prove setup. Resolve its filename from the selected connection's trust, not unrelated creation-field state.
+4. Once access is active, verify that the protected workflow matches the chosen responsible member. For SafeKey Agent, use a CLI release with Agent material support and set `INHERITI_AUTOMATION_SAFEKEY_AGENT=1` in the environment of the step that runs the CLI for protected access. The plan's required approvals still apply. Do not dispatch protected usage merely to prove setup. Resolve its filename from the selected connection's trust, not unrelated creation-field state.
 
 An unrelated existing file, mismatched connection, missing verified release/permission or expired pairing stops the relevant stage; do not invent success or expand publication scope. Use the detailed steps below only when adapting an existing application workflow or troubleshooting. Do that inspection yourself rather than delegating file inspection or YAML editing back to the user.
 
