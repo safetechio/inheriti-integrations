@@ -1,20 +1,24 @@
 import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { lstat, mkdir, open, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { parseArgs } from 'node:util';
+import { BUILD_DEPLOYMENT } from '../configuration.js';
 import type { Terminal } from '../output.js';
+import { SafeKeyAgentPolicyCommand } from './safekey-agent-policy.js';
 
 export class SafeKeyAgentSetupCommand {
-  static readonly deployments = ['local', 'dev', 'stg', 'prod'];
-
   static async execute(args: string[], terminal: Terminal, usage: string): Promise<number> {
-    const options = this.parse(args);
-    if (!options) {
+    const [target] = args;
+    if (args.length !== 1 || !target?.trim() || target.startsWith('-')) {
       terminal.writeError(usage);
       return 1;
     }
+    const deployment = BUILD_DEPLOYMENT;
+    if (!deployment) {
+      terminal.writeError('SafeKey Agent setup requires an Inheriti® Business CLI build.');
+      return 1;
+    }
 
-    const directory = resolve(options.directory);
+    const directory = resolve(target);
     try {
       await this.checkStarter(directory);
     } catch {
@@ -46,10 +50,11 @@ export class SafeKeyAgentSetupCommand {
       const envFile = await open(env, 'wx', 0o600);
       createdEnv = true;
       try {
-        await envFile.writeFile(`SAFEKEY_AGENT_ENV=${options.deployment}\n`);
+        await envFile.writeFile(`SAFEKEY_AGENT_ENV=${deployment}\n`);
       } finally {
         await envFile.close();
       }
+      await SafeKeyAgentPolicyCommand.initialize(resolve(data, 'policy.json'));
     } catch {
       const cleanup = await Promise.allSettled([
         ...(createdEnv ? [rm(env)] : []),
@@ -62,27 +67,9 @@ export class SafeKeyAgentSetupCommand {
       return 1;
     }
 
-    terminal.write(`SafeKey Agent configured for ${options.deployment}. Read the starter README.md for deployment and linking.`);
+    terminal.write('SafeKey Agent configured. Read the starter README.md for deployment and linking.');
     terminal.write(`Wrapping key fingerprint: ${wrappingFingerprint}`);
     return 0;
-  }
-
-  private static parse(args: string[]): { directory: string; deployment: string } | undefined {
-    try {
-      const { positionals, values, tokens } = parseArgs({
-        args,
-        allowPositionals: true,
-        options: { env: { type: 'string' } },
-        tokens: true,
-      });
-      const [directory] = positionals;
-      const deployment = values.env;
-      if (positionals.length !== 1 || !directory?.trim() || !deployment || !this.deployments.includes(deployment) ||
-          tokens.filter((token) => token.kind === 'option').length !== 1) return undefined;
-      return { directory, deployment };
-    } catch {
-      return undefined;
-    }
   }
 
   private static async checkStarter(directory: string): Promise<void> {

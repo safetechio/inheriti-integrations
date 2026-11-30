@@ -6,21 +6,21 @@ SafeKey Agent keeps encrypted custody on the server you operate. Inheriti Busine
 
 Use Node.js 24 or Docker. This starter pins NestJS 12.6.3 and includes the SafeKey Agent SDK tarball it was generated with.
 
-On the server that will run the Agent, generate and configure the starter as the account that will own its files. Choose the Inheriti Business environment explicitly.
+On the server that will run the Agent, generate and configure the starter as the account that will own its files. Use the CLI build for your Inheriti Business environment.
 
 ```sh
 inheriti safekey-agent init ./my-agent
-inheriti safekey-agent setup ./my-agent --env prod
+inheriti safekey-agent setup ./my-agent
 cd ./my-agent
 ```
 
-Run `setup` once. It creates `.env`, private keys and an operator token in `keys/`, and a persistent `data/` directory. It prints the public wrapping key fingerprint. Save that fingerprint from the trusted Agent host for enrollment. For an existing installation, recover the fingerprint using the wrapping key on that host.
+Run `setup` once. It creates `.env`, private keys and an operator token in `keys/`, and a persistent `data/` directory with a Basic policy. It prints the public wrapping key fingerprint. Save that fingerprint from the trusted Agent host for enrollment. For an existing installation, recover the fingerprint using the wrapping key on that host.
 
 ```sh
 openssl pkey -in keys/wrapping.pem -pubout -outform DER | openssl dgst -sha256
 ```
 
-`SAFEKEY_AGENT_ENV` is the only required environment variable. The SDK uses it to select the Inheriti Business service. See `.env.example` for optional overrides. Keep `keys/` out of source control, restrict access to the runtime account, and preserve the same keys and data across restarts. A production secret manager may supply the files through a protected read-only mount.
+Setup writes `SAFEKEY_AGENT_ENV` into `.env`. The SDK uses it to select the Inheriti Business service. See `.env.example` for optional overrides. Keep `keys/` out of source control, restrict access to the runtime account, and preserve the same keys and data across restarts. A production secret manager may supply the files through a protected read-only mount.
 
 ### Node.js
 
@@ -64,7 +64,9 @@ Run enrollment again if the invitation expires. For an installation revision cha
 
 ## Set local custody and release policy
 
-Set `SAFEKEY_AGENT_POLICY_FILE` to the path of a JSON policy on the Agent host, or use `policy.json` in the Agent data directory. For Docker, mount the directory containing the policy and use its path inside the container. With no policy file, requests wait without approval. Review an Organisation Key custody claim in Business before adding its ID to the local policy.
+**Basic** is created by `setup` and accepts every request authorised by Inheriti Business. If you provision keys and settings manually, run `inheriti safekey-agent policy init ./data/policy.json` after creating the data directory. The Owner still sends the Organisation Key from Business, and the plan's required human approvals still apply.
+
+**Advanced** supports rules such as accepting requests only on workdays. Use `inheriti safekey-agent policy edit ./data/policy.json`, or generate a separate file with `policy init --mode advanced` and check it with `policy validate` before replacing the active policy. Set `SAFEKEY_AGENT_POLICY_FILE` to the path seen by the Agent process if you store the policy outside its data directory. For Docker, mount the directory containing the file. The Agent leaves requests pending if the policy file is missing. In Advanced, add an Organisation Key delivery request to `organisationKeyClaimIds` after reviewing it in Business.
 
 ```json
 {
@@ -94,7 +96,7 @@ Set `SAFEKEY_AGENT_POLICY_FILE` to the path of a JSON policy on the Agent host, 
 }
 ```
 
-Replace the ID placeholders with the UUIDs from Inheriti Business. Each release rule applies to the exact tenant, plan, connection, grant and stages listed in `match`. You can omit `schedule` for a rule that applies at any time. Schedules use the selected time zone, include the start and exclude the end. For a window crossing midnight, list the day on which it starts.
+Replace the ID placeholders with the UUIDs from Inheriti Business. Each release rule applies to the exact tenant, plan, connection, grant and stages listed in `match`. To apply a rule to all authorised release requests, replace the four IDs with `"scope": "all"` and retain the stages. Omit both `from` and `until` to cover the full days listed, or omit `schedule` to apply the rule at any time. Schedules use the selected time zone, include the start and exclude the end. For a window crossing midnight, list the day on which it starts.
 
 A matching `deny` takes precedence over `allow`. A `defer` leaves a pending request undecided until it can be evaluated again or it expires. An outside-window decision defaults to `defer`, and can be set to `deny` to reject a new request outside that window. The default decision for unmatched requests is `defer`, or you can set it to `deny`. An explicit denial does not revoke a request previously approved by Business.
 

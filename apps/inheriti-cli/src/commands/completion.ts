@@ -1,4 +1,3 @@
-import { SafeKeyAgentSetupCommand } from './safekey-agent-setup.js';
 import type { CliContext } from '../session.js';
 import type { Terminal } from '../output.js';
 import { COMPLETION_SHELLS, completionScript, type CompletionShell } from '../completion/shell.js';
@@ -116,11 +115,13 @@ function completionFor(context: Pick<CliContext, 'keyOwner'> | undefined, words:
       ['install', 'Recover or refresh installation configuration'], ['link', 'Use an existing invitation'],
       ['plan', 'Manage plan access'], ['status', 'Read starter status'], ['policy', 'Generate or edit a policy'],
     ) };
-    if (subcommand === 'policy' && rest.length === 1) return { kind: 'static', candidates: candidates(['init', 'Generate a policy'], ['edit', 'Open the policy editor']) };
+    if (subcommand === 'policy' && rest.length === 1) return { kind: 'static', candidates: candidates(['init', 'Generate a policy'], ['edit', 'Open the policy editor'], ['validate', 'Validate a policy file']) };
+    if (subcommand === 'policy' && rest[0] === 'init') {
+      const values = words.at(-2) === '--mode' ? ['basic', 'advanced'] : ['--mode', '--help'];
+      return { kind: 'static', candidates: values.map(value => ({ value })) };
+    }
     if (subcommand === 'plan' && rest.length === 1) return { kind: 'static', candidates: [{ value: 'grant-access' }] };
-    if (subcommand === 'setup' && words.at(-2) === '--env') return { kind: 'static', candidates: SafeKeyAgentSetupCommand.deployments.map((value) => ({ value })) };
     const options: Record<string, string[]> = {
-      setup: ['--env'],
       enroll: ['--url', '--label', '--organization', '--replace', '--operator-token-file', '--wrapping-key-file', '--data-dir'],
       install: ['--member', '--organization', '--wrapping-key-file', '--data-dir'],
       link: ['--url', '--enrollment-id', '--label', '--operator-token-file'],

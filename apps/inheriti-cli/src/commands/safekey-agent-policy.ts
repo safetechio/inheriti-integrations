@@ -3,22 +3,32 @@ import { once } from 'node:events';
 import { link, lstat, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import type { Terminal } from '../output.js';
 import { createNativeWindowSession } from '@safetech/inheriti-elements-core/node-base';
 
 const sizeLimit = 65_536;
 const emptyPolicy = JSON.stringify({ version: 1, defaultDecision: 'defer', rules: [] }, null, 2) + '\n';
+const basicPolicy = JSON.stringify({ version: 1, mode: 'basic' }, null, 2) + '\n';
 
 export class SafeKeyAgentPolicyCommand {
   static async execute(args: readonly string[], terminal: Terminal, usage: string, createWindow = createNativeWindowSession): Promise<number> {
-    const [action, file, ...rest] = args;
-    if ((action !== 'init' && action !== 'edit') || rest.length || file?.startsWith('-')) {
+    const options = this.options(args);
+    if (!options) {
       terminal.writeError(usage);
       return 1;
     }
+    const { action, file, mode } = options;
     const path = resolve(file ?? process.env.SAFEKEY_AGENT_POLICY_FILE ?? resolve(process.env.SAFEKEY_AGENT_DATA_DIR ?? './data', 'policy.json'));
     try {
-      if (action === 'init') await writeFile(path, emptyPolicy, { flag: 'wx', mode: 0o600 });
+      if (action === 'validate') {
+        const text = await this.read(path);
+        if (text === undefined) throw new Error('Policy file is missing.');
+        await this.parse(text);
+        terminal.write('SafeKey Agent policy is valid.');
+        return 0;
+      }
+      if (action === 'init') await this.initialize(path, mode);
       else {
         if (!terminal.interactive) {
           terminal.writeError('Policy editing requires an interactive terminal and a desktop window.');
@@ -31,8 +41,26 @@ export class SafeKeyAgentPolicyCommand {
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       terminal.writeError(code === 'EEXIST' ? 'The policy file already exists. Use policy edit to review and update it.'
-        : 'Could not save the SafeKey Agent policy. Check the path and permissions.');
+        : action === 'validate' ? 'Could not validate the SafeKey Agent policy. Check the file path and policy JSON.'
+          : 'Could not save the SafeKey Agent policy. Check the path and permissions.');
       return 1;
+    }
+  }
+
+  static async initialize(path: string, mode: 'basic' | 'advanced' = 'basic'): Promise<void> {
+    await this.save(path, undefined, mode === 'basic' ? basicPolicy : emptyPolicy);
+  }
+
+  private static options(args: readonly string[]) {
+    try {
+      const { positionals, values } = parseArgs({ args: [...args], allowPositionals: true, options: { mode: { type: 'string' } } });
+      const [action, file, ...rest] = positionals;
+      const { mode = 'basic' } = values;
+      if ((action !== 'init' && action !== 'edit' && action !== 'validate') || rest.length || file?.startsWith('-')
+        || (action !== 'init' && values.mode !== undefined) || (mode !== 'basic' && mode !== 'advanced')) return;
+      return { action, file, mode } as const;
+    } catch {
+      return undefined;
     }
   }
 
@@ -48,11 +76,16 @@ export class SafeKeyAgentPolicyCommand {
     return contents;
   }
 
-  private static async save(path: string, initial: string | undefined, text: string): Promise<void> {
+  private static async parse(text: string): Promise<unknown> {
     const { SafeKeyAgentPolicyDocument } = await import('@safetech/safekey-agent-sdk');
     if (Buffer.byteLength(text) > sizeLimit) throw new Error();
     const policy: unknown = JSON.parse(text);
     SafeKeyAgentPolicyDocument.parse(policy);
+    return policy;
+  }
+
+  private static async save(path: string, initial: string | undefined, text: string): Promise<void> {
+    const policy = await this.parse(text);
     const serialized = JSON.stringify(policy, null, 2) + '\n';
     if (Buffer.byteLength(serialized) > sizeLimit) throw new Error();
     const temporary = `${path}.${randomBytes(12).toString('hex')}.tmp`;

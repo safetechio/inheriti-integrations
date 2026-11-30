@@ -6,12 +6,16 @@ import { SafeKeyAgentPolicyCommand } from '../src/commands/safekey-agent-policy.
 
 const terminal = { write: vi.fn(), writeError: vi.fn(), interactive: true, stdoutIsTTY: true, columns: 80 };
 
-it('generates a private defer policy without replacing an existing file', async () => {
+it.each([
+  { args: [], expected: { version: 1, mode: 'basic' } },
+  { args: ['--mode', 'advanced'], expected: { version: 1, defaultDecision: 'defer', rules: [] } },
+])('generates and validates a private policy for init arguments $args', async ({ args, expected }) => {
   const directory = await mkdtemp(join(tmpdir(), 'agent-policy-'));
   const path = join(directory, 'policy.json');
   try {
-    expect(await SafeKeyAgentPolicyCommand.execute(['init', path], terminal, 'Usage')).toBe(0);
-    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ version: 1, defaultDecision: 'defer', rules: [] });
+    expect(await SafeKeyAgentPolicyCommand.execute(['init', path, ...args], terminal, 'Usage')).toBe(0);
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(expected);
+    expect(await SafeKeyAgentPolicyCommand.execute(['validate', path], terminal, 'Usage')).toBe(0);
     if (process.platform !== 'win32') expect((await stat(path)).mode & 0o777).toBe(0o600);
     expect(await SafeKeyAgentPolicyCommand.execute(['init', path], terminal, 'Usage')).toBe(1);
   } finally {

@@ -24,7 +24,7 @@ Plan creation, protected `.inheriti` copies, and Inheriti Workspace are currentl
 
 ## SafeKey Agent starter
 
-Run `inheriti safekey-agent init DIRECTORY` to generate a starter with its pinned SDK. Run `inheriti safekey-agent setup DIRECTORY --env DEPLOYMENT` to provision its local settings and keys. Use the generated README for Docker or Node.js deployment, including production secret mounts. Run `inheriti help safekey-agent` for the installed build's commands.
+Run `inheriti safekey-agent init DIRECTORY` to generate a starter with its pinned SDK. Run `inheriti safekey-agent setup DIRECTORY` to provision its settings and keys for the installed CLI's Inheriti Business deployment. Use the generated README for Docker or Node.js deployment, including production secret mounts. Run `inheriti help safekey-agent` for the installed build's commands.
 
 The bundled [SafeKey Agent operator guide](skill/inheriti-cli/references/safekey-agent.md) covers persistent storage, remote enrollment, local release policy, and how to check the installation and Automation Job separately.
 
