@@ -1,3 +1,4 @@
+import type { SafeKeyAgentEnvironment } from '@safetech/safekey-agent-sdk';
 import type { SecretRevealContext } from './session.js';
 import { automationIdentity } from './automation-identity.js';
 
@@ -40,12 +41,20 @@ export async function withAutomationSecrets<T>(
   environment: Readonly<Record<string, string | undefined>>,
   work: (context: SecretRevealContext) => Promise<T>,
   transport: Transport = fetch,
+  deployment?: SafeKeyAgentEnvironment,
 ): Promise<T> {
   const connectionId = environment.INHERITI_AUTOMATION_CONNECTION_ID;
   const audience = environment.INHERITI_AUTOMATION_AUDIENCE;
   const identity = automationIdentity(environment.INHERITI_AUTOMATION_PROVIDER);
   identity.validate(connectionId, audience, environment);
   const automationApiUrl = `${new URL(apiUrl).origin}/`;
+  const useAgent = environment.INHERITI_AUTOMATION_SAFEKEY_AGENT === '1';
+  const agentSdk = useAgent ? await import('@safetech/safekey-agent-sdk') : undefined;
+  if (agentSdk && (deployment === undefined ||
+      agentSdk.SafeKeyAgentDeployment.businessOrigin(deployment) !== new URL(automationApiUrl).origin)) {
+    throw new Error('automation_safekey_agent_environment_required');
+  }
+  let jobId: string | undefined;
   let bearer: string | undefined;
   let expiresAt = 0;
   let renewing: Promise<void> | undefined;
@@ -66,6 +75,12 @@ export async function withAutomationSecrets<T>(
       throw new Error('automation_job_response_invalid');
     const expiry = Date.parse(value.expiresAt);
     if (!Number.isFinite(expiry) || expiry <= Date.now()) throw new Error('automation_job_response_invalid');
+    if (useAgent) {
+      if (typeof value.jobId !== 'string' || (jobId !== undefined && jobId !== value.jobId)) {
+        throw new Error('automation_job_response_invalid');
+      }
+      jobId = value.jobId;
+    }
     bearer = value.sessionToken;
     expiresAt = expiry;
   };
@@ -80,7 +95,15 @@ export async function withAutomationSecrets<T>(
       return bearer;
     };
     const { createNodeAutomationRevealClient } = await import('@safetech/inheriti-elements-core/node-base');
-    const client = createNodeAutomationRevealClient({ apiUrl: automationApiUrl, getBearerToken, transport });
+    const agentMaterialSource = agentSdk && jobId && deployment
+      ? new agentSdk.HttpAutomationAgentMaterialSource(deployment, jobId, getBearerToken, transport)
+      : undefined;
+    const clientOptions = { apiUrl: automationApiUrl, getBearerToken, transport, agentMaterialSource };
+    const client = createNodeAutomationRevealClient(clientOptions);
+    if (agentMaterialSource &&
+      (!('supportsAgentMaterialSource' in client) || client.supportsAgentMaterialSource !== true)) {
+      throw new Error('automation_safekey_agent_sdk_update_required');
+    }
     const context: SecretRevealContext = {
       keyOwner: 'Organisation',
       core: {
@@ -92,14 +115,12 @@ export async function withAutomationSecrets<T>(
             throw new Error('automation_context_sdk_update_required');
           }
           const reveal = await client.openReveal(planId, options);
-          try {
-            const result = await workReveal(reveal);
-            await reveal.close('COMPLETED');
-            return result;
-          } catch (error) {
+          const result = await workReveal(reveal).catch(async (error: unknown) => {
             await reveal.close(options.signal?.aborted ? 'CANCELED' : 'ERROR');
             throw error;
-          }
+          });
+          await reveal.close('COMPLETED');
+          return result;
         },
       },
     };

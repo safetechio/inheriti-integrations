@@ -40,6 +40,8 @@ test('installs desktop CLI builds side by side in one npm prefix', () => {
     mkdirSync(xsel, { recursive: true });
     writeFileSync(join(xsel, 'xsel'), '');
     writeFileSync(join(skill, 'SKILL.md'), '---\nname: inheriti-cli\ndescription: Example\n---\nUse inheriti help.\n');
+    writeFileSync(join(dist, 'safekey-agent-starter.json'), '{".gitignore": "node_modules", "package-lock.json": "{}"}');
+    writeFileSync(join(dist, 'safetech-safekey-agent-sdk-0.1.0.tgz'), 'local SDK package');
     writeFileSync(join(dist, 'main.js'), '#!/usr/bin/env node\nimport { readFileSync } from "node:fs";\nif (process.argv[2] === "version") console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).version);\n');
     writeFileSync(join(root, 'package.json'), JSON.stringify({
       name: '@safetech/inheriti-cli', version: '1.2.3', type: 'module', bin: { inheriti: 'dist/main.js' }, dependencies: {},
@@ -71,7 +73,12 @@ test('installs desktop CLI builds side by side in one npm prefix', () => {
     if (windows) command(process.execPath, [join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), ...npmArgs]);
     else command('npm', npmArgs);
     const binaries = windows ? prefix : join(prefix, 'bin');
-    for (const [, , bin, , version] of sideBySide)
+    for (const [, , bin, , version] of sideBySide) {
       assert.equal(command(join(binaries, windows ? `${bin}.cmd` : bin), ['version']), version);
+      const installedDist = join(prefix, ...(windows ? [] : ['lib']), 'node_modules', '@safetech', bin.replace('inheriti', 'inheriti-cli'), 'dist');
+      assert.deepEqual(JSON.parse(readFileSync(join(installedDist, 'safekey-agent-starter.json'), 'utf8')),
+        { '.gitignore': 'node_modules', 'package-lock.json': '{}' });
+      assert.equal(readFileSync(join(installedDist, 'safetech-safekey-agent-sdk-0.1.0.tgz'), 'utf8'), 'local SDK package');
+    }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

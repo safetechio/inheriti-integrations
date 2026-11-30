@@ -55,6 +55,7 @@ ${CLI_COMMAND} <command>
   setup [--yes|--no-completion] [--shell bash|zsh|fish]
                      Enable shell autocomplete (Yes is the default)
   completion <shell> Print the tab-completion script for bash, zsh or fish
+  safekey-agent init|setup|enroll|install|plan|status|policy Manage a SafeKey Agent
   skill install      Choose Codex, Claude Code, both, or another skills folder
   update [--install] Check for a newer CLI build; install after confirmation
   version            Print the CLI version
@@ -70,16 +71,43 @@ ${configuration}`;
 
 export function commandUsage(topic: readonly string[], environmentVariables: Readonly<Record<string, string | undefined>>): string {
   const help = rawCommandUsage(topic, environmentVariables);
-  return help.replace(/(?<![\w./-])inheriti(?= (?:skill|login|logout|organizations|automations|plans|members|secrets|setup|completion|update|help)\b)/gu, CLI_COMMAND);
+  return help.replace(/(?<![\w./-])inheriti(?= (?:safekey-agent|skill|login|logout|organizations|automations|plans|members|secrets|setup|completion|update|help)\b)/gu, CLI_COMMAND);
 }
 
 function rawCommandUsage(topic: readonly string[], environmentVariables: Readonly<Record<string, string | undefined>>): string {
-  const command = topic.join(' ');
+  const command = topic.join(' ').replace(/^safekey-agent plan grant-access$/, 'safekey-agent plan');
   if (command === 'plans' && !Boolean(BUILD_DEPLOYMENT && CLI_FEATURE_FLAGS[BUILD_DEPLOYMENT].planCreation))
     return 'Usage: inheriti plans <list|show|logs|reveal|download|use|abort>';
   if (command === 'plans download' && !Boolean(BUILD_DEPLOYMENT && PROTECTED_FILE_FLAGS[BUILD_DEPLOYMENT]))
     return 'Usage: inheriti plans download [PLAN_ID] --asset CODE_OR_ID --output PATH\n\nAuthorize and save one media asset to a new file with owner-only permissions. Existing files are never overwritten.';
   const details: Readonly<Record<string, string>> = {
+    'safekey-agent': `Usage: inheriti safekey-agent <init|setup|enroll|install|link|plan|status|policy>
+
+Configure a SafeKey Agent, link it to your Inheriti® Business organisation, and manage its plan access.`,
+    'safekey-agent init': `Usage: inheriti safekey-agent init DIRECTORY
+
+Create a starter with the bundled SafeKey Agent SDK in a new directory. Read the generated README.md for setup.`,
+    'safekey-agent setup': `Usage: inheriti safekey-agent setup DIRECTORY --env local|dev|stg|prod
+
+Configure a generated starter and create its private keys and data directory. Existing files are never overwritten.`,
+    'safekey-agent enroll': `Usage: inheriti safekey-agent enroll DIRECTORY --url LOOPBACK_URL --label LABEL [--organization ID] [--replace MEMBER_ID] [--operator-token-file FILE] [--wrapping-key-file FILE] [--data-dir DIRECTORY]
+
+Sign in as an authorised Inheriti® Business administrator. Run on the host with the Agent running, verify the displayed comparison code, and save the linked installation configuration to the Agent's data directory.`,
+    'safekey-agent install': `Usage: inheriti safekey-agent install DIRECTORY --member MEMBER_ID [--organization ID] [--wrapping-key-file FILE] [--data-dir DIRECTORY]
+
+Recover the installation configuration for a linked Agent or refresh it after a revision change.`,
+    'safekey-agent plan': `Usage: inheriti safekey-agent plan grant-access --plan PLAN_ID --member MEMBER_ID [--organization ID]
+
+Grant direct access to an existing Inheriti® Business plan for a linked SafeKey Agent. The plan's edit approval requirements apply.`,
+    'safekey-agent link': `Usage: inheriti safekey-agent link --url LOOPBACK_URL --enrollment-id ID --label LABEL --operator-token-file FILE
+
+Send an existing invitation to the local Agent. The token is read from standard input. For new installations, use inheriti safekey-agent enroll.`,
+    'safekey-agent status': `Usage: inheriti safekey-agent status --url LOOPBACK_URL
+
+Read readiness from a running starter at an HTTP loopback origin, for example http://127.0.0.1:8080.`,
+    'safekey-agent policy': `Usage: inheriti safekey-agent policy <init|edit> [FILE]
+
+Generate a policy that defers all requests, or open a local editor to validate and save rules. The default is SAFEKEY_AGENT_POLICY_FILE or policy.json in the Agent data directory.`,
     skill: `Usage: inheriti skill install [--target codex|claude|all | --directory ABSOLUTE_PATH]\n\nChoose where to install the bundled agent skill. A terminal offers a selector; scripts must specify a target or directory.`,
     login: `Usage: inheriti login\n\nSign in using the system browser. Requires an interactive terminal.`,
     logout: `Usage: inheriti logout\n\nSign out and clear the locally stored operator session. This does not delete plans or plan data.`,

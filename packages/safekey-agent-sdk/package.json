@@ -1,0 +1,45 @@
+{
+  "name": "@safetech/safekey-agent-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./sqlite": {
+      "types": "./dist/modules/custody/infrastructure/sqlite-custody-store.d.ts",
+      "import": "./dist/modules/custody/infrastructure/sqlite-custody-store.js"
+    },
+    "./nestjs": {
+      "types": "./dist/infrastructure/nestjs/index.d.ts",
+      "import": "./dist/infrastructure/nestjs/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run --root . --config ../../vitest.config.ts",
+    "lint": "tsc -p tsconfig.json --noEmit && node ../../scripts/verify-boundaries.mjs ."
+  },
+  "dependencies": {
+    "uuid": "11.1.1"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "^12.6.3"
+  },
+  "peerDependenciesMeta": {
+    "@nestjs/common": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@nestjs/common": "12.6.3"
+  }
+}
