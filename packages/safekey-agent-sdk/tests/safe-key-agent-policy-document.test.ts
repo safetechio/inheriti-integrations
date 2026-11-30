@@ -11,6 +11,24 @@ const rule = { id: 'release', decision: 'allow', match: { ...scope, stages } };
 const weekday = { timezone: 'America/Lima', days: ['MON'], from: '09:00', until: '18:00' };
 
 describe('SafeKey Agent policy document', () => {
+  it('accepts release and key delivery requests with an explicit Basic policy', () => {
+    const policy = SafeKeyAgentPolicyDocument.parse({ version: 1, mode: 'basic' });
+    expect(policy.evaluate(release)).toBe(true);
+    expect(policy.evaluate({ kind: 'organization-key-custody', claim: { requestId: Id.generate() } })).toBe(true);
+    expect(() => SafeKeyAgentPolicyDocument.parse({ version: 1, mode: 'basic', rules: [] })).toThrow();
+  });
+
+  it('applies full workdays to all release scopes without accepting unrelated key delivery', () => {
+    const schedule = { timezone: 'America/Lima', days: ['MON', 'TUE', 'WED', 'THU', 'FRI'] };
+    const match = { scope: 'all', stages };
+    const policy = SafeKeyAgentPolicyDocument.parse({ version: 1, rules: [{ ...rule, match, schedule }] });
+    expect(policy.evaluate(release, new Date('2025-01-06T04:59:59Z'))).toBeUndefined();
+    expect(policy.evaluate(release, new Date('2025-01-06T05:00:00Z'))).toBe(true);
+    const anotherRelease = { ...release, request: { ...release.request, grantId: Id.generate() } };
+    expect(policy.evaluate(anotherRelease, new Date('2025-01-11T04:59:59Z'))).toBe(true);
+    expect(policy.evaluate(anotherRelease, new Date('2025-01-11T05:00:00Z'))).toBeUndefined();
+    expect(policy.evaluate({ kind: 'organization-key-custody', claim: { requestId: Id.generate() } })).toBeUndefined();
+  });
   it('retains explicit claims and exact legacy release permissions', () => {
     const requestId = Id.generate();
     const policy = SafeKeyAgentPolicyDocument.parse({ organisationKeyClaimIds: [requestId], releases: [rule.match] });
@@ -62,6 +80,8 @@ describe('SafeKey Agent policy document', () => {
       { ...rule, schedule: { ...weekday, days: ['MONDAY'] } },
       { ...rule, schedule: { ...weekday, from: '25:00' } },
       { ...rule, schedule: { ...weekday, from: weekday.until } },
+      { ...rule, schedule: { timezone: 'UTC', days: ['MON'], from: '09:00' } },
+      { ...rule, match: { ...rule.match, scope: 'all' } },
     ]) {
       expect(() => SafeKeyAgentPolicyDocument.parse({ version: 1, rules: [rule, { ...invalid, id: 'invalid' }] }))
         .toThrow('Invalid SafeKey Agent policy.');

@@ -5,11 +5,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { completeWords } from '../src/commands/completion.js';
 import { commandUsage } from '../src/commands/help.js';
 import { SafeKeyAgentCommand } from '../src/commands/safekey-agent.js';
 import { SafeKeyAgentEnrollmentCommand } from '../src/commands/safekey-agent-enrollment.js';
+
+const cliBuild = vi.hoisted(() => ({ deployment: 'prod' as string | undefined }));
+vi.mock('../src/configuration.js', async (original) => ({
+  ...(await original<object>()),
+  get BUILD_DEPLOYMENT() { return cliBuild.deployment; },
+}));
 
 const directories: string[] = [];
 const servers: ReturnType<typeof createServer>[] = [];
@@ -27,6 +33,7 @@ const directory = async () => {
   return path;
 };
 afterEach(async () => {
+  cliBuild.deployment = 'prod';
   await Promise.all(servers.splice(0).map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
   await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
@@ -52,14 +59,25 @@ describe('SafeKey Agent local commands', () => {
     expect(await readFile(join(output, '.gitignore'), 'utf8')).toBe('operator contents');
   });
 
-  it('documents setup and completes its deployment values without a CLI session', async () => {
+  it('documents setup without a deployment flag', async () => {
     const terminal = testTerminal();
-    expect(commandUsage(['safekey-agent', 'setup'], {})).toContain('setup DIRECTORY --env local|dev|stg|prod');
+    const usage = commandUsage(['safekey-agent', 'setup'], {});
+    expect(usage).toContain('setup DIRECTORY');
+    expect(usage).not.toContain('--env');
     await completeWords(undefined, terminal, ['safekey-agent', ''], {});
     expect(terminal.output).toContain('setup\tConfigure a generated starter');
     terminal.output.length = 0;
-    await completeWords(undefined, terminal, ['safekey-agent', 'setup', './agent', '--env', ''], {});
-    expect(terminal.output).toEqual(['local', 'dev', 'stg', 'prod'].map((value) => `${value}\t`));
+    await completeWords(undefined, terminal, ['safekey-agent', 'setup', './agent', '--'], {});
+    expect(terminal.output).toEqual(['--help\t']);
+  });
+
+  it.each(['local', 'dev', 'stg'])('writes the %s CLI build deployment into the starter', async (deployment) => {
+    cliBuild.deployment = deployment;
+    const root = await directory();
+    const starter = new URL('../../safekey-agent-starter/template/package.json', import.meta.url);
+    await writeFile(join(root, 'package.json'), await readFile(starter));
+    expect(await SafeKeyAgentCommand.execute(['setup', root], testTerminal(), 'Usage', pathToFileURL(`${root}/`))).toBe(0);
+    expect(await readFile(join(root, '.env'), 'utf8')).toBe(`SAFEKEY_AGENT_ENV=${deployment}\n`);
   });
 
   it('configures a generated starter with private files, without overwriting an existing setup', async () => {
@@ -70,20 +88,19 @@ describe('SafeKey Agent local commands', () => {
     const bundle = pathToFileURL(`${root}/`);
     const setup = (...args: string[]) => SafeKeyAgentCommand.execute(['setup', root, ...args], terminal, 'Usage', bundle);
 
-    expect(await setup()).toBe(1);
-    expect(await setup('--env', 'production')).toBe(1);
-    expect(await setup('--env', 'dev', '--env', 'prod')).toBe(1);
+    expect(await setup('--env', 'dev')).toBe(1);
     expect(await readdir(root)).toEqual(['package.json']);
 
     // Preserve an existing config and remove files created by the failed attempt.
     await writeFile(join(root, '.env'), 'CUSTOM_SETTING=1\n');
-    expect(await setup('--env', 'dev')).toBe(1);
+    expect(await setup()).toBe(1);
     expect(await readFile(join(root, '.env'), 'utf8')).toBe('CUSTOM_SETTING=1\n');
     expect((await readdir(root)).sort()).toEqual(['.env', 'package.json']);
     await rm(join(root, '.env'));
 
-    expect(await setup('--env', 'prod')).toBe(0);
+    expect(await setup()).toBe(0);
     expect(await readFile(join(root, '.env'), 'utf8')).toBe('SAFEKEY_AGENT_ENV=prod\n');
+    expect(JSON.parse(await readFile(join(root, 'data', 'policy.json'), 'utf8'))).toEqual({ version: 1, mode: 'basic' });
     const signing = await readFile(join(root, 'keys', 'signing.pem'));
     const wrapping = await readFile(join(root, 'keys', 'wrapping.pem'));
     const custody = await readFile(join(root, 'keys', 'custody-1.key'));
@@ -97,11 +114,11 @@ describe('SafeKey Agent local commands', () => {
     expect(operator).toMatch(/^[0-9a-f]{64}$/u);
     if (process.platform !== 'win32') {
       for (const path of ['keys', 'data']) expect((await stat(join(root, path))).mode & 0o777).toBe(0o700);
-      for (const path of ['.env', 'keys/signing.pem', 'keys/wrapping.pem', 'keys/custody-1.key', 'keys/operator-token']) {
+      for (const path of ['.env', 'keys/signing.pem', 'keys/wrapping.pem', 'keys/custody-1.key', 'keys/operator-token', 'data/policy.json']) {
         expect((await stat(join(root, path))).mode & 0o777).toBe(0o600);
       }
     }
-    expect(await setup('--env', 'dev')).toBe(1);
+    expect(await setup()).toBe(1);
     expect(await readFile(join(root, '.env'), 'utf8')).toBe('SAFEKEY_AGENT_ENV=prod\n');
     expect(await readFile(join(root, 'keys', 'operator-token'), 'utf8')).toBe(operator);
     expect([...terminal.output, ...terminal.errors].join('\n')).not.toContain(operator);
@@ -111,7 +128,7 @@ describe('SafeKey Agent local commands', () => {
     const root = await directory();
     await writeFile(join(root, 'package.json'), '{"name":"another-app"}');
     const terminal = testTerminal();
-    expect(await SafeKeyAgentCommand.execute(['setup', root, '--env', 'local'], terminal, 'Usage', pathToFileURL(`${root}/`))).toBe(1);
+    expect(await SafeKeyAgentCommand.execute(['setup', root], terminal, 'Usage', pathToFileURL(`${root}/`))).toBe(1);
     expect(await readdir(root)).toEqual(['package.json']);
   });
 

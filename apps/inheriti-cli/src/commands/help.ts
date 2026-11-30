@@ -87,7 +87,7 @@ Configure a SafeKey Agent, link it to your Inheriti® Business organisation, and
     'safekey-agent init': `Usage: inheriti safekey-agent init DIRECTORY
 
 Create a starter with the bundled SafeKey Agent SDK in a new directory. Read the generated README.md for setup.`,
-    'safekey-agent setup': `Usage: inheriti safekey-agent setup DIRECTORY --env local|dev|stg|prod
+    'safekey-agent setup': `Usage: inheriti safekey-agent setup DIRECTORY
 
 Configure a generated starter and create its private keys and data directory. Existing files are never overwritten.`,
     'safekey-agent enroll': `Usage: inheriti safekey-agent enroll DIRECTORY --url LOOPBACK_URL --label LABEL [--organization ID] [--replace MEMBER_ID] [--operator-token-file FILE] [--wrapping-key-file FILE] [--data-dir DIRECTORY]
@@ -105,9 +105,10 @@ Send an existing invitation to the local Agent. The token is read from standard 
     'safekey-agent status': `Usage: inheriti safekey-agent status --url LOOPBACK_URL
 
 Read readiness from a running starter at an HTTP loopback origin, for example http://127.0.0.1:8080.`,
-    'safekey-agent policy': `Usage: inheriti safekey-agent policy <init|edit> [FILE]
+    'safekey-agent policy': `Usage: inheriti safekey-agent policy init [FILE] [--mode basic|advanced]
+       inheriti safekey-agent policy <edit|validate> [FILE]
 
-Generate a policy that defers all requests, or open a local editor to validate and save rules. The default is SAFEKEY_AGENT_POLICY_FILE or policy.json in the Agent data directory.`,
+Basic is the default and accepts every request authorised by Inheriti Business. Advanced lets you set conditions such as a schedule. The default file is SAFEKEY_AGENT_POLICY_FILE or policy.json in the Agent data directory.`,
     skill: `Usage: inheriti skill install [--target codex|claude|all | --directory ABSOLUTE_PATH]\n\nChoose where to install the bundled agent skill. A terminal offers a selector; scripts must specify a target or directory.`,
     login: `Usage: inheriti login\n\nSign in using the system browser. Requires an interactive terminal.`,
     logout: `Usage: inheriti logout\n\nSign out and clear the locally stored operator session. This does not delete plans or plan data.`,

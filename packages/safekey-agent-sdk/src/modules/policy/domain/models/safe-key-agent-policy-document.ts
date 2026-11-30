@@ -15,7 +15,7 @@ type PolicyTarget =
   | { kind: 'organization-key-custody'; claim: { requestId: string } }
   | { kind: 'release'; request: Scope & { stage: Stage } };
 type Rule = {
-  match: Scope & { stages: readonly Stage[] };
+  match: (Scope | { scope: 'all' }) & { stages: readonly Stage[] };
   decision: Decision;
   schedule?: ReleaseSchedule;
 };
@@ -50,7 +50,7 @@ export class SafeKeyAgentPolicyDocument {
   private constructor(
     private readonly claimIds: readonly string[],
     private readonly rules: readonly Rule[],
-    private readonly defaultDecision: 'deny' | 'defer',
+    private readonly defaultDecision: Decision,
   ) {}
 
   static parse(input: unknown): SafeKeyAgentPolicyDocument {
@@ -68,7 +68,8 @@ export class SafeKeyAgentPolicyDocument {
     let decision: Decision | undefined;
     for (const rule of this.rules) {
       const { match, schedule } = rule;
-      if (!match.stages.includes(target.request.stage) || !scopeFields.every(field => match[field] === target.request[field])) continue;
+      if (!match.stages.includes(target.request.stage)) continue;
+      if (!('scope' in match) && !scopeFields.every(field => match[field] === target.request[field])) continue;
       const effect = schedule && !schedule.includes(now) ? schedule.outsideWindow : rule.decision;
       if (effect === 'deny') return false;
       if (effect === 'allow' || decision === undefined) decision = effect;
@@ -82,7 +83,12 @@ export class SafeKeyAgentPolicyDocument {
   }
 
   private static read(input: unknown): SafeKeyAgentPolicyDocument {
-    const policy = this.object(input, ['version', 'defaultDecision', 'organisationKeyClaimIds', 'rules', 'releases']);
+    const policy = this.object(input, ['version', 'mode', 'defaultDecision', 'organisationKeyClaimIds', 'rules', 'releases']);
+    if (Object.hasOwn(policy, 'mode')) {
+      this.object(policy, ['version', 'mode']);
+      if (policy.version !== 1 || policy.mode !== 'basic') throw new Error('Unsupported SafeKey Agent policy mode.');
+      return new SafeKeyAgentPolicyDocument([], [], 'allow');
+    }
     const claims = policy.organisationKeyClaimIds === undefined ? [] : this.values(policy.organisationKeyClaimIds).map(this.id);
     if (!Object.hasOwn(policy, 'version')) {
       this.object(policy, ['organisationKeyClaimIds', 'releases']);
@@ -98,7 +104,7 @@ export class SafeKeyAgentPolicyDocument {
       if (typeof id !== 'string' || !id.trim() || ids.has(id)
         || (decision !== 'allow' && decision !== 'deny' && decision !== 'defer')) throw new Error('Invalid policy rule.');
       ids.add(id);
-      return { decision, match: this.scope(match), ...(schedule === undefined ? {} : { schedule: this.schedule(schedule) }) };
+      return { decision, match: this.releaseMatch(match), ...(schedule === undefined ? {} : { schedule: this.schedule(schedule) }) };
     });
     return new SafeKeyAgentPolicyDocument(claims, rules, defaultDecision);
   }
@@ -110,8 +116,9 @@ export class SafeKeyAgentPolicyDocument {
       throw new Error('Invalid SafeKey Agent policy schedule.');
     }
     const weekdays = this.choices(raw.days, days);
-    const from = this.minutesOfDay(raw.from);
-    const until = this.minutesOfDay(raw.until);
+    const allDay = !Object.hasOwn(raw, 'from') && !Object.hasOwn(raw, 'until');
+    const from = allDay ? 0 : this.minutesOfDay(raw.from);
+    const until = allDay ? 24 * 60 : this.minutesOfDay(raw.until);
     if (from === until) throw new Error('Invalid SafeKey Agent policy schedule.');
     const clock = new Intl.DateTimeFormat('en-US', {
       timeZone: timezone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -126,7 +133,15 @@ export class SafeKeyAgentPolicyDocument {
     return Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
   }
 
-  private static scope(input: unknown): Rule['match'] {
+  private static releaseMatch(input: unknown): Rule['match'] {
+    const match = this.object(input, [...scopeFields, 'scope', 'stages']);
+    if (!Object.hasOwn(match, 'scope')) return this.scope(match);
+    this.object(match, ['scope', 'stages']);
+    if (match.scope !== 'all') throw new Error('Invalid release rule scope.');
+    return { scope: 'all', stages: this.choices(match.stages, stages) };
+  }
+
+  private static scope(input: unknown): Scope & { stages: readonly Stage[] } {
     const match = this.object(input, [...scopeFields, 'stages']);
     return {
       tenantId: this.id(match.tenantId),
