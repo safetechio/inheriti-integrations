@@ -4,7 +4,7 @@ SafeKey Agent keeps encrypted custody on the server you operate. Inheriti Busine
 
 ## Boot the Agent
 
-Use Node.js 24 or Docker. This starter pins NestJS 12.6.3 and includes the SafeKey Agent SDK tarball it was generated with.
+Use Node.js 24 or Docker. This starter pins NestJS 12.6.3 and a versioned SafeKey Agent SDK tarball from GitHub Releases. npm verifies the SDK against the integrity recorded in `package-lock.json`. If the starter has a `vendor/` directory, keep it with the project to install the bundled SDK for local testing.
 
 On the server that will run the Agent, generate and configure the starter as the account that will own its files. Use the CLI build for your Inheriti Business environment.
 

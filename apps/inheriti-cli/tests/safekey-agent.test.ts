@@ -20,7 +20,8 @@ vi.mock('../src/configuration.js', async (original) => ({
 const directories: string[] = [];
 const servers: ReturnType<typeof createServer>[] = [];
 const enrollmentId = '861b6cc1-8b60-4549-8ec4-7bbf54431073';
-const sdk = 'safetech-safekey-agent-sdk-0.1.0.tgz';
+const sdk = 'safetech-safekey-agent-sdk-1.2.3-dev.1.tgz';
+const starterManifest = (dependency: string) => JSON.stringify({ dependencies: { '@safetech/safekey-agent-sdk': dependency } });
 const testTerminal = () => {
   const output: string[] = [];
   const errors: string[] = [];
@@ -45,6 +46,7 @@ describe('SafeKey Agent local commands', () => {
     await mkdir(assets);
     await writeFile(join(assets, 'safekey-agent-starter.json'), JSON.stringify({
       '.gitignore': 'node_modules\n', 'package-lock.json': '{}', 'src/index.js': 'export {};',
+      'package.json': starterManifest(`file:vendor/${sdk}`),
     }));
     await writeFile(join(assets, sdk), 'packed sdk');
     const terminal = testTerminal();
@@ -57,6 +59,29 @@ describe('SafeKey Agent local commands', () => {
     await writeFile(join(output, '.gitignore'), 'operator contents');
     expect(await SafeKeyAgentCommand.execute(['init', output], terminal, 'Usage', bundle)).toBe(1);
     expect(await readFile(join(output, '.gitignore'), 'utf8')).toBe('operator contents');
+  });
+
+  it('generates a release-pinned starter without a bundled tarball', async () => {
+    const root = await directory();
+    const asset = 'https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v0.1.0/safetech-safekey-agent-sdk-0.1.0.tgz';
+    const manifest = starterManifest(asset);
+    await writeFile(join(root, 'safekey-agent-starter.json'), JSON.stringify({
+      'package.json': manifest, 'package-lock.json': '{}',
+    }));
+    const output = join(root, 'starter');
+    expect(await SafeKeyAgentCommand.execute(['init', output], testTerminal(), 'Usage', pathToFileURL(`${root}/`))).toBe(0);
+    expect(await readFile(join(output, 'package.json'), 'utf8')).toBe(manifest);
+    expect((await readdir(output)).sort()).toEqual(['package-lock.json', 'package.json']);
+  });
+
+  it('rejects a local tarball path outside the bundle before creating the destination', async () => {
+    const root = await directory();
+    await writeFile(join(root, 'safekey-agent-starter.json'), JSON.stringify({
+      'package.json': starterManifest(`file:vendor/../${sdk}`),
+    }));
+    const output = join(root, 'starter');
+    expect(await SafeKeyAgentCommand.execute(['init', output], testTerminal(), 'Usage', pathToFileURL(`${root}/`))).toBe(1);
+    expect(await readdir(root)).toEqual(['safekey-agent-starter.json']);
   });
 
   it('documents setup without a deployment flag', async () => {

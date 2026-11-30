@@ -7,7 +7,7 @@ import type { Terminal } from '../output.js';
 import { SafeKeyAgentPolicyCommand } from './safekey-agent-policy.js';
 import { SafeKeyAgentSetupCommand } from './safekey-agent-setup.js';
 
-const sdkTarball = 'safetech-safekey-agent-sdk-0.1.0.tgz';
+const vendorPathPattern = /^file:vendor\/(safetech-safekey-agent-sdk-\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?\.tgz)$/u;
 const maxTokenLength = 4096;
 const agentStatuses = ['starting', 'unlinked', 'ready', 'degraded', 'stopped'];
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/u;
@@ -129,9 +129,14 @@ export class SafeKeyAgentCommand {
   private static async init(directory: string, terminal: Terminal, bundle: URL): Promise<number> {
     const target = resolve(directory);
     try {
-      const entries = Object.entries<unknown>(JSON.parse(await readFile(new URL('safekey-agent-starter.json', bundle), 'utf8')));
-      const sdk = new URL(sdkTarball, bundle);
-      if (!(await stat(sdk)).isFile()) throw new Error();
+      const starter = JSON.parse(await readFile(new URL('safekey-agent-starter.json', bundle), 'utf8'));
+      const dependency: unknown = JSON.parse(starter['package.json']).dependencies?.['@safetech/safekey-agent-sdk'];
+      if (typeof dependency !== 'string') throw new Error();
+      const sdkTarball = vendorPathPattern.exec(dependency)?.[1];
+      if (dependency.startsWith('file:') && !sdkTarball) throw new Error();
+      const sdk = sdkTarball && new URL(encodeURIComponent(sdkTarball), bundle);
+      if (sdk && !(await stat(sdk)).isFile()) throw new Error();
+      const entries = Object.entries<unknown>(starter);
       const files = entries.map(([name, contents]) => {
         const file = resolve(target, name);
         if (!file.startsWith(`${target}${sep}`) || typeof contents !== 'string') throw new Error();
@@ -142,8 +147,10 @@ export class SafeKeyAgentCommand {
         await mkdir(dirname(file), { recursive: true });
         await writeFile(file, contents, { flag: 'wx' });
       }
-      await mkdir(resolve(target, 'vendor'), { recursive: true });
-      await copyFile(sdk, resolve(target, 'vendor', sdkTarball), constants.COPYFILE_EXCL);
+      if (sdk && sdkTarball) {
+        await mkdir(resolve(target, 'vendor'), { recursive: true });
+        await copyFile(sdk, resolve(target, 'vendor', sdkTarball), constants.COPYFILE_EXCL);
+      }
       terminal.write('Created the SafeKey Agent starter. Open its README.md for setup instructions.');
       return 0;
     } catch (error) {
