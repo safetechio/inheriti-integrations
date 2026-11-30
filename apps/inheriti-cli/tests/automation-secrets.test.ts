@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { automationConfigurationComplete, pairAutomationIdentity, withAutomationSecrets } from '../src/automation-secrets.js';
-import { generateKeyPairSync, verify } from 'node:crypto';
+import { generateKeyPairSync, randomUUID, verify } from 'node:crypto';
 import { mkdtemp, writeFile, chmod, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,6 +43,30 @@ describe('automation context SDK compatibility', () => {
     }
     expect(String(transport.mock.calls.at(-1)?.[0])).toContain('/automation/jobs/end');
   });
+});
+
+it('requires the Agent-capable Client SDK before opening a service reveal', async () => {
+  const jobId = randomUUID();
+  const openReveal = vi.fn();
+  clientFactory.mockReturnValue({ getPlan: vi.fn(), openReveal });
+  const transport = vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'token.actions.githubusercontent.com') return Response.json({ value: 'proof' });
+    if (url.pathname.endsWith('/end')) return Response.json({ ok: true });
+    return Response.json({ ok: true, result: {
+      jobId, sessionToken: 'job-token', expiresAt: new Date(Date.now() + 120_000).toISOString(),
+    } });
+  });
+  const work = vi.fn();
+  await expect(withAutomationSecrets('https://business-api-dev.inheriti.com', {
+    ...environment, INHERITI_AUTOMATION_SAFEKEY_AGENT: '1',
+  }, work, transport, 'dev')).rejects.toThrow('automation_safekey_agent_sdk_update_required');
+  expect(clientFactory).toHaveBeenLastCalledWith(expect.objectContaining({
+    agentMaterialSource: expect.objectContaining({ acquire: expect.any(Function) }),
+  }));
+  expect(work).not.toHaveBeenCalled();
+  expect(openReveal).not.toHaveBeenCalled();
+  expect(String(transport.mock.calls.at(-1)?.[0])).toContain('/automation/jobs/end');
 });
 
 describe('workload identity pairing', () => {

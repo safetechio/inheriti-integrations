@@ -37,6 +37,9 @@ import { plans } from './commands/plan-command.js';
 import { isExplicitAutomationDenial, messageFor, providerDiagnosticFor, MESSAGES } from './commands/errors.js';
 import { CLI_FEATURE_FLAGS } from './feature-flags.js';
 import { openInheritiFile, PROTECTED_FILE_FLAGS } from '@safetech/inheriti-elements-core/node-base';
+import { SafeKeyAgentCommand } from './commands/safekey-agent.js';
+import { SafeKeyAgentEnrollmentCommand } from './commands/safekey-agent-enrollment.js';
+import { SafeKeyAgentPlanAccessCommand } from './commands/safekey-agent-plan-access.js';
 import { installSkill, readSkillChoice } from './commands/skill.js';
 
 export async function run(
@@ -63,6 +66,12 @@ export async function run(
   // Printing a script needs no configuration, and must work before the CLI is ever configured.
   if (command === 'setup') return await setup(rest, environmentVariables, terminal);
   if (command === 'completion') return printCompletionScript(terminal, rest[0]);
+  if (command === '__complete' && (rest.length <= 1 || rest[0] === 'safekey-agent'))
+    return await completeWords(undefined, terminal, rest, environmentVariables);
+  const managesAgentInBusiness = command === 'safekey-agent' && ['enroll', 'install', 'plan'].includes(rest[0] ?? '');
+  if (command === 'safekey-agent' && !managesAgentInBusiness) return await SafeKeyAgentCommand.execute(rest, terminal,
+    commandUsage(['safekey-agent', ...(['init', 'setup', 'link', 'status', 'policy'].includes(rest[0] ?? '') ? rest.slice(0, 1) : [])], environmentVariables),
+    new URL('.', import.meta.url));
   if (command === 'skill') return rest[0] === 'install'
     ? installSkill(fileURLToPath(new URL('..', import.meta.url)), environmentVariables, terminal, rest.slice(1))
     : (terminal.writeError(commandUsage(['skill'], environmentVariables)), 1);
@@ -110,7 +119,8 @@ export async function run(
       if ((separator < 0 ? rest : rest.slice(0, separator)).includes('--organization'))
         throw new Error('automation_organization_option_forbidden');
       return await withAutomationSecrets(configuration.apiUrl, environmentVariables,
-        (workload) => secrets(workload, terminal, rest, async (id) => requiredAutomationPlanId(id), true, environmentVariables));
+        (workload) => secrets(workload, terminal, rest, async (id) => requiredAutomationPlanId(id), true, environmentVariables),
+        undefined, configuration.deployment);
     }
     const context = createCliContext(configuration, defaultSessionPath(environmentVariables));
     if (command === 'update') {
@@ -120,11 +130,29 @@ export async function run(
     }
     // shortcut: older installed clients cannot be blocked here, add server enforcement after OAuth clients are separated.
     if (configuration.business && BUILD_DEPLOYMENT &&
-        ['organizations', 'plans', 'secrets', 'members', 'automations'].includes(command) &&
+        (managesAgentInBusiness || ['organizations', 'plans', 'secrets', 'members', 'automations'].includes(command)) &&
         !(command === 'plans' && rest[0] === 'abort') &&
         !(command === 'automations' && (rest[0] === 'runtime' || (rest[0] === 'pair' && rest[1] === 'redeem')))) {
       const status = await requireCliUpdate(context, terminal, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
       if (status !== 0) return 1;
+    }
+    if (managesAgentInBusiness) {
+      if (!configuration.business) { terminal.writeError(MESSAGES.business_context_required!); return 1; }
+      const parsed = extractOrganization(rest);
+      if ('error' in parsed) { terminal.writeError(parsed.error); return 1; }
+      const organization = await selectedOrganization(context, configuration, defaultConfigurationPath(environmentVariables), terminal, parsed.organizationId);
+      const scoped = createCliContext(configuration, defaultSessionPath(environmentVariables), organization.id);
+      const agentContext = {
+        apiUrl: configuration.apiUrl,
+        environment: configuration.environment,
+        organizationId: organization.id,
+        organizationName: organization.name,
+        getBearerToken: () => scoped.core.getAccessToken(),
+      };
+      const help = commandUsage(['safekey-agent', rest[0]!], environmentVariables);
+      return rest[0] === 'plan'
+        ? await SafeKeyAgentPlanAccessCommand.execute(parsed.argv.slice(1), terminal, agentContext, help)
+        : await SafeKeyAgentEnrollmentCommand.execute(parsed.argv, terminal, help, agentContext);
     }
     if (command === 'organizations') {
       if (!configuration.business) { terminal.writeError(MESSAGES.business_context_required!); return 1; }
@@ -286,7 +314,7 @@ if (isEntrypoint) {
       }
     }
   } else if (argv[0] && argv[0] !== '__skill-install' && argv[0] !== 'skill' &&
-      !['--help', 'help', '--version', 'version', 'completion', '__complete', 'setup'].includes(argv[0])) {
+      !['--help', 'help', '--version', 'version', 'completion', '__complete', 'setup', 'safekey-agent'].includes(argv[0])) {
     await installSkill(fileURLToPath(new URL('..', import.meta.url)), process.env, terminal, [], true);
   }
   if (argv[0] !== '__skill-install') process.exitCode = await run(argv, process.env, terminal);

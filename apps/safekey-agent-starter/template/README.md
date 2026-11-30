@@ -1,0 +1,107 @@
+# SafeKey Agent
+
+SafeKey Agent keeps encrypted custody on the server you operate. Inheriti Business owns installation and grant authorization. Use a separate process for the Automation Job that consumes the authorised material.
+
+## Boot the Agent
+
+Use Node.js 24 or Docker. This starter pins NestJS 12.6.3 and includes the SafeKey Agent SDK tarball it was generated with.
+
+On the server that will run the Agent, generate and configure the starter as the account that will own its files. Choose the Inheriti Business environment explicitly.
+
+```sh
+inheriti safekey-agent init ./my-agent
+inheriti safekey-agent setup ./my-agent --env prod
+cd ./my-agent
+```
+
+Run `setup` once. It creates `.env`, private keys and an operator token in `keys/`, and a persistent `data/` directory. It prints the public wrapping key fingerprint. Save that fingerprint from the trusted Agent host for enrollment. For an existing installation, recover the fingerprint using the wrapping key on that host.
+
+```sh
+openssl pkey -in keys/wrapping.pem -pubout -outform DER | openssl dgst -sha256
+```
+
+`SAFEKEY_AGENT_ENV` is the only required environment variable. The SDK uses it to select the Inheriti Business service. See `.env.example` for optional overrides. Keep `keys/` out of source control, restrict access to the runtime account, and preserve the same keys and data across restarts. A production secret manager may supply the files through a protected read-only mount.
+
+### Node.js
+
+```sh
+npm ci
+npm run build
+node --env-file=.env dist/main.js
+```
+
+### Docker
+
+Run these commands as the non-root host account that ran `setup`. Matching its UID and GID gives the container access to the private bind mounts.
+
+```sh
+docker build -t safekey-agent:0.1.0 .
+docker run -d --name safekey-agent --restart unless-stopped \
+  --user "$(id -u):$(id -g)" \
+  --env-file .env \
+  -p 127.0.0.1:8080:8080 \
+  --mount type=bind,src="$PWD/data",dst=/data \
+  --mount type=bind,src="$PWD/keys",dst=/run/keys,readonly \
+  safekey-agent:0.1.0
+```
+
+The image defaults to user `node` (UID 1000) when `--user` is omitted. With externally provisioned mounts, give the actual runtime user read access to keys and write access to its persistent data. Keep the published operator port on host loopback. For the Linux E2E harness using `local`, replace `-p` with `--network host -e SAFEKEY_AGENT_BIND_HOST=127.0.0.1`.
+
+## Link and check status
+
+On the Agent host, sign in to the Inheriti CLI as an authorised Business administrator. Select the organisation and run enrollment with the starter running and its operator port on loopback.
+
+```sh
+inheriti login
+inheriti organizations use ORGANIZATION_ID
+inheriti safekey-agent enroll . --url http://127.0.0.1:8080 --label 'Customer Agent'
+inheriti safekey-agent status --url http://127.0.0.1:8080
+```
+
+Inspect the organisation and Agent shown in the terminal and enter the eight-digit comparison code. The CLI verifies the receiving key against the trusted host key, confirms the link, and saves `data/installation.json`. The Agent picks it up on its next poll. Give the Agent direct access to a plan with `inheriti safekey-agent plan grant-access --plan PLAN_ID --member MEMBER_ID`. The plan's edit approvals apply. The Owner still delivers the Organisation Key in Inheriti Business.
+
+Run enrollment again if the invitation expires. For an installation revision change, run `inheriti safekey-agent install . --member MEMBER_ID` and review which grants and key deliveries must be restored. `GET /health` checks the process. `GET /status` reports whether the Agent reached Inheriti Business and processed a poll for its configured installation.
+
+## Set local custody and release policy
+
+Set `SAFEKEY_AGENT_POLICY_FILE` to the path of a JSON policy on the Agent host, or use `policy.json` in the Agent data directory. For Docker, mount the directory containing the policy and use its path inside the container. With no policy file, requests wait without approval. Review an Organisation Key custody claim in Business before adding its ID to the local policy.
+
+```json
+{
+  "version": 1,
+  "defaultDecision": "defer",
+  "organisationKeyClaimIds": ["CLAIM_ID"],
+  "rules": [
+    {
+      "id": "workday-release",
+      "decision": "allow",
+      "match": {
+        "tenantId": "TENANT_ID",
+        "planId": "PLAN_ID",
+        "connectionId": "CONNECTION_ID",
+        "grantId": "GRANT_ID",
+        "stages": ["AGENT_AUTHENTICATION", "ORGANISATION_KEY", "CUSTODIAN_SHARE_CLAIM", "CUSTODIAN_SHARE"]
+      },
+      "schedule": {
+        "timezone": "America/Lima",
+        "days": ["MON", "TUE", "WED", "THU", "FRI"],
+        "from": "09:00",
+        "until": "18:00",
+        "outsideWindow": "defer"
+      }
+    }
+  ]
+}
+```
+
+Replace the ID placeholders with the UUIDs from Inheriti Business. Each release rule applies to the exact tenant, plan, connection, grant and stages listed in `match`. You can omit `schedule` for a rule that applies at any time. Schedules use the selected time zone, include the start and exclude the end. For a window crossing midnight, list the day on which it starts.
+
+A matching `deny` takes precedence over `allow`. A `defer` leaves a pending request undecided until it can be evaluated again or it expires. An outside-window decision defaults to `defer`, and can be set to `deny` to reject a new request outside that window. The default decision for unmatched requests is `defer`, or you can set it to `deny`. An explicit denial does not revoke a request previously approved by Business.
+
+Existing policies with `organisationKeyClaimIds` and an unversioned `releases` list still work. The Agent reloads its policy as requests arrive. Replace the file atomically and keep it writable only by trusted operators. Invalid configuration stops policy evaluation until corrected. Business validates the current grant, installation, recipient and any human approvals required by the plan.
+
+## Replace SQLite or upgrade
+
+Implement the SDK's public `CustodyStore` contract and pass your instance as `custodyStore` to `SafeKeyAgentModule.register` in `src/main.ts`. The default is a SQLite database on the persistent volume. The service encrypts material before passing it to the store. An adapter must implement durable insert-if-absent, read-back and confirmation semantics.
+
+Back up your data volume together with access to the relevant key versions. To rotate the current custody key, provision `custody-VERSION.key` and set `SAFEKEY_AGENT_CUSTODY_KEY_VERSION` to `VERSION`. Keep older versions available for existing ciphertext. For an SDK upgrade, obtain the approved versioned tarball, update the dependency and lockfile, build, and replace the container with the same volume and runtime keys.

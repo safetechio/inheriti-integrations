@@ -20,7 +20,7 @@ async function runInDeployment(deployment: 'dev' | 'stg' | 'prod', args: string[
   vi.doMock('../src/configuration.js', async (original) => ({
     ...(await original<object>()),
     BUILD_DEPLOYMENT: deployment,
-    resolveConfiguration: vi.fn(() => ({ business: true, apiUrl: 'https://business.example/api' })),
+    resolveConfiguration: vi.fn(() => ({ business: true, apiUrl: 'https://business.example/api', deployment })),
   }));
   vi.doMock('../src/automation-secrets.js', async (original) => ({ ...(await original<object>()), withAutomationSecrets }));
   const { run } = await import('../src/main.js');
@@ -40,7 +40,7 @@ describe('automation deployment routing', () => {
     const { result, output, withAutomationSecrets } = await runInDeployment('dev', args, automationEnvironment);
     expect(result).toBe(0);
     expect(output.errors).toHaveLength(0);
-    expect(withAutomationSecrets).toHaveBeenCalledWith('https://business.example/api', automationEnvironment, expect.any(Function));
+    expect(withAutomationSecrets).toHaveBeenCalledWith('https://business.example/api', automationEnvironment, expect.any(Function), undefined, 'dev');
   }, 15_000);
 
   it.each(['stg', 'prod'] as const)('routes explicit exec automation in %s', async (deployment) => {

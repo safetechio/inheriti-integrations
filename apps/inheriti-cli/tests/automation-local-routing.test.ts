@@ -40,7 +40,7 @@ it('routes explicit automation through the local automation session without netw
   };
   await expect(run(['secrets', 'exec', 'plan-1', '--automation', '--env', 'TOKEN=asset.field', '--', 'fixture'], environment, output))
     .resolves.toBe(0);
-  expect(withAutomationSecrets).toHaveBeenCalledWith('https://business.example/api', environment, expect.any(Function));
+  expect(withAutomationSecrets).toHaveBeenCalledWith('https://business.example/api', environment, expect.any(Function), undefined, undefined);
   expect(usePlan).toHaveBeenCalledWith(
     expect.objectContaining({ core: expect.any(Object) }), expect.anything(), 'plan-1',
     expect.objectContaining({ workload: true, command: ['fixture'] }),

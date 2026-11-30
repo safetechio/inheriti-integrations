@@ -1,3 +1,4 @@
+import { SafeKeyAgentSetupCommand } from './safekey-agent-setup.js';
 import type { CliContext } from '../session.js';
 import type { Terminal } from '../output.js';
 import { COMPLETION_SHELLS, completionScript, type CompletionShell } from '../completion/shell.js';
@@ -15,6 +16,7 @@ const ROOT = candidates(
   ['login', 'Sign in'], ['logout', 'Sign out'], ['organizations', 'Manage Inheriti® Business organisations'],
   ['plans', 'List and use plans'], ['secrets', 'Machine-oriented secret delivery'],
   ['automations', 'Manage Inheriti® Business automations'],
+  ['safekey-agent', 'Manage a SafeKey Agent'],
   ['skill', 'Install the agent skill'], ['setup', 'Enable shell autocomplete'], ['completion', 'Print shell completion'], ['help', 'Show help'], ['--help', 'Show help'],
 );
 const PLANS = candidates(
@@ -51,7 +53,7 @@ export function printCompletionScript(terminal: Terminal, shell: string | undefi
  * them mean "no candidates", which is what a shell does with an empty answer.
  */
 export async function completeWords(
-  context: CliContext,
+  context: CliContext | undefined,
   terminal: Terminal,
   words: readonly string[],
   environmentVariables: Readonly<Record<string, string | undefined>>,
@@ -67,14 +69,14 @@ export async function completeWords(
 }
 
 async function candidatesFor(
-  context: CliContext,
+  context: CliContext | undefined,
   words: readonly string[],
   environmentVariables: Readonly<Record<string, string | undefined>>,
 ): Promise<Candidate[]> {
   const completion = completionFor(context, words);
   if (completion.kind === 'static') return completion.candidates.filter(candidate =>
     candidate.value !== 'create' || words[0] !== 'plans' || Boolean(BUILD_DEPLOYMENT && CLI_FEATURE_FLAGS[BUILD_DEPLOYMENT].planCreation));
-  if (completion.kind === 'none') return [];
+  if (completion.kind === 'none' || !context) return [];
   if (!(await context.core.getAccessToken())) return [];
 
   const path = completionCachePath(environmentVariables);
@@ -108,6 +110,25 @@ function completionFor(context: Pick<CliContext, 'keyOwner'> | undefined, words:
   const [command, subcommand, ...rest] = words;
   if (command === 'plans' && subcommand === 'create' && !Boolean(BUILD_DEPLOYMENT && CLI_FEATURE_FLAGS[BUILD_DEPLOYMENT].planCreation)) return { kind: 'none' };
   if (words.length <= 1) return { kind: 'static', candidates: ROOT };
+  if (command === 'safekey-agent') {
+    if (words.length === 2) return { kind: 'static', candidates: candidates(
+      ['init', 'Generate a starter'], ['setup', 'Configure a generated starter'], ['enroll', 'Link the Agent in Inheriti Business'],
+      ['install', 'Recover or refresh installation configuration'], ['link', 'Use an existing invitation'],
+      ['plan', 'Manage plan access'], ['status', 'Read starter status'], ['policy', 'Generate or edit a policy'],
+    ) };
+    if (subcommand === 'policy' && rest.length === 1) return { kind: 'static', candidates: candidates(['init', 'Generate a policy'], ['edit', 'Open the policy editor']) };
+    if (subcommand === 'plan' && rest.length === 1) return { kind: 'static', candidates: [{ value: 'grant-access' }] };
+    if (subcommand === 'setup' && words.at(-2) === '--env') return { kind: 'static', candidates: SafeKeyAgentSetupCommand.deployments.map((value) => ({ value })) };
+    const options: Record<string, string[]> = {
+      setup: ['--env'],
+      enroll: ['--url', '--label', '--organization', '--replace', '--operator-token-file', '--wrapping-key-file', '--data-dir'],
+      install: ['--member', '--organization', '--wrapping-key-file', '--data-dir'],
+      link: ['--url', '--enrollment-id', '--label', '--operator-token-file'],
+      plan: ['--plan', '--member', '--organization'],
+      status: ['--url'],
+    };
+    return { kind: 'static', candidates: [...(options[subcommand!] ?? []).filter((option) => !rest.slice(0, -1).includes(option)), '--help'].map((value) => ({ value })) };
+  }
   if (command === 'setup') {
     const values = words.at(-2) === '--shell' ? COMPLETION_SHELLS : ['--yes', '--no-completion', '--shell', '--help'];
     return { kind: 'static', candidates: values.map((value) => ({ value })) };

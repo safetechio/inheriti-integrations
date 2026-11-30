@@ -519,6 +519,18 @@ describe('plans', () => {
 });
 
 describe('completion', () => {
+  it('offers SafeKey Agent commands without requiring a CLI configuration', async () => {
+    const terminal = recordingTerminal(true);
+    expect(await run(['__complete', 'safekey-agent', 'link', ''], {}, terminal)).toBe(0);
+    expect(terminal.lines).toContain('--operator-token-file\t');
+    expect(await run(['__complete', 'safekey-agent', 'enroll', ''], {}, terminal)).toBe(0);
+    expect(terminal.lines).toContain('--organization\t');
+    expect(await run(['__complete', 'safekey-agent', 'plan', ''], {}, terminal)).toBe(0);
+    expect(terminal.lines).toContain('grant-access\t');
+    expect(await run(['safekey-agent', 'plan', 'grant-access', '--help'], {}, terminal)).toBe(0);
+    expect(terminal.lines.at(-1)).toContain('grant-access --plan PLAN_ID --member MEMBER_ID');
+  });
+
   it('prints a script a shell can source, and refuses a shell it has none for', async () => {
     const terminal = recordingTerminal(true);
     expect(printCompletionScript(terminal, 'bash')).toBe(0);

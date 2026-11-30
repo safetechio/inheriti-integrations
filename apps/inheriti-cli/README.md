@@ -21,3 +21,11 @@ A custom skills folder needs an existing, writable parent owned by your user on 
 For a member's unified Business activity, run `inheriti members logs MEMBER_ID --json` after selecting an organisation. Add `--source AUTOMATION` or `--source MEMBER` to filter the same log stream shown in Business; `--from YYYY-MM-DD`, `--to YYYY-MM-DD`, `--limit`, and `--offset` are also available. The Business API decides which members and events your account may read.
 
 Plan creation, protected `.inheriti` copies, and Inheriti Workspace are currently unavailable in local, dev, stg, and prod builds. Automation commands are enabled in local and dev builds and unavailable in stg and prod builds.
+
+## SafeKey Agent starter
+
+Run `inheriti safekey-agent init DIRECTORY` to generate a starter with its pinned SDK. Run `inheriti safekey-agent setup DIRECTORY --env DEPLOYMENT` to provision its local settings and keys. Use the generated README for Docker or Node.js deployment, including production secret mounts. Run `inheriti help safekey-agent` for the installed build's commands.
+
+The bundled [SafeKey Agent operator guide](skill/inheriti-cli/references/safekey-agent.md) covers persistent storage, remote enrollment, local release policy, and how to check the installation and Automation Job separately.
+
+After starting the Agent, use `inheriti safekey-agent enroll DIRECTORY --url LOOPBACK_URL --label LABEL` to confirm the link in the terminal and save its installation file. Use `inheriti safekey-agent plan grant-access --plan PLAN_ID --member MEMBER_ID` to grant direct plan access. An Owner delivers the Organisation Key from Inheriti® Business.
