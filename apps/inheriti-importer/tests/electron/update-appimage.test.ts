@@ -76,7 +76,10 @@ it('allows reopening only after a packaged, verified macOS installer handoff', a
   };
   harness.bearerApiFetch
     .mockResolvedValueOnce({ status: 200, body: { result: { items: [item] } } })
-    .mockResolvedValueOnce({ status: 201, body: { url: 'https://storage.inheriti.test/update' } });
+    .mockResolvedValueOnce({
+      status: 201,
+      body: { ok: true, result: { url: 'https://storage.inheriti.test/update' } },
+    });
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => {
@@ -119,7 +122,10 @@ it('rejects a corrupt catalog download before opening or replacing it', async ()
         },
       },
     })
-    .mockResolvedValueOnce({ status: 201, body: { url: 'https://storage.inheriti.test/update' } });
+    .mockResolvedValueOnce({
+      status: 201,
+      body: { ok: true, result: { url: 'https://storage.inheriti.test/update' } },
+    });
   const response = new Response('corrupt');
   Object.defineProperty(response, 'url', { value: 'https://storage.inheriti.test/update' });
   vi.stubGlobal(
@@ -213,7 +219,10 @@ it('relaunches the verified replacement AppImage and blocks unwritable locations
     }),
   );
   const catalog = { status: 200, body: { result: { items: [item] } } };
-  const link = { status: 201, body: { url: 'https://storage.inheriti.test/update' } };
+  const link = {
+    status: 201,
+    body: { ok: true, result: { url: 'https://storage.inheriti.test/update' } },
+  };
   try {
     await writeFile(current, 'previous');
     process.env.APPIMAGE = current;

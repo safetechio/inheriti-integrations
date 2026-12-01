@@ -139,17 +139,18 @@ async function installUpdate(id, runtime) {
     `/integrations/v1/internal-builds/${encodeURIComponent(id)}/download`,
   );
   if (!runtime.isCurrent(capture)) throw new Error('AUTH_CONTEXT_CHANGED');
+  const downloadUrl = link.body?.result?.url;
   if (
     (link.status !== 200 && link.status !== 201) ||
-    typeof link.body?.url !== 'string' ||
-    new URL(link.body.url).protocol !== 'https:'
+    typeof downloadUrl !== 'string' ||
+    new URL(downloadUrl).protocol !== 'https:'
   )
     throw new Error('Invalid download URL');
 
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'inheriti-importer-update-'));
   const destination = path.join(directory, item.fileName);
   try {
-    const download = await fetch(link.body.url, { redirect: 'error' });
+    const download = await fetch(downloadUrl, { redirect: 'error' });
     if (!download.ok || new URL(download.url).protocol !== 'https:' || !download.body)
       throw new Error('Update download failed');
     const file = await fs.open(destination, 'wx', 0o600);
