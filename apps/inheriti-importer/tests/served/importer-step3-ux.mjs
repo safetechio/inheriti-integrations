@@ -79,11 +79,11 @@ async function measure(label, viewport) {
         const rect = node.getBoundingClientRect();
         return [selector, { top: Math.round(rect.top), bottom: Math.round(rect.bottom), height: Math.round(rect.height), scrollHeight: node.scrollHeight, clientHeight: node.clientHeight }];
       })),
-      footerButtons: visible('.folder-tree-footer button, button').filter((node) => /Group unassigned|Continue|Save details|Delete folder|Cancel|Close/.test(node.textContent || '')).map((node) => {
+      footerButtons: visible('.folder-tree-footer button, button').filter((node) => /Group remaining assets|Continue|Save details|Delete folder|Cancel|Close/.test(node.textContent || '')).map((node) => {
         const rect = node.getBoundingClientRect();
         return { name: node.textContent?.trim(), top: Math.round(rect.top), bottom: Math.round(rect.bottom), left: Math.round(rect.left), right: Math.round(rect.right), inViewport: rect.top >= 0 && rect.bottom <= window.innerHeight && rect.left >= 0 && rect.right <= window.innerWidth, title: node.getAttribute('title'), aria: node.getAttribute('aria-label') };
       }),
-      hitTargets: visible('button').filter((node) => /Group unassigned|Continue|Save details|Delete folder|Cancel|Close/.test(node.textContent || '')).map((node) => {
+      hitTargets: visible('button').filter((node) => /Group remaining assets|Continue|Save details|Delete folder|Cancel|Close/.test(node.textContent || '')).map((node) => {
         const rect = node.getBoundingClientRect();
         const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
         return { name: node.textContent?.trim(), unobscured: Boolean(hit && (hit === node || node.contains(hit))) };
@@ -155,10 +155,10 @@ try {
       if (width >= 980) {
         assert.equal(baseline.compactMedia, width >= 980 && height <= 768, 'compact media query mismatch');
         assert.ok(baseline.geometry['.organization-folder-scroll']?.height >= 100, `folder tree viewport too short: ${baseline.geometry['.organization-folder-scroll']?.height}`);
-        const baseActions = baseline.footerButtons.filter((button) => /Group unassigned|Continue/.test(button.name));
+        const baseActions = baseline.footerButtons.filter((button) => /Group remaining assets|Continue/.test(button.name));
         assert.ok(baseActions.length >= 2 && baseActions.every((button) => button.inViewport), 'baseline footer action outside viewport');
-        const baseHits = baseline.hitTargets.filter((button) => /Group unassigned|Continue/.test(button.name));
-        assert.ok(baseHits.some((button) => /Group unassigned/.test(button.name) && button.unobscured), 'group action obscured');
+        const baseHits = baseline.hitTargets.filter((button) => /Group remaining assets|Continue/.test(button.name));
+        assert.ok(baseHits.some((button) => /Group remaining assets/.test(button.name) && button.unobscured), 'group action obscured');
         const detailHits = detailsMeasure.hitTargets.filter((button) => /Save details|Close/.test(button.name));
         assert.ok(detailHits.length >= 2 && detailHits.every((button) => button.unobscured), 'details action obscured');
         const deleteActions = deleteMeasure.footerButtons.filter((button) => /^(Delete folder|Cancel)$/.test(button.name));

@@ -47,7 +47,7 @@ for (const url of ['http://127.0.0.1:5173', apiOrigin + '/health-check']) {
 
 const output = await mkdtemp(join(tmpdir(), 'importer-step2-review-'));
 const profile = await mkdtemp(join(tmpdir(), 'importer-step2-electron-'));
-// Native notes intentionally disable template mappings, so this companion fixture has none.
+// This fixture gives two assets matching password fields to check that their mappings stay independent.
 const mappingFixture = 'passbolt-mapping-pair.json';
 const mappingInput = JSON.stringify({
   resources: ['Mapping template', 'Mapping target'].map((name, index) => ({
@@ -120,11 +120,13 @@ async function assertEnabled(control, enabled) {
   await control.waitFor();
   assert.equal(await control.isEnabled(), enabled);
 }
-async function openCoverage(filter) {
+async function acceptAllEligible() {
+  await page.getByRole('region', { name: 'Asset review list' }).focus();
+  await page.keyboard.press('Control+Shift+A');
+}
+async function openCoverage() {
   await button('View source field details').click();
-  const coverage = dialog('Source field details');
-  await button(`Show ${filter} fields`, coverage).click();
-  return coverage;
+  return dialog('Fields with issues');
 }
 const button = (name, scope = page) =>
   scope.getByRole('button', { name, exact: typeof name === 'string' });
@@ -140,17 +142,9 @@ async function reviewCounts() {
     assets[status] = await counter(reviewTab(status));
   }
   assert.equal(assets.All, assets['To review'] + assets.Accepted + assets.Excluded);
-  const coverage = await openCoverage('All');
-  const fields = {};
-  for (const status of ['All', 'Unassigned', 'Proposed', 'Invalid', 'Excluded', 'Mapped']) {
-    fields[status] = await counter(button(`Show ${status} fields`, coverage));
-  }
-  await button('Close Source field details', coverage).click();
-  const fieldCount =
-    fields.Unassigned + fields.Proposed + fields.Invalid + fields.Excluded + fields.Mapped;
-  // The All tab also includes parser diagnostics alongside source fields.
-  assert.ok(fields.All > fieldCount);
-  return { assets, fields, fieldCount, diagnosticRows: fields.All - fieldCount };
+  const trigger = button('View source field details');
+  const fieldIssues = (await trigger.count()) ? Number((await trigger.textContent()).match(/^\d+/)[0]) : 0;
+  return { assets, fieldIssues };
 }
 
 try {
@@ -201,11 +195,8 @@ try {
   const warning = page.getByRole('dialog', { name: 'Some source content won’t be imported' });
   if (await warning.isVisible()) await button('Continue import', warning).click();
   await page.getByText('Review detected assets', { exact: true }).waitFor();
-  const guide = dialog(/^Quick guide/);
-  if (await guide.isVisible()) {
-    await button('Skip', guide).click();
-    await guide.waitFor({ state: 'hidden' });
-  }
+  assert.equal(await button('Quick guide').count(), 0);
+  assert.equal(await dialog(/^Quick guide/).count(), 0);
   summary.checks.push(step);
   await check('source, status, and issue counters', async () => {
     const total = sources.reduce((sum, source) => sum + source.expectedEntries, 0);
@@ -215,41 +206,25 @@ try {
     assert.equal(summary.initialCounts.assets.All, total);
     assert.equal(summary.initialCounts.assets['To review'], total);
     await assertEnabled(button('Continue'), false);
-    await assertEnabled(button('Focus next issue'), true);
-    await button('Focus next issue').click();
-    const nextIssue = dialog(/ — Issues$/);
-    await nextIssue.waitFor();
-    assert.equal(
-      await nextIssue.getAttribute('aria-label'),
-      `${await title().textContent()} — Issues`,
-    );
-    await page.keyboard.press('Escape');
-    await nextIssue.waitFor({ state: 'hidden' });
     for (const { name, expectedEntries } of sources) {
       await sourceFilter().selectOption({ label: name });
       await heading(`Assets (${expectedEntries})`).waitFor();
     }
     await sourceFilter().selectOption({ label: sources[1].name });
-    const exceptions = page.getByRole('combobox', {
-      name: 'Filter by exception',
-      includeHidden: true,
-    });
-    const counters = await exceptions.locator('option').allTextContents();
+    const filterAssets = page.getByRole('combobox', { name: 'Filter assets' });
+    const counters = await filterAssets.locator('option').allTextContents();
     const counts = Object.fromEntries(
       counters.flatMap((label) => {
         const match = label.match(/^(.*) \((\d+)\)$/);
         return match ? [[match[1], Number(match[2])]] : [];
       }),
     );
-    assert.deepEqual(Object.keys(counts), ['Invalid', 'Missing mappings', 'Unmapped fields']);
-    const [exception, count] = Object.entries(counts).find(([, n]) => n > 0);
-    const chip = button(new RegExp(`^${exception}\\s*${count}$`));
-    if (await exceptions.isVisible())
-      await exceptions.selectOption({ label: `${exception} (${count})` });
-    else await chip.click();
-    await heading(`Assets (${count})`).waitFor();
-    if (await exceptions.isVisible()) await exceptions.selectOption('');
-    else await chip.click();
+    assert.ok(Object.values(counts).every((count) => count > 0));
+    const count = counts['With issues'];
+    assert.ok(count > 0);
+    await filterAssets.selectOption('issues');
+    await heading(`Assets with issues (${count})`).waitFor();
+    await filterAssets.selectOption('');
     summary.passboltExceptions = counts;
     await sourceFilter().selectOption({ label: sources[0].name });
     await screenshot('01-review');
@@ -268,7 +243,7 @@ try {
     await warning.getByText('1 occurrence', { exact: true }).waitFor();
     await screenshot('02-warnings', { diagnosticOnly: true });
     await button('Hide details', warning).click();
-    await issues.getByRole('button', { name: /^Fields to resolve/ }).click();
+    await issues.getByRole('button', { name: 'Issues', exact: true }).click();
     await page.keyboard.press('Escape');
     await issues.waitFor({ state: 'hidden' });
   });
@@ -376,7 +351,7 @@ try {
     await reviewTab('To review').click();
   });
 
-  await check('preview, cancel and apply a bulk mapping', async () => {
+  await check('edit an individual mapping without offering a bulk mapping action', async () => {
     const template = 'Mapping template';
     const target = 'Mapping target';
     const inspect = (name) => button(`Inspect ${name}`);
@@ -392,69 +367,36 @@ try {
     await button('Change Password source field', password()).click();
     await button(/^Map Password to backup_code$/i, password()).click();
     await page.getByRole('checkbox', { name: `Select ${target}`, exact: true }).click();
-    const preview = page.getByRole('group', { name: 'Confirm applying mappings', exact: true });
-    const apply = button('Apply this mapping…');
-    await apply.click();
-    await preview.getByText(/1 of 1 selected assets will change/).waitFor();
-    await button('Cancel', preview).click();
-    await preview.waitFor({ state: 'hidden' });
+    await page.getByText('1 selected', { exact: true }).waitFor();
+    assert.equal(await button(/^Apply this mapping/i).count(), 0);
+    await password().getByText('backup_code', { exact: true }).waitFor();
     await inspect(target).click();
     assert.equal(await password().locator('.asset-source-field-label').textContent(), original);
-    await inspect(template).click();
-    await apply.click();
-    await button('Confirm apply', preview).click();
-    await page.getByText('1 updated · 0 skipped', { exact: true }).waitFor();
-    await reviewTab('To review').click();
-    await inspect(target).click();
-    await password().getByText('backup_code', { exact: true }).waitFor();
     await sourceFilter().selectOption('all');
   });
 
-  await check('assign a field to an existing asset and undo the assignment', async () => {
+  await check('map a field within its current asset and undo the mapping', async () => {
     await sourceFilter().selectOption('all');
     await reviewTab('To review').click();
     await button(`Inspect ${dispatch}`).click();
-    const origin = dialog(new RegExp('^Dispatch console'));
-    const openIssues = async () => {
-      await button('View asset issues', inspector()).click();
-      await origin.waitFor();
-    };
-    const field = (name) => origin.getByRole('checkbox', { name: `Select ${name}`, exact: true });
-    await openIssues();
-    const first = field('Recovery: Code');
-    await first.click();
-    await button(/^Create assets?$/, origin).click();
-    const create = dialog(/^Create assets?$/);
-    await create.getByRole('combobox', { name: 'Asset type' }).selectOption('PLAIN-TEXT');
-    await create.getByRole('textbox', { name: 'Asset name' }).fill('Dispatch recovery fields');
-    await assertEnabled(button('Confirm', create), false);
-    await button('Use remaining fields', create).click();
-    await assertEnabled(button('Confirm', create), true);
-    await button('Confirm', create).click();
-    await create.waitFor({ state: 'hidden' });
-    await button('Inspect Dispatch recovery fields').waitFor();
-    await button(`Inspect ${dispatch}`).click();
-    await openIssues();
-    const second = field('Recovery: Code (2)');
-    await second.click();
-    await button('Assign to asset', origin).click();
-    const assignment = dialog('Assign fields to an asset');
-    const target = assignment.getByRole('combobox', { name: 'Target asset', exact: true });
-    const option = target.getByRole('option', { name: /^Dispatch recovery fields/ });
-    await target.selectOption(await option.getAttribute('value'));
-    await assignment.getByText('1/1 field assigned', { exact: true }).waitFor();
-    await button('Confirm', assignment).click();
-    await assignment.waitFor({ state: 'hidden' });
-    await button('Inspect Dispatch recovery fields').click();
+    const origin = dialog(/^Dispatch console —/);
+    const field = origin.getByRole('checkbox', { name: 'Select Recovery: Code (2)', exact: true });
     await button('View asset issues', inspector()).click();
-    const assigned = dialog(/^Dispatch recovery fields —/);
-    await assigned.getByText('Recovery: Code (2)', { exact: true }).waitFor();
-    await button(/^Close Dispatch recovery fields/, assigned).click();
+    await field.click();
+    await button('Map fields', origin).click();
+    const mapping = dialog('Map fields');
+    await mapping.getByText(dispatch, { exact: true }).waitFor();
+    assert.equal(await mapping.getByRole('combobox', { name: /Target asset/ }).count(), 0);
+    await button('Choose IP/source source field', mapping).click();
+    await button('Map IP/source to Recovery: Code (2)', mapping).click();
+    await mapping.getByText('1/1 field mapped', { exact: true }).waitFor();
+    await button('Save mappings', mapping).click();
+    await mapping.waitFor({ state: 'hidden' });
     await button('Undo field changes').click();
     await page.getByText('Field operation undone.', { exact: false }).waitFor();
     await button(`Inspect ${dispatch}`).click();
-    await openIssues();
-    await second.waitFor();
+    await button('View asset issues', inspector()).click();
+    await field.waitFor();
     await page.keyboard.press('Escape');
   });
 
@@ -493,75 +435,58 @@ try {
     await password.click();
     await button(/^Map Password to Recovery: Code \(3\)$/i, inspector()).waitFor();
     await button(/^Map Password to Recovery: Code \(2\)$/i, inspector()).click();
-    const coverage = await openCoverage('Unassigned');
+    const coverage = await openCoverage();
     await coverage.getByRole('checkbox', { name: /^Recovery: Code \(3\) from/ }).waitFor();
-    await button('Close Source field details', coverage).click();
+    await button('Close Fields with issues', coverage).click();
   });
 
   await check('exclude and undo a source field while preserving Accept All undo', async () => {
     await sourceFilter().selectOption('all');
     const originalAccepted = await reviewTab('Accepted').textContent();
-    const accept = button(/^Accept all eligible \(/);
-    await accept.click();
+    await acceptAllEligible();
     const banner = page.getByRole('status').filter({ hasText: /accepted · \d+ require review/ });
     await banner.waitFor();
     assert.ok((await reviewTab('Accepted').textContent()) !== originalAccepted);
-    const coverage = await openCoverage('Unassigned');
+    const coverage = await openCoverage();
     const row = coverage.locator('[data-coverage-field-id]').first();
-    const fieldName = await row.getByRole('checkbox').getAttribute('aria-label');
     const fieldId = await row.getAttribute('data-coverage-field-id');
     const fieldRow = coverage.locator(`[data-coverage-field-id=${JSON.stringify(fieldId)}]`);
-    const entry = await row.locator('.importer-coverage-metadata').first().textContent();
     await row.getByRole('checkbox').click();
     await button('Exclude fields', coverage).click();
     const confirmation = dialog('Exclude 1 unresolved field?');
     await button('Confirm exclusion', confirmation).click();
     await confirmation.waitFor({ state: 'hidden' });
     await coverage.waitFor({ state: 'hidden' });
-    await openCoverage('Excluded');
-    const control = coverage.getByRole('checkbox', { name: fieldName, exact: true });
-    // Excluded rows lose their action checkbox.
-    assert.equal(await control.count(), 0);
-    const excludedEntry = coverage
-      .getByText(entry, { exact: true })
-      .locator('../..')
-      .filter({
-        has: page.getByText(fieldName.split(' from ')[0], { exact: true }),
-      });
-    await excludedEntry.waitFor();
-    await button('Show Unassigned fields', coverage).click();
+    await page.getByRole('status').filter({ hasText: /^1 excluded/ }).waitFor();
+    await openCoverage();
     assert.equal(await fieldRow.count(), 0);
-    await button('Close Source field details', coverage).click();
+    await button('Close Fields with issues', coverage).click();
     await button('Undo field changes').click();
     await page.getByText('Field operation undone.', { exact: false }).waitFor();
-    await openCoverage('Unassigned');
+    await openCoverage();
     await fieldRow.waitFor();
-    await button('Close Source field details', coverage).click();
+    await button('Close Fields with issues', coverage).click();
     await button('Undo', banner).click();
     assert.equal(await reviewTab('Accepted').textContent(), originalAccepted);
   });
 
   await check('Continue clears only after review and field blockers are resolved', async () => {
     await assertEnabled(button('Continue'), false);
-    const accept = button(/^Accept all eligible \(/);
-    await accept.click();
+    await acceptAllEligible();
     await assertEnabled(button('Continue'), false);
-    const coverage = await openCoverage('Unassigned');
+    const coverage = await openCoverage();
     await coverage
-      .getByRole('checkbox', { name: /^Select all \d+ fields in this filter$/ })
+      .getByRole('checkbox', { name: /^Select all \d+ fields$/ })
       .click();
     await button(/^Create assets?$/, coverage).click();
     const preview = dialog(/^Create assets?$/);
     await button(/^(?:Confirm|Create \d+ assets?)$/, preview).click();
     await preview.waitFor({ state: 'hidden' });
-    if (await accept.isEnabled()) await accept.click();
+    await acceptAllEligible();
     await assertEnabled(button('Continue'), true);
-    await assertEnabled(button('Focus next issue'), false);
     await page.getByText('Review detected assets', { exact: true }).waitFor();
     summary.finalCounts = await reviewCounts();
-    assert.equal(summary.finalCounts.fieldCount, summary.initialCounts.fieldCount);
-    assert.equal(summary.finalCounts.diagnosticRows, summary.initialCounts.diagnosticRows);
-    assert.equal(summary.finalCounts.fields.Unassigned + summary.finalCounts.fields.Invalid, 0);
+    assert.equal(summary.finalCounts.fieldIssues, 0);
     assert.equal(summary.finalCounts.assets['To review'], 0);
     summary.finalStage = 2;
     summary.continueEnabled = true;

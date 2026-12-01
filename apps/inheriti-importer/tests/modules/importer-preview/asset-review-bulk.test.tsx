@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AssetReviewQueue, type ReviewAsset } from '@modules/importer-preview/AssetReviewQueue';
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -40,6 +41,33 @@ it('keeps workspace batch undo available after leaving and remounting review', (
   render(<AssetReviewQueue {...props} />);
   click('Undo last batch');
   expect(onUndoReviewBatch).toHaveBeenCalledOnce();
+});
+
+it('dismisses restore feedback on tab change and keeps batch undo available', () => {
+  vi.useFakeTimers();
+  const excluded = asset('Alpha', { status: 'excluded' });
+  const pending = asset('Alpha');
+  const onReviewAssets = vi.fn(() => ({ changedIds: [excluded.id], skippedIds: [] }));
+  const onUndoReviewBatch = vi.fn(() => ({ changedIds: [excluded.id], skippedIds: [] }));
+  const review = (item: ReviewAsset) => (
+    <AssetReviewQueue
+      assets={[item]}
+      onReviewAssets={onReviewAssets}
+      onUndoReviewBatch={onUndoReviewBatch}
+    />
+  );
+  const view = render(review(excluded));
+  click('Excluded 1');
+  fireEvent.click(check('Select Alpha'));
+  click('Restore selected');
+  expect(screen.getByText('1 restored to review · 0 skipped')).toBeTruthy();
+  view.rerender(review(pending));
+  act(() => vi.advanceTimersByTime(4000));
+  click('To review 1');
+  expect(screen.queryByText(/restored to review/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Undo last batch' })).toBeTruthy();
+  act(() => vi.advanceTimersByTime(2000));
+  expect(screen.queryByRole('button', { name: 'Undo last batch' })).toBeNull();
 });
 
 it('clears selection with Escape in an editor without moving focus or reviewing typed shortcuts', () => {
@@ -202,11 +230,11 @@ it.each(['Escape', 'Clear'])(
   },
 );
 
-it('filters exceptions with counts, clears selected assets on query and tab changes, and locates the next issue', () => {
+it('filters exceptions with counts, clears selected assets on query and tab changes, and opens asset issues', () => {
   const invalid = asset('Missing', {
     schemaFields: [{ key: 'secret.password', label: 'Password', validationError: 'Required' }],
   });
-  const omitted = asset('Omitted', { unmapped: ['token'] });
+  const omitted = asset('Omitted', { unmapped: ['token', 'region'] });
   const onSelect = vi.fn();
   render(
     <AssetReviewQueue
@@ -218,30 +246,61 @@ it('filters exceptions with counts, clears selected assets on query and tab chan
 
   fireEvent.keyDown(list(), { key: 'a', ctrlKey: true });
   expect(screen.getByText('3 selected')).toBeTruthy();
-  click('Missing mappings 1');
+  const assetFilter = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Filter assets' });
+  expect(assetFilter.hasAttribute('data-active')).toBe(false);
+  const chooseAssetFilter = (value: string) =>
+    fireEvent.change(assetFilter, { target: { value } });
+  expect(within(assetFilter).getAllByRole('option').map((item) => item.textContent)).toEqual([
+    'All assets',
+    'With issues (2)',
+    'Invalid assets (1)',
+  ]);
+  chooseAssetFilter('issues');
+  expect(assetFilter.getAttribute('data-active')).toBe('true');
+  expect(screen.getByRole('heading', { name: 'Assets with issues (2)' })).toBeTruthy();
   expect(screen.queryByText('3 selected')).toBeNull();
   expect(screen.queryByLabelText('Inspect Ready')).toBeNull();
   expect(screen.getByLabelText('Inspect Missing')).toBeTruthy();
-  click('Missing mappings 1');
-  click('Focus next issue');
+  expect(screen.getByLabelText('Inspect Omitted')).toBeTruthy();
+  expect(assetFilter.value).toBe('issues');
+  chooseAssetFilter('invalid');
+  expect(screen.getByRole('heading', { name: 'Invalid assets (1)' })).toBeTruthy();
+  expect(screen.queryByLabelText('Inspect Omitted')).toBeNull();
+  chooseAssetFilter('');
+  expect(assetFilter.hasAttribute('data-active')).toBe(false);
+  expect(screen.getByRole('heading', { name: 'Assets (3)' })).toBeTruthy();
+  click('Inspect Missing');
   expect(onSelect).toHaveBeenLastCalledWith(invalid);
+  click('View asset issues');
   expect(screen.getByRole('dialog', { name: 'Missing — Issues' })).toBeTruthy();
   click('Close Missing — Issues');
-  click('Focus next issue');
+  click('Inspect Omitted');
   expect(onSelect).toHaveBeenLastCalledWith(omitted);
+  click('View asset issues');
   expect(screen.getByRole('dialog', { name: 'Omitted — Issues' })).toBeTruthy();
   click('Close Omitted — Issues');
-  click('Unmapped fields 1');
-  expect(screen.queryByLabelText('Inspect Missing')).toBeNull();
+  chooseAssetFilter('issues');
   fireEvent.click(check('Select Omitted'));
   click('Search assets');
   const search = screen.getByRole('textbox', { name: 'Search assets' });
   fireEvent.change(search, { target: { value: 'no matches' } });
   expect(screen.queryByText('1 selected')).toBeNull();
-  fireEvent.change(search, { target: { value: '' } });
+  expect(within(assetFilter).getAllByRole('option').map((item) => item.textContent)).toEqual([
+    'All assets',
+  ]);
+  expect(assetFilter.value).toBe('issues');
+  click('Show all assets');
+  expect(assetFilter.value).toBe('');
+  expect(screen.getByRole('heading', { name: 'Assets (3)' })).toBeTruthy();
+  expect((search as HTMLInputElement).value).toBe('');
+  expect(document.activeElement).toBe(list());
+  chooseAssetFilter('issues');
   fireEvent.click(check('Select Omitted'));
   click('All 3');
   expect(check('Select Omitted').checked).toBe(false);
+  chooseAssetFilter('');
+  click('Accepted 0');
+  expect(screen.queryByRole('combobox', { name: 'Filter assets' })).toBeNull();
 });
 
 it('shows mixed subtree selection, scopes to filtered members, and uses expansion independently', () => {
@@ -418,7 +477,7 @@ it('preserves an independent two-pane scroll and reserves list space for the in-
   expect(css).not.toMatch(/\.asset-review-selection\s*\{[^}]*position:/);
 });
 
-it('previews a compatible mapping count and requires confirmation before applying the inspected template', () => {
+it('omits the mapping action when a compatible asset is selected', () => {
   const fields = (id: string, match: string) => [
     {
       key: 'secret.password',
@@ -432,81 +491,12 @@ it('previews a compatible mapping count and requires confirmation before applyin
   ];
   const template = asset('Inspected template', { schemaFields: fields('template', 'second') });
   const target = asset('Compatible target', { schemaFields: fields('target', 'first') });
-  const incompatible = asset('Incompatible target', { type: 'PLAIN-TEXT' });
-  const onAcceptAllEligible = vi.fn(() => 2);
-  const onApplyMappings = vi.fn(() => ({ changedIds: [target.id], skippedIds: [incompatible.id] }));
-  render(
-    <AssetReviewQueue
-      assets={[template, target, incompatible]}
-      onReviewAssets={() => stayed}
-      onApplyMappings={onApplyMappings}
-      onAcceptAllEligible={onAcceptAllEligible}
-    />,
-  );
+  render(<AssetReviewQueue assets={[template, target]} onReviewAssets={() => stayed} />);
+
   fireEvent.click(check('Select Compatible target'));
-  fireEvent.click(check('Select Incompatible target'));
-  click('Apply this mapping…');
-  const confirmation = screen.getByRole('group', { name: 'Confirm applying mappings' });
-  expect(confirmation.textContent).toContain(
-    'Inspected template · 1 of 2 selected assets will change',
-  );
-  expect(onApplyMappings).not.toHaveBeenCalled();
-  fireEvent.keyDown(confirmation, { key: 'A', ctrlKey: true, shiftKey: true });
-  expect(onAcceptAllEligible).not.toHaveBeenCalled();
-  fireEvent.keyDown(confirmation, { key: 'Escape' });
-  expect(confirmation.isConnected).toBe(false);
-  expect(check('Select Compatible target').checked).toBe(true);
-  click('Apply this mapping…');
-  click('Confirm apply');
-  expect(onApplyMappings).toHaveBeenCalledWith(template, [target, incompatible]);
-  expect(screen.getByText('1 updated · 1 skipped')).toBeTruthy();
-});
 
-it('closes selection help on the first Escape and clears selection on the next', () => {
-  const onReviewAssets = vi.fn(() => stayed);
-  render(<AssetReviewQueue assets={[asset('Alpha')]} onReviewAssets={onReviewAssets} />);
-  fireEvent.click(check('Select Alpha'));
-  const help = screen.getByRole('button', { name: 'Asset review selection help' });
-  fireEvent.click(help);
-  const panel = screen.getByRole('region', { name: 'Asset review selection help' });
-  expect(panel.parentElement).toBe(document.body);
-  fireEvent.mouseDown(panel);
-  fireEvent.keyDown(help, { key: 'A' });
-  expect(panel.isConnected).toBe(true);
-  expect(onReviewAssets).not.toHaveBeenCalled();
-  fireEvent.mouseDown(document.body);
-  expect(panel.isConnected).toBe(false);
-  fireEvent.click(help);
-  fireEvent.keyDown(help, { key: 'Escape' });
-  expect(screen.queryByRole('region', { name: 'Asset review selection help' })).toBeNull();
-  expect(check('Select Alpha').checked).toBe(true);
-  fireEvent.keyDown(help, { key: 'Escape' });
-  expect(check('Select Alpha').checked).toBe(false);
-});
-
-it('hides mapping actions when selected assets already have matching mappings', () => {
-  const fields = (id: string) => [
-    {
-      key: 'secret.password',
-      label: 'Password',
-      sourceFieldId: id,
-      candidates: [{ id, name: 'Password' }],
-    },
-  ];
-  const template = asset('Template', { schemaFields: fields('template-password') });
-  const target = asset('Already matching', { schemaFields: fields('target-password') });
-  const onApplyMappings = vi.fn();
-  render(
-    <AssetReviewQueue
-      assets={[template, target]}
-      onReviewAssets={() => stayed}
-      onApplyMappings={onApplyMappings}
-    />,
-  );
-  fireEvent.click(check('Select Already matching'));
-  expect(screen.queryByRole('button', { name: 'Apply this mapping…' })).toBeNull();
-  expect(screen.queryByRole('group', { name: 'Confirm applying mappings' })).toBeNull();
-  expect(onApplyMappings).not.toHaveBeenCalled();
+  expect(screen.getByText('1 selected')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /apply this mapping/i })).toBeNull();
 });
 
 it('offers eligible review actions across tabs and clears selection on each tab switch', () => {

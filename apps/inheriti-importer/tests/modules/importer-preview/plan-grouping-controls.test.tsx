@@ -66,7 +66,7 @@ describe('PlanGroupingSurface controls', () => {
     expect(screen.getByRole('button', { name: 'Select Left' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Select Right' })).toBeTruthy();
     expect(screen.getAllByText('vault.kdbx / Shared')).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Group unassigned assets (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Group remaining assets (1)' }));
     expect(onAutoGroup).toHaveBeenCalledOnce();
     expect(onAutoGroup).toHaveBeenCalledWith(true);
     fireEvent.click(screen.getByRole('button', { name: 'Select Right' }));
@@ -182,8 +182,8 @@ describe('PlanGroupingSurface controls', () => {
       { ...validAsset, id: 'asset-4', name: 'Third' },
     ];
     render(<PlanGroupingSurface unassigned={assets} plans={[plan]} onAssignMany={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Search unassigned assets' }));
-    const input = screen.getByRole('textbox', { name: 'Search unassigned assets' });
+    fireEvent.click(screen.getByRole('button', { name: 'Search assets' }));
+    const input = screen.getByRole('textbox', { name: 'Search assets' });
     fireEvent.change(input, { target: { value: 'Second' } });
     fireEvent.keyDown(input, { key: 'a', ctrlKey: true });
     expect(screen.queryByText('1 selected')).toBeNull();
@@ -206,8 +206,8 @@ describe('PlanGroupingSurface controls', () => {
     const third = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select Third' });
     fireEvent.click(first);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Search unassigned assets' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search unassigned assets' }), {
+    fireEvent.click(screen.getByRole('button', { name: 'Search assets' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search assets' }), {
       target: { value: '  MATCHING  ' },
     });
     expect(first.checked).toBe(false);
@@ -252,7 +252,7 @@ describe('PlanGroupingSurface controls', () => {
     );
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Credential' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Second' }), { ctrlKey: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Unassign selected' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from plans' }));
     expect(onUnassignMany).toHaveBeenCalledOnce();
     expect(onUnassignMany).toHaveBeenCalledWith(assigned);
   });
@@ -318,7 +318,7 @@ describe('PlanGroupingSurface controls', () => {
     expect(screen.queryByRole('dialog', { name: 'Delete plan?' })).toBeNull();
     expect(onDeletePlan).toHaveBeenCalledWith(extra);
   });
-  it('confirms deletion when assigned assets will return to Unassigned', () => {
+  it('confirms deletion when assigned assets will stay in the import without a plan', () => {
     const onDeletePlan = vi.fn();
     const assigned = { ...plan, assignedAssets: [validAsset] };
     const extra = { ...plan, id: 'extra', name: 'Extra' };
@@ -327,7 +327,7 @@ describe('PlanGroupingSurface controls', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Delete Production' }));
     expect(screen.getByRole('dialog', { name: 'Delete plan?' })).toBeTruthy();
-    expect(screen.getByText('The 1 asset in this plan will return to Unassigned.')).toBeTruthy();
+    expect(screen.getByText('The 1 asset in this plan will stay in the import without a plan.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onDeletePlan).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Delete Production' }));
@@ -363,19 +363,19 @@ describe('PlanGroupingSurface controls', () => {
     expect(title.parentElement?.getAttribute('title')).toBe('Production credential');
     expect(title.className).toContain('plan-asset-row-name');
     expect(title.nextElementSibling?.textContent).toBe('Username and Password');
-    fireEvent.click(screen.getByRole('button', { name: 'Search unassigned assets' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search unassigned assets' }), {
+    fireEvent.click(screen.getByRole('button', { name: 'Search assets' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search assets' }), {
       target: { value: 'Broken' },
     });
     expect(screen.queryByText('Production credential')).toBeNull();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Filter unassigned assets by source' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter assets by source' }), {
       target: { value: 'prod.kdbx' },
     });
     expect(screen.getByText('No matching assets.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear unassigned asset search' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear asset search' }));
     expect(screen.getByText('Production credential')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Close unassigned asset search' }));
-    expect(screen.queryByRole('textbox', { name: 'Search unassigned assets' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close asset search' }));
+    expect(screen.queryByRole('textbox', { name: 'Search assets' })).toBeNull();
   });
 
   it('falls back to all sources when the selected source has no unassigned assets left', () => {
@@ -385,7 +385,7 @@ describe('PlanGroupingSurface controls', () => {
       <PlanGroupingSurface unassigned={[sourceA, sourceB]} plans={[plan]} />,
     );
     const filter = screen.getByRole('combobox', {
-      name: 'Filter unassigned assets by source',
+      name: 'Filter assets by source',
     }) as HTMLSelectElement;
     fireEvent.change(filter, { target: { value: 'a.kdbx' } });
     expect(screen.queryByText('Broken credential')).toBeNull();

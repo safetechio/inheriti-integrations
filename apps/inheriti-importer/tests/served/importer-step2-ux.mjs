@@ -61,13 +61,13 @@ const story = {
   bulk: 'bulk-field-creation--large-two-source-bulk-creation',
   warning: 'source-review-improvements--source-review',
 };
-const details = () => page.getByRole('dialog', { name: 'Source field details', exact: true });
+const details = () => page.getByRole('dialog', { name: 'Fields with issues', exact: true });
 const inspector = () => page.locator('.asset-inspector-card');
 
 async function openDetails() {
-  await page.getByText('Details', { exact: true }).click();
+  await page.getByRole('button', { name: 'View source field details' }).click();
   await details().waitFor();
-  await details().getByRole('checkbox', { name: /^Select all \d+ fields in this filter$/ }).click();
+  await details().getByRole('checkbox', { name: /^Select all \d+ fields$/ }).click();
 }
 
 async function checkInspector(width) {

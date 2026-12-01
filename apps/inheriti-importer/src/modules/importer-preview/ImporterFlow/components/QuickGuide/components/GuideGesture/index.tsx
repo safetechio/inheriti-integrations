@@ -99,7 +99,7 @@ export function GuideGesture({
               size={12}
               color={theme.colors.primary}
             />
-            <Text variant="bodySmall">{kind === 'folders' ? 'New subfolder' : 'Unassign'}</Text>
+            <Text variant="bodySmall">{kind === 'folders' ? 'New subfolder' : 'Remove from plan'}</Text>
           </Box>
         </Box>
       ) : null}

@@ -891,14 +891,14 @@ describe('import source preservation', () => {
           view.rerender(queue());
         }
       } else {
-        fireEvent.click(fields.getByRole('button', { name: 'Include all unmapped fields' }));
+        fireEvent.click(fields.getByRole('button', { name: 'Include all fields without a destination' }));
         view.rerender(queue());
       }
       const changed = mode === 'one at a time' ? 1 : 2;
       expect(fields.getByRole('status').textContent).toBe(
         `${changed} included in protected text · 0 skipped`,
       );
-      expect(fields.queryByRole('button', { name: 'Include all unmapped fields' })).toBeNull();
+      expect(fields.queryByRole('button', { name: 'Include all fields without a destination' })).toBeNull();
       expect(fields.getAllByText('Preserved in an additional asset · Mapped')).toHaveLength(2);
       accept();
       assign();

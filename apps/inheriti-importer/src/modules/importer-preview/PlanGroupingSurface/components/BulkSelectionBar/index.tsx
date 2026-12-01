@@ -73,9 +73,9 @@ export function BulkSelectionBar({
         />
       </Tooltip>
       {onUnassign ? (
-        <Tooltip content="Return selected assets to Unassigned and keep them in the import.">
+        <Tooltip content="Remove the selected assets from their plans and keep them in the import.">
           <Button
-            title="Unassign selected"
+            title="Remove from plans"
             size="sm"
             variant="plain"
             onPress={() => onUnassign(assets)}

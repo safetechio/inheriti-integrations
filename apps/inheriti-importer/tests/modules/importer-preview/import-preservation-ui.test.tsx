@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { SensitiveValue } from '@modules/import/domain/import-model';
-import { getAssetFieldDisplayName } from '@modules/_shared/domain/asset-field-display-name';
 import type { SourceCoverage } from '@modules/mapping/application/source-coverage';
 import { AssetReviewQueue, type ReviewAsset } from '@modules/importer-preview/AssetReviewQueue';
 import { ImporterFlow } from '@modules/importer-preview/ImporterFlow';
@@ -472,7 +471,7 @@ it('scopes the bulk notes choice and keeps protected contents out of the origina
   expect(screen.getByText(note.reason)).toBeTruthy();
 });
 
-it('reports coverage including diagnostics for files with no assets and resolves selected fields', () => {
+it('shows only field issues in the review badge and resolves selected fields', () => {
   const onExcludeFields = vi.fn(() => ({ changedIds: ['comment'], skippedIds: [] }));
   render(
     <AssetReviewQueue
@@ -481,29 +480,19 @@ it('reports coverage including diagnostics for files with no assets and resolves
       preservation={{ ...preservation, onExcludeFields }}
     />,
   );
-  for (const label of ['2 mapped', '1 excluded', '2 unassigned', '2 unsupported']) {
-    expect(screen.getByText(label)).toBeTruthy();
+  const trigger = screen.getByRole('button', { name: 'View source field details' });
+  expect(trigger.textContent).toContain('2 field issues');
+  for (const label of ['2 mapped', '1 excluded', '2 unsupported']) {
+    expect(screen.queryByText(label)).toBeNull();
   }
-  fireEvent.click(screen.getByRole('button', { name: 'View source field details' }));
-  const details = within(screen.getByRole('dialog', { name: 'Source field details' }));
-  fireEvent.click(details.getByRole('button', { name: 'Show All fields' }));
-  expect(details.getByText('Attachments are unsupported.')).toBeTruthy();
-  expect(details.getByText('Bravo.kdbx · 2 found')).toBeTruthy();
-  expect(details.getByText('Unsupported')).toBeTruthy();
-  expect(details.queryByRole('button', { name: 'Done' })).toBeNull();
-  expect(details.queryByRole('button', { name: 'Show Protected fields' })).toBeNull();
-  fireEvent.click(details.getByRole('button', { name: 'Show Mapped fields' }));
-  expect(details.getByText('Username')).toBeTruthy();
-  expect(details.getByText('Notes')).toBeTruthy();
-  expect(details.getAllByText('Mapped', { exact: true })).toHaveLength(3);
-  expect(details.queryByRole('checkbox')).toBeNull();
-  fireEvent.click(details.getByRole('button', { name: 'Show Invalid fields' }));
-  expect(details.getByText('No source fields match this filter.')).toBeTruthy();
-  const pendingTab = details.getByRole('button', { name: 'Show Unassigned fields' });
-  fireEvent.click(pendingTab);
-  expect(pendingTab.getAttribute('aria-pressed')).toBe('true');
-  expect(details.queryByText('Attachments are unsupported.')).toBeNull();
-  expect(details.queryByText('extra:Comment')).toBeNull();
+  fireEvent.click(trigger);
+  const details = within(screen.getByRole('dialog', { name: 'Fields with issues' }));
+  expect(details.queryByRole('button', { name: 'Show All fields' })).toBeNull();
+  expect(details.queryByRole('group', { name: 'Filter source field details by source' })).toBeNull();
+  for (const label of ['Attachments are unsupported.', 'Username', 'Notes', 'Old token']) {
+    expect(details.queryByText(label)).toBeNull();
+  }
+  expect(details.getByRole('checkbox', { name: 'OTP from Alpha.1pux' })).toBeTruthy();
   fireEvent.click(details.getByRole('checkbox', { name: 'Comment from Alpha.1pux' }));
   expect(details.getByText('1 selected')).toBeTruthy();
   fireEvent.click(details.getByRole('button', { name: 'Clear' }));
@@ -517,10 +506,11 @@ it('reports coverage including diagnostics for files with no assets and resolves
   fireEvent.click(screen.getByRole('button', { name: 'Confirm exclusion' }));
   expect(onExcludeFields).toHaveBeenCalledWith(['comment']);
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(within(screen.getByRole('status')).getByText('1 excluded')).toBeTruthy();
+  expect(screen.queryByText('1 excluded')).toBeNull();
+  expect(screen.queryByText('0 skipped')).toBeNull();
 });
 
-it('filters a chosen asset Notes destination out of Unassigned before acceptance', () => {
+it('hides the issue badge after choosing an asset Notes destination', () => {
   const { note } = account;
   const noteCoverage: SourceCoverage = {
     diagnostics: [],
@@ -553,16 +543,12 @@ it('filters a chosen asset Notes destination out of Unassigned before acceptance
   );
   const { rerender } = render(queue(false));
   fireEvent.click(screen.getByRole('button', { name: 'View source field details' }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Source field details' }));
-  fireEvent.click(dialog.getByRole('button', { name: 'Show Unassigned fields' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Fields with issues' }));
   expect(dialog.getByText('Native notes')).toBeTruthy();
   rerender(queue(true));
-  expect(dialog.queryByText('Native notes')).toBeNull();
-  fireEvent.click(dialog.getByRole('button', { name: 'Show Proposed fields' }));
-  expect(dialog.getByText('Native notes')).toBeTruthy();
-  expect(
-    dialog.getByTitle(`Proposed in Account · ${getAssetFieldDisplayName('meta.notes')}`),
-  ).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'View source field details' })).toBeNull();
+  expect(screen.queryByText('Native notes')).toBeNull();
+  expect(dialog.getByText('No field issues remain.')).toBeTruthy();
 });
 
 it('scopes source detail counts, pagination, selections, and bulk actions by file ID', () => {
@@ -625,7 +611,6 @@ it('scopes source detail counts, pagination, selections, and bulk actions by fil
         ])
       }
       assetNames={new Map()}
-      reviewAssets={[]}
       onExcludeFields={onExcludeFields}
     />
   );
@@ -647,8 +632,8 @@ it('scopes source detail counts, pagination, selections, and bulk actions by fil
   expect(dialog.getByText('Alpha field 20')).toBeTruthy();
 
   fireEvent.click(sources().getByRole('button', { name: 'duplicate.csv (2)' }));
-  expect(dialog.getByRole('button', { name: 'Show Unassigned fields' }).textContent).toBe(
-    'Unassigned1',
+  expect(dialog.getByRole('button', { name: 'Show Pending fields' }).textContent).toBe(
+    'Pending1',
   );
   expect(dialog.getByRole('button', { name: 'Show Invalid fields' }).textContent).toBe('Invalid1');
   expect(
@@ -679,9 +664,9 @@ it('scopes source detail counts, pagination, selections, and bulk actions by fil
   dialog = within(screen.getByRole('dialog', { name: 'Source field details' }));
   fireEvent.click(dialog.getByRole('button', { name: 'Show All fields' }));
   fireEvent.click(sources().getByRole('button', { name: 'duplicate.csv (2)' }));
-  expect(dialog.getByRole('button', { name: 'Show Excluded fields' }).textContent).toBe(
-    'Excluded1',
-  );
+  expect(dialog.queryByRole('button', { name: 'Show Excluded fields' })).toBeNull();
+  expect(dialog.getByText('Beta invalid')).toBeTruthy();
+  expect(dialog.getByText('Excluded')).toBeTruthy();
   expect(dialog.getByRole('button', { name: 'Exclude fields' }).getAttribute('aria-disabled')).toBe(
     'true',
   );
@@ -695,8 +680,8 @@ it('scopes source detail counts, pagination, selections, and bulk actions by fil
   expect(sources().getByRole('button', { name: 'All sources' }).getAttribute('aria-pressed')).toBe(
     'true',
   );
-  expect(dialog.getByRole('button', { name: 'Show Unassigned fields' }).textContent).toBe(
-    'Unassigned21',
+  expect(dialog.getByRole('button', { name: 'Show Pending fields' }).textContent).toBe(
+    'Pending21',
   );
   expect(dialog.getByText('Alpha warning')).toBeTruthy();
   expect(
@@ -738,15 +723,15 @@ it('routes accepted assets to the exact pending fields blocking Continue', () =>
   const next = screen.getByRole('button', { name: 'Continue' });
   expect(next.getAttribute('aria-disabled')).toBe('true');
   expect(screen.getByText('Mixed')).toBeTruthy();
-  expect(screen.getByText('2 fields need a destination')).toBeTruthy();
+  expect(screen.getByText('2 field issues', { selector: '[aria-live="polite"]' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Resolve notes' })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: 'Resolve fields' }));
-  const details = within(screen.getByRole('dialog', { name: 'Source field details' }));
-  expect(
-    details.getByRole('button', { name: 'Show Unassigned fields' }).getAttribute('aria-pressed'),
-  ).toBe('true');
-  fireEvent.click(details.getByRole('button', { name: 'Close Source field details' }));
+  const details = within(screen.getByRole('dialog', { name: 'Fields with issues' }));
+  expect(details.getByText('OTP')).toBeTruthy();
+  expect(details.getByText('Comment')).toBeTruthy();
+  expect(details.queryByText('Username')).toBeNull();
+  fireEvent.click(details.getByRole('button', { name: 'Close Fields with issues' }));
 
   rerender(
     <ImporterFlow
@@ -795,7 +780,7 @@ it('identifies a pending notes destination separately from pending fields', () =
   expect(screen.getByText('1 note needs a destination')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Resolve notes' }));
   expect(screen.getByRole('dialog', { name: 'Choose notes destination' })).toBeTruthy();
-  expect(screen.queryByText('1 field needs a destination')).toBeNull();
+  expect(screen.queryByText('1 field issue', { selector: '[aria-live="polite"]' })).toBeNull();
 });
 
 it('enables Continue without opening warnings on a processed source with zero assets', () => {
@@ -812,7 +797,7 @@ it('enables Continue without opening warnings on a processed source with zero as
   );
 });
 
-it('selects across pages, scopes Select All to the filter, and prunes resolved fields', () => {
+it('selects across pages, selects all issues, and prunes resolved fields', () => {
   const pendingFields = Array.from({ length: 22 }, (_, index) => ({
     id: `pending-${index}`,
     name: `Field ${index}`,
@@ -850,21 +835,17 @@ it('selects across pages, scopes Select All to the filter, and prunes resolved f
   );
   const { rerender } = render(queue());
   fireEvent.click(screen.getByRole('button', { name: 'View source field details' }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Source field details' }));
-  fireEvent.click(dialog.getByRole('button', { name: 'Show Invalid fields' }));
-  fireEvent.click(dialog.getByRole('checkbox', { name: 'Invalid field from Alpha.1pux' }));
-  fireEvent.click(dialog.getByRole('button', { name: 'Show Unassigned fields' }));
-  fireEvent.click(dialog.getByText('Field 0'));
-  expect(dialog.getByText('1 selected')).toBeTruthy();
+  const dialog = within(screen.getByRole('dialog', { name: 'Fields with issues' }));
+  expect(dialog.getByText('0 selected')).toBeTruthy();
   fireEvent.click(dialog.getByText('Field 0'), { ctrlKey: true });
   fireEvent.click(dialog.getByText('Field 2'), { shiftKey: true });
-  expect(dialog.getByText('4 selected')).toBeTruthy();
-  const selectAll = dialog.getByRole('checkbox', { name: 'Select all 22 fields in this filter' });
+  expect(dialog.getByText('3 selected')).toBeTruthy();
+  const selectAll = dialog.getByRole('checkbox', { name: 'Select all 23 fields' });
   expect(selectAll.getAttribute('aria-checked')).toBe('mixed');
   fireEvent.keyDown(selectAll, { key: 'a', metaKey: true });
   expect(dialog.getByText('23 selected')).toBeTruthy();
   fireEvent.click(selectAll);
-  expect(dialog.getByText('1 selected')).toBeTruthy();
+  expect(dialog.queryByText(/^[1-9][0-9]* selected$/)).toBeNull();
   fireEvent.click(selectAll);
   fireEvent.click(dialog.getByRole('button', { name: 'More fields' }));
   expect(
@@ -882,7 +863,7 @@ it('selects across pages, scopes Select All to the filter, and prunes resolved f
     ...pendingFields.slice(1).map(({ id }) => id),
     'invalid',
   ]);
-  expect(dialog.getByText('0 excluded · 0 skipped')).toBeTruthy();
+  expect(dialog.getByRole('alert').textContent).toBe('The selected fields could not be excluded.');
 
   const nextPageField = dialog.getByRole('checkbox', { name: 'Field 21 from Alpha.1pux' });
   fireEvent.click(nextPageField);
@@ -905,8 +886,8 @@ it('supports margin drag and Ctrl-drag without selecting readonly coverage rows'
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'View source field details' }));
-    const dialog = within(screen.getByRole('dialog', { name: 'Source field details' }));
-    const list = dialog.getByRole('region', { name: 'Source field details' });
+    const dialog = within(screen.getByRole('dialog', { name: 'Fields with issues' }));
+    const list = dialog.getByRole('region', { name: 'Fields with issues' });
     vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({
       left: 0,
       top: 0,

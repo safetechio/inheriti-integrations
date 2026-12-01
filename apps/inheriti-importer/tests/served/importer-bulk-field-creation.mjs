@@ -27,7 +27,7 @@ let step = 'start';
 let initialAssets = 0;
 let defaultCreated = 0;
 const dialog = () => page.getByRole('dialog', { name: 'Create assets', exact: true });
-const details = () => page.getByRole('dialog', { name: 'Source field details', exact: true });
+const details = () => page.getByRole('dialog', { name: 'Fields with issues', exact: true });
 const creationSummary = () =>
   dialog().getByText(/^\d+\/\d+ fields assigned · \d+ entries · \d+ assets to create$/, {
     exact: true,
@@ -46,13 +46,7 @@ const assetCount = (count) =>
 
 async function openBatch(action = 'Create assets') {
   await page.getByRole('button', { name: 'View source field details', exact: true }).click();
-  assert.equal(
-    await details()
-      .getByRole('button', { name: 'Show Unassigned fields' })
-      .getAttribute('aria-pressed'),
-    'true',
-  );
-  await details().getByRole('checkbox', { name: /^Select all \d+ fields in this filter$/ }).click();
+  await details().getByRole('checkbox', { name: /^Select all \d+ fields$/ }).click();
   await details().getByRole('button', { name: action, exact: true }).click();
   await creationSummary().waitFor();
   const createdCount = await readCreationCount();
@@ -83,10 +77,17 @@ async function openBatch(action = 'Create assets') {
 
 async function undoToOriginal() {
   assert.equal(await page.getByRole('dialog').count(), 0, 'Operation reopened its source modal');
-  await page.getByRole('button', { name: 'View source field details', exact: true }).click();
-  await details().getByRole('button', { name: 'Undo field changes', exact: true }).click();
+  const trigger = page.getByRole('button', { name: 'View source field details', exact: true });
+  if (await trigger.isVisible()) {
+    await trigger.click();
+    await details().getByRole('button', { name: 'Undo field changes', exact: true }).click();
+  } else {
+    await page.getByRole('button', { name: 'Undo field changes', exact: true }).click();
+  }
   await assetCount(initialAssets);
-  await details().getByRole('button', { name: 'Close Source field details', exact: true }).click();
+  if (await details().isVisible()) {
+    await details().getByRole('button', { name: 'Close Fields with issues', exact: true }).click();
+  }
 }
 
 async function reviewStatusTab(label) {
@@ -126,58 +127,13 @@ try {
   page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
   page.setDefaultTimeout(15000);
   await page.goto(story.href);
-  step = 'review by source pattern';
+  step = 'load bulk review fixture';
   await page.locator('.asset-review-list-heading').getByText(/^Assets \(\d+\)$/, { exact: true }).waitFor();
   initialAssets = await page.locator('.asset-review-row').count();
   assert.ok(initialAssets > 0, 'Bulk fixture did not create initial assets');
-  const listBeforeGroups = await page.locator('.asset-review-queue').boundingBox();
-  await page.getByRole('button', { name: 'Group similar entries', exact: true }).click();
-  const patterns = page.getByRole('region', { name: 'Group similar entries', exact: true });
-  for (const [width, height] of [
-    [1024, 768],
-    [1280, 800],
-  ]) {
-    await page.setViewportSize({ width, height });
-    await page.waitForTimeout(100);
-    const geometry = await patterns.evaluate((panel) => {
-      const bounds = panel.getBoundingClientRect();
-      return {
-        fitsViewport:
-          bounds.left >= 0 &&
-          bounds.right <= innerWidth &&
-          bounds.top >= 0 &&
-          bounds.bottom <= innerHeight,
-        inAssetList: Boolean(panel.closest('.asset-review-queue')),
-        background: getComputedStyle(panel).backgroundColor,
-        scrolls: [...panel.querySelectorAll('*')].filter(
-          (element) =>
-            element.scrollHeight > element.clientHeight + 2 &&
-            ['auto', 'scroll'].includes(getComputedStyle(element).overflowY),
-        ).length,
-      };
-    });
-    assert.equal(geometry.fitsViewport, true);
-    assert.equal(geometry.inAssetList, false);
-    assert.equal(geometry.background, 'rgb(255, 255, 255)');
-    assert.ok(geometry.scrolls <= 1, 'Groups popover has nested scrolling');
-    await page.screenshot({ path: join(evidence, `similar-entries-${width}.png`) });
-  }
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await page.waitForTimeout(100);
-  const listAfterGroups = await page.locator('.asset-review-queue').boundingBox();
-  assert.ok(
-    Math.abs(listAfterGroups.height - listBeforeGroups.height) <= 1,
-    'Opening groups shifted the asset list',
-  );
-  const choices = patterns.getByRole('button', { name: /^Select .* group,/ });
-  assert.equal(await choices.count(), 2, 'Patterns must remain separated by source');
-  await choices.first().click();
-  await page.getByText('22 selected', { exact: true }).waitFor();
-  await page.keyboard.press('Escape');
-  await page.reload();
   step = 'suggest selected pending fields';
   await page.getByRole('button', { name: 'View source field details', exact: true }).click();
-  await details().getByRole('checkbox', { name: /^Select all \d+ fields in this filter$/ }).click();
+  await details().getByRole('checkbox', { name: /^Select all \d+ fields$/ }).click();
   await details().getByRole('button', { name: 'Create assets', exact: true }).click();
   await dialog().waitFor();
   await creationSummary().waitFor();

@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   Checkbox,
-  FormSelect,
   Icon,
   ScrollableTabs,
   Text,
@@ -32,7 +31,7 @@ const titles = {
   detect: 'Create assets',
   create: 'Create assets',
   suggest: 'Create assets',
-  move: 'Assign fields to an asset',
+  move: 'Map fields',
   'plain-text': 'Keep as protected text',
   'duplicate-text': 'Create a Plain Text copy',
 };
@@ -41,25 +40,10 @@ const titleIcons = {
   detect: 'plus',
   create: 'plus',
   suggest: 'plus',
-  move: 'arrow-right-arrow-left',
+  move: 'diagram-project',
   'plain-text': 'lock',
   'duplicate-text': 'copy',
 };
-
-export function fieldOperationTargets(assets: ReviewAsset[], origin: ReviewAsset): ReviewAsset[] {
-  return assets.filter(
-    (target) =>
-      target.sourceId === origin.sourceId &&
-      target.sourceNodeId === origin.sourceNodeId &&
-      target.status !== 'excluded' &&
-      !target.plainTextValue &&
-      (target.type === 'PLAIN-TEXT'
-        ? target.id !== origin.id
-        : target.schemaFields?.some(
-            ({ key, sourceFieldId }) => key.startsWith('secret.') && !sourceFieldId,
-          )),
-  );
-}
 
 const pageSize = 20;
 
@@ -139,18 +123,10 @@ export function FieldOperationModal({
     }
     return index;
   }, [groups]);
-  const { targetsById, targetsByNode } = useMemo(() => {
-    const targetsById = new Map<string, ReviewAsset>();
-    const targetsByNode = new Map<string, ReviewAsset[]>();
-    for (const target of targets) {
-      targetsById.set(target.id, target);
-      if (!target.sourceNodeId) continue;
-      const siblings = targetsByNode.get(target.sourceNodeId) ?? [];
-      siblings.push(target);
-      targetsByNode.set(target.sourceNodeId, siblings);
-    }
-    return { targetsById, targetsByNode };
-  }, [targets]);
+  const targetsById = useMemo(
+    () => new Map(targets.map((target) => [target.id, target])),
+    [targets],
+  );
   const assetsById = useMemo(
     () => new Map(preview.assets.map((asset) => [asset.id, asset])),
     [preview.assets],
@@ -197,24 +173,6 @@ export function FieldOperationModal({
     });
   };
 
-  const targetSelect = (
-    label: string,
-    originId: string,
-    targetId: string | undefined,
-    options: ReviewAsset[],
-    onChange: (id: string) => void,
-  ) => (
-    <FormSelect
-      label={label}
-      value={targetId ?? ''}
-      options={options.map(({ id, name, type }) => ({
-        value: id,
-        label: `${id === originId ? 'This asset — ' : ''}${name} · ${getAssetTypeDisplayName(type)}`,
-      }))}
-      onChange={onChange}
-    />
-  );
-
   const renderGroup = (group: FieldOperationGroup, groupFields: SourceCoverageField[]) => {
     const siblingGroups = groupsByNode.get(group.nodeId) ?? [];
     const reservedSourceIds = new Set(
@@ -223,18 +181,22 @@ export function FieldOperationModal({
         .flatMap(({ fieldBindings }) => Object.values(fieldBindings).flat()),
     );
     const target = targetsById.get(group.id);
+    const occupiedKeys = new Set<string>();
     if (action === 'move') {
-      for (const { sourceFieldId } of target?.schemaFields ?? []) {
-        if (sourceFieldId) reservedSourceIds.add(sourceFieldId);
+      for (const { key, sourceFieldId } of target?.schemaFields ?? []) {
+        if (!sourceFieldId) continue;
+        occupiedKeys.add(key);
+        reservedSourceIds.add(sourceFieldId);
       }
     }
     const asset = assetsById.get(group.id) ?? target;
+    const schemaFields = asset?.schemaFields ?? operations.schemaFields?.(group.type) ?? [];
     return (
       <FieldOperationGroupEditor
         key={group.id}
         group={group}
         assetTypes={assetTypes}
-        schemaFields={asset?.schemaFields ?? operations.schemaFields?.(group.type) ?? []}
+        schemaFields={schemaFields.filter(({ key }) => !occupiedKeys.has(key))}
         fields={groupFields}
         reservedSourceIds={reservedSourceIds}
         move={action === 'move'}
@@ -253,23 +215,6 @@ export function FieldOperationModal({
         }
       />
     );
-  };
-
-  const changeEntryTarget = (sourceAssetId: string, nodeId: string, targetAssetId: string) => {
-    const entries = preview.request.entries?.map((entry) =>
-      entry.sourceAssetId === sourceAssetId ? { ...entry, targetAssetId } : entry,
-    );
-    if (!preview.request.groups) {
-      update({ entries });
-      return;
-    }
-    const reset = operations.preview({ ...preview.request, entries, groups: undefined });
-    update({
-      entries: reset.request.entries,
-      groups: reset.groups.map((group) =>
-        group.nodeId === nodeId ? group : (groupsByNode.get(group.nodeId)?.[0] ?? group),
-      ),
-    });
   };
 
   const fieldsById = useMemo(() => new Map(fields.map((field) => [field.id, field])), [fields]);
@@ -340,7 +285,7 @@ export function FieldOperationModal({
   const hasGlobalError = preview.errors.some((error) => !error.includes(': '));
   let entrySlots = 0;
   const entrySections = (compact ? compactEntries : scopedEntries).flatMap((entry, index) => {
-    const { nodeId, sourceId, sourceAssetId, name, targetAssetId, fieldIds } = entry;
+    const { nodeId, sourceId, sourceAssetId, name, fieldIds } = entry;
     const entryGroups = groupsByNode.get(nodeId) ?? [];
     const availableSlots = compact ? Number.POSITIVE_INFINITY : limit - entrySlots;
     entrySlots += Math.max(1, entryGroups.length);
@@ -405,7 +350,6 @@ export function FieldOperationModal({
       const field = fieldsById.get(id);
       return field?.sourceId === sourceId && field.nodeId === nodeId ? [field] : [];
     });
-    const origin = targetsById.get(sourceAssetId);
     const layout =
       compact && expanded && operationId
         ? applySelectedFieldLayout({
@@ -441,20 +385,11 @@ export function FieldOperationModal({
             </Text>
             <Text variant="bodySmall" color="gray">
               {assignedCount}/{fieldIds.length} {fieldIds.length === 1 ? 'field' : 'fields'}{' '}
-              assigned
+              {action === 'move' ? 'mapped' : 'assigned'}
             </Text>
           </Box>
         )}
         <Box gap="s" className="field-operation-entry-editor">
-          {action === 'move' && origin
-            ? targetSelect(
-                `Target asset for ${label}`,
-                sourceAssetId,
-                targetAssetId,
-                fieldOperationTargets(targetsByNode.get(nodeId) ?? [], origin),
-                (id) => changeEntryTarget(sourceAssetId, nodeId, id),
-              )
-            : null}
           {entryGroups.slice(0, availableSlots).map((group) => renderGroup(group, groupFields))}
           {creating && entryGroups.length > 0 && entryGroups.length <= availableSlots ? (
             <Button
@@ -551,7 +486,11 @@ export function FieldOperationModal({
             ? 'One Plain Text asset per entry. Review or split any entry before creating.'
             : creating
               ? 'Review the proposed assets, group fields as Plain Text, or split fields across assets.'
-              : `Review where to store ${fields.length} selected ${fields.length === 1 ? 'field' : 'fields'}.`
+              : action === 'move'
+                ? explicit
+                  ? 'Map selected fields to available fields in their own assets.'
+                  : 'Map selected fields to available fields in this asset.'
+                : `Review where to store ${fields.length} selected ${fields.length === 1 ? 'field' : 'fields'}.`
       }
       onDismiss={onDismiss}
       bodyHeader={
@@ -576,7 +515,7 @@ export function FieldOperationModal({
             <Box flex={1} minWidth={0} justifyContent="center" aria-live="polite">
               <Text variant="bodySmall" semibold>
                 {assignedIds.size}/{selectedIds.size} {selectedIds.size === 1 ? 'field' : 'fields'}{' '}
-                assigned
+                {action === 'move' ? 'mapped' : 'assigned'}
                 {explicit && entries?.length
                   ? ` · ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`
                   : ''}
@@ -591,7 +530,9 @@ export function FieldOperationModal({
             title={
               compact
                 ? `Create ${creationCount} ${creationCount === 1 ? 'asset' : 'assets'}`
-                : 'Confirm'
+                : action === 'move'
+                  ? 'Save mappings'
+                  : 'Confirm'
             }
             size="sm"
             disabled={!preview.canConfirm}
@@ -668,15 +609,6 @@ export function FieldOperationModal({
         </>
       ) : (
         <>
-          {action === 'move'
-            ? targetSelect(
-                'Target asset',
-                preview.request.sourceAssetId,
-                preview.request.targetAssetId,
-                targets,
-                (targetAssetId) => update({ targetAssetId, groups: undefined }),
-              )
-            : null}
           {action !== 'duplicate-text' ? groups.map((group) => renderGroup(group, fields)) : null}
           {creating && fields[0] ? (
             <Box flexDirection="row" gap="s" flexWrap="wrap">
@@ -705,12 +637,12 @@ export function FieldOperationModal({
           ) : null}
         </>
       )}
-      {!explicit ? (
+      {!explicit && action !== 'move' ? (
         <Box gap="s" padding="m" borderWidth={1} borderColor="gray10" borderRadius="s">
           <Text variant="bodySmall" semibold accessibilityRole="heading">
             Where this applies
           </Text>
-          {!explicit && action !== 'move' && action !== 'duplicate-text' && action !== 'detect' ? (
+          {action !== 'duplicate-text' && action !== 'detect' ? (
             <Box flexDirection="row" alignItems="flex-start" gap="s">
               <Checkbox
                 aria-label={repeatLabel}

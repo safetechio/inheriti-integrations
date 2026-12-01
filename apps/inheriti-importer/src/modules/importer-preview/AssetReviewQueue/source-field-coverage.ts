@@ -3,7 +3,7 @@ import type { SourceCoverageField } from '@modules/mapping/application/source-co
 import type { ReviewAsset } from './types';
 
 export const unassignedFieldsExplanation =
-  'These fields are still available in this import. Choose where to store them or exclude them.';
+  'These fields have no destination. Before you can continue, map them to available fields in their asset, create an asset for them, or exclude them from the import.';
 
 export function sourceFieldDisplayName(name: string): string {
   return name.replace(/^extra:/i, '');
@@ -106,7 +106,7 @@ export function describeField(
   if (field.status === 'pending')
     return proposedDescriptions.length
       ? [...new Set(proposedDescriptions)]
-      : ['Pending a destination'];
+      : ['No destination. Map this field within its asset, create an asset for it, or exclude it.'];
   if (field.status === 'invalid')
     return [...proposedDescriptions, 'Invalid destination — review required'];
   return [

@@ -1,12 +1,14 @@
 import { Box, Checkbox, Icon, Text, theme } from '@main-components';
 import { memo, type MouseEvent } from 'react';
 import { keyboardActivation } from '@modules/_shared/ui/keyboard-activation';
-import { statusBadge, statusLabel } from './status';
+import { getReviewStatusBadge } from './status';
 import type { ReviewAsset } from '../types';
 import { getAssetTypeDisplayName } from '@modules/_shared/domain/asset-type-display-name';
+import { AssetTypeIcon } from './AssetTypeIcon';
 
 type AssetRowProps = {
   asset: Pick<ReviewAsset, 'id' | 'name' | 'type' | 'status'>;
+  hasIssues: boolean;
   depth: number;
   inspected: boolean;
   selected: boolean;
@@ -16,12 +18,14 @@ type AssetRowProps = {
 
 export const AssetRow = memo(function AssetRow({
   asset,
+  hasIssues,
   depth,
   inspected,
   selected,
   onToggle,
   onSelect,
 }: AssetRowProps) {
+  const { label, tone, icon } = getReviewStatusBadge(asset.status, hasIssues);
   return (
     <Box style={{ paddingLeft: depth * 16 }}>
       <Box
@@ -59,34 +63,33 @@ export const AssetRow = memo(function AssetRow({
           width="100%"
         >
           <Box
-            alignItems="flex-start"
+            flexDirection="row"
+            alignItems="center"
+            gap="s"
             style={{ minWidth: 0, flex: 1 }}
             ref={(element) => element?.setAttribute('title', asset.name)}
           >
-            <Text variant="importerAssetRowTitle" className="asset-review-row-name">
-              {asset.name}
-            </Text>
-            <Text variant="smallUppercase" color="gray">
-              {getAssetTypeDisplayName(asset.type)}
-            </Text>
+            <AssetTypeIcon type={asset.type} />
+            <Box alignItems="flex-start" style={{ minWidth: 0, flex: 1 }}>
+              <Text variant="importerAssetRowTitle" className="asset-review-row-name">
+                {asset.name}
+              </Text>
+              <Text variant="smallUppercase" color="gray">
+                {getAssetTypeDisplayName(asset.type)}
+              </Text>
+            </Box>
           </Box>
           <Box
-            className={`asset-review-status is-${statusBadge[asset.status].tone}`}
-            title={statusLabel[asset.status]}
-            accessibilityLabel={statusLabel[asset.status]}
+            className={`asset-review-status is-${tone}`}
+            title={label}
+            accessibilityLabel={label}
           >
             <Icon
-              name={
-                asset.status === 'accepted'
-                  ? 'check'
-                  : asset.status === 'excluded'
-                    ? 'xmark'
-                    : 'hourglass'
-              }
+              name={icon}
               size={13}
               color={
                 theme.colors[
-                  `${statusBadge[asset.status].tone === 'neutral' ? 'gray' : statusBadge[asset.status].tone}120` as keyof typeof theme.colors
+                  `${tone === 'neutral' ? 'gray' : tone}120` as keyof typeof theme.colors
                 ]
               }
             />
@@ -100,6 +103,7 @@ export const AssetRow = memo(function AssetRow({
   previous.asset.name === next.asset.name &&
   previous.asset.type === next.asset.type &&
   previous.asset.status === next.asset.status &&
+  previous.hasIssues === next.hasIssues &&
   previous.depth === next.depth &&
   previous.inspected === next.inspected &&
   previous.selected === next.selected &&

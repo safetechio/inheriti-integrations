@@ -1,5 +1,18 @@
 import type { ReviewAsset, ReviewAssetField } from './types';
 
+export function canMapFields(asset: ReviewAsset): boolean {
+  return (
+    asset.status !== 'excluded' &&
+    asset.type !== 'PLAIN-TEXT' &&
+    !asset.plainTextValue &&
+    Boolean(
+      asset.schemaFields?.some(
+        ({ key, sourceFieldId }) => key.startsWith('secret.') && !sourceFieldId,
+      ),
+    )
+  );
+}
+
 export interface FieldOperationGroup {
   id: string;
   nodeId: string;

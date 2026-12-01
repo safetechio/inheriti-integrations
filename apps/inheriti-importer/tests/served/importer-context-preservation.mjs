@@ -90,7 +90,7 @@ async function loadFixtures(names) {
 
 async function createSelectedAssets() {
   await page
-    .getByRole('dialog', { name: 'Source field details', exact: true })
+    .getByRole('dialog', { name: 'Fields with issues', exact: true })
     .getByRole('button', { name: /^Create assets?$/ })
     .click();
   const preview = page.getByRole('dialog', { name: /^Create assets?$/ });
@@ -101,22 +101,21 @@ async function createSelectedAssets() {
   );
   await preview.getByRole('button', { name: /^(?:Confirm|Create \d+ assets?)$/ }).click();
   assert.equal(await page.getByRole('dialog').count(), 0, 'Creation reopened Details');
-  await button('View source field details').click();
-  await page.getByRole('dialog', { name: 'Source field details', exact: true }).waitFor();
 }
 
 async function organizeUnassignedFields() {
   step = 'organize unassigned fields across entries';
-  const coverage = page.getByRole('dialog', { name: 'Source field details', exact: true });
+  const coverage = page.getByRole('dialog', { name: 'Fields with issues', exact: true });
   const clear = coverage.getByRole('button', { name: 'Clear', exact: true });
   if (await clear.isEnabled()) await clear.click();
-  await button('Show Unassigned fields').click();
   const selectAll = coverage.getByRole('checkbox', {
-    name: /^Select all \d+ fields in this filter$/,
+    name: /^Select all \d+ fields$/,
   });
   if (await selectAll.count()) {
     await selectAll.click();
     await createSelectedAssets();
+  } else {
+    await button('Close Fields with issues').click();
   }
 }
 
@@ -186,28 +185,21 @@ async function reviewRich(destination, bulk) {
   );
   if (bulk) {
     await source.selectOption({ label: 'onepassword-rich.1pux' });
-    const accept = button(/^Accept all eligible/);
-    const before = await accept.getAttribute('aria-label');
-    assert.match(before, /across all sources and filters/);
-    assert.ok(Number(before.match(/\d+/)[0]) > 1000, 'Filtered Accept All lost the other sources');
+    const pending = button(/^To review\s*\d+$/);
+    const pendingCount = async () => Number((await pending.textContent()).match(/\d+$/)[0]);
+    const before = await pendingCount();
+    assert.ok(before > 1000, 'Filtered review lost the other sources');
     await button('Accept').click();
-    const after = await accept.getAttribute('aria-label');
-    assert.equal(
-      Number(after.match(/\d+/)[0]),
-      Number(before.match(/\d+/)[0]) - 1,
-      'Per-asset acceptance affected another asset',
-    );
+    assert.equal(await pendingCount(), before - 1, 'Per-asset acceptance affected another asset');
     // Typed suggestions leave unmatched source fields pending. Resolve them
     // explicitly in this bulk lane so staging still proves the final coverage gate.
     await button('View source field details').click();
     await organizeUnassignedFields();
-    await button('Close Source field details').click();
     return;
   }
   step = 'preserve and exclude reviewed fields';
   await button('View source field details').click();
-  await page.getByRole('button', { name: 'Show Unassigned fields' }).click();
-  const details = page.getByRole('region', { name: 'Source field details' });
+  const details = page.getByRole('region', { name: 'Fields with issues' });
   await details
     .getByRole('checkbox', { name: /Recovery: Code \(3\) from onepassword-rich/ })
     .click();
@@ -215,18 +207,20 @@ async function reviewRich(destination, bulk) {
   await button('Confirm exclusion').click();
   await details.waitFor({ state: 'hidden' });
   await button('View source field details').click();
-  await page.getByRole('button', { name: 'Show Unassigned fields' }).click();
   await details
     .getByRole('checkbox', { name: /Recovery: Code \(2\) from onepassword-rich/ })
     .click();
   await createSelectedAssets();
-  await button('Close Source field details').click();
+}
+
+async function acceptAllEligible() {
+  await page.getByRole('region', { name: 'Asset review list' }).focus();
+  await page.keyboard.press('Control+Shift+A');
 }
 
 async function reviewRemaining() {
   step = 'accept eligible assets';
-  let accept = button(/^Accept all eligible/);
-  if (await accept.isEnabled()) await accept.click();
+  await acceptAllEligible();
   if (await button('Resolve fields').count()) {
     assert.equal(
       await button('Continue').isEnabled(),
@@ -234,24 +228,16 @@ async function reviewRemaining() {
       'Unresolved fields did not block progression',
     );
     await button('Resolve fields').click();
-    assert.equal(await button('Show Unassigned fields').getAttribute('aria-pressed'), 'true');
     await organizeUnassignedFields();
-    await button('Close Source field details').click();
-    if (await accept.isEnabled()) await accept.click();
   } else if (await button('View source field details').count()) {
     await button('View source field details').click();
     await organizeUnassignedFields();
-    await button('Close Source field details').click();
   }
+  await acceptAllEligible();
   assert.equal(
     await button('Continue').isEnabled(),
     true,
     'Resolved review did not enable progression',
-  );
-  assert.equal(
-    await button('Focus next issue').isEnabled(),
-    false,
-    'Resolved review retained an actionable issue',
   );
   await button('Continue').click();
 }
@@ -272,7 +258,7 @@ async function group() {
     .dragTo(target.locator('.plan-card-header'), { targetPosition: { x: 20, y: 14 } });
   await page.getByText(/^2 of \d+ assets assigned$/).waitFor();
   step = 'group unassigned assets and open staging';
-  await button(/^Group unassigned assets/).click();
+  await button(/^Group remaining assets/).click();
   await button('Continue').click();
   assert.equal((await result()).ready, true, 'Execution coverage did not resolve');
 }

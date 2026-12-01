@@ -3,6 +3,7 @@ import { getAssetTypeDisplayName } from '@modules/_shared/domain/asset-type-disp
 import type { SourceCoverageField } from '@modules/mapping/application/source-coverage';
 import type { FieldOperationGroup } from '../../field-operations';
 import type { ReviewAssetField } from '../../types';
+import { AssetTypeIcon } from '../AssetTypeIcon';
 import { SourceFieldPicker } from '../SourceFieldPicker';
 import { ProtectedTextFieldPicker } from './components/ProtectedTextFieldPicker';
 
@@ -65,7 +66,19 @@ export function FieldOperationGroupEditor({
           {group.rationale}
         </Text>
       ) : null}
-      {!move && (
+      {move ? (
+        <>
+          <Box flexDirection="row" alignItems="center" gap="xs">
+            <AssetTypeIcon type={group.type} />
+            <Text variant="bodySmall" semibold style={{ flex: 1, minWidth: 0 }}>
+              {group.name}
+            </Text>
+          </Box>
+          <Text variant="smallUppercase" color="gray" accessibilityRole="heading">
+            {getAssetTypeDisplayName(group.type)} fields
+          </Text>
+        </>
+      ) : (
         <Box gap="m">
           {!fixedType ? (
             <FormSelect
@@ -101,33 +114,22 @@ export function FieldOperationGroupEditor({
           .map((field) => {
             const binding = group.fieldBindings[field.key];
             const sourceFieldId = typeof binding === 'string' ? binding : undefined;
-            const existingTarget =
-              move &&
-              !sourceFieldId &&
-              field.sourceFieldId &&
-              !fields.some(({ id }) => id === field.sourceFieldId);
             return (
               <Box key={field.key} gap="xs">
                 <Text variant="importerFieldLabel">
                   {field.label}
                   {field.required ? ' *' : ''}
                 </Text>
-                {existingTarget ? (
-                  <Text variant="bodySmall" color="gray">
-                    Already mapped in the target asset
-                  </Text>
-                ) : (
-                  <SourceFieldPicker
-                    field={{
-                      ...field,
-                      candidates: availableFor(field.key),
-                      sourceFieldId,
-                      sourceFieldName: fields.find(({ id }) => id === sourceFieldId)?.name,
-                    }}
-                    onChange={(id) => setBinding(field.key, id)}
-                    compactWhenUnmapped
-                  />
-                )}
+                <SourceFieldPicker
+                  field={{
+                    ...field,
+                    candidates: availableFor(field.key),
+                    sourceFieldId,
+                    sourceFieldName: fields.find(({ id }) => id === sourceFieldId)?.name,
+                  }}
+                  onChange={(id) => setBinding(field.key, id)}
+                  compactWhenUnmapped
+                />
                 {field.validationError ? (
                   <Text variant="bodySmall" color="danger120">
                     {field.validationError}

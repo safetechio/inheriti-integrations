@@ -1,13 +1,16 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Box, Button, Icon, Text, Tooltip } from '@main-components';
+import { AssetTypeIcon } from '../AssetTypeIcon';
 
 export function AssetNameEditor({
   name,
+  type,
   onRename,
   actions,
   status,
 }: {
   name: string;
+  type: string;
   actions?: ReactNode;
   status?: ReactNode;
   onRename?: (name: string) => boolean;
@@ -48,12 +51,21 @@ export function AssetNameEditor({
   if (!editing) {
     return (
       <Box flexDirection="row" alignItems="center" flexWrap="wrap" gap="s" minWidth={0}>
-        <Text
-          variant="importerAssetTitle"
-          className="asset-inspector-heading-text asset-inspector-title"
+        <Box
+          className="asset-inspector-title"
+          flexDirection="row"
+          alignItems="center"
+          gap="s"
         >
-          {name}
-        </Text>
+          <AssetTypeIcon type={type} size={20} />
+          <Text
+            variant="importerAssetTitle"
+            className="asset-inspector-heading-text"
+            style={{ flex: 1, minWidth: 0 }}
+          >
+            {name}
+          </Text>
+        </Box>
         <Box
           className="asset-inspector-heading-actions"
           flexDirection="row"

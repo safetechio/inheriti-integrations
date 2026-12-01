@@ -1,5 +1,14 @@
 import { importDiagnosticCategory } from '@modules/import/domain/import-diagnostic';
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import {
   Badge,
   BaseModal,
@@ -11,16 +20,19 @@ import {
   Icon,
   Text,
   Tooltip,
+  theme,
 } from '@main-components';
 import { getAssetFieldDisplayName } from '@modules/_shared/domain/asset-field-display-name';
 import type { ReviewAsset, ReviewBatchResult } from '../../types';
-import type {
-  FieldOperationControls,
-  FieldOperationPreview,
-  FieldOperationRequest,
+import {
+  canMapFields,
+  type FieldOperationControls,
+  type FieldOperationPreview,
+  type FieldOperationRequest,
 } from '../../field-operations';
-import { FieldOperationModal, fieldOperationTargets } from '../FieldOperationModal';
+import { FieldOperationModal } from '../FieldOperationModal';
 import { FieldSelectionActions } from '../FieldSelectionActions';
+import { FieldIssueBadge, unassignedFieldIssue } from '../FieldIssueBadge';
 import { SourceFilter } from './components/SourceFilter';
 import type { SourceCoverage as Coverage } from '@modules/mapping/application/source-coverage';
 import { useMarqueeSelection } from '@modules/_shared/ui/hooks/use-marquee-selection';
@@ -102,36 +114,31 @@ export function ImportCoverage({
   onExcludeFields?: (ids: string[]) => ReviewBatchResult;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [hasOpenedIssues, setHasOpenedIssues] = useState(false);
   const [source, setSource] = useState('');
-  const [savedFilter, setFilter] = useState<
-    keyof typeof fieldStatuses | 'protected' | 'unassigned' | 'proposed' | ''
-  >('');
-  // An open dialog can retain the old filter during Fast Refresh.
+  const [requestedFilter, setFilter] = useState<'pending' | 'invalid' | ''>('');
   const hasAssetContext = reviewAssets !== undefined;
-  const filter =
-    savedFilter === 'protected'
-      ? 'mapped'
-      : savedFilter === 'pending' && hasAssetContext
-        ? 'unassigned'
-        : savedFilter;
+  const issueCountId = useId();
+  const modalTitle = hasAssetContext ? 'Fields with issues' : 'Source field details';
   const [page, setPage] = useState(0);
   const [exclude, setExclude] = useState<string[]>([]);
   const [preview, setPreview] = useState<FieldOperationPreview>();
   const [operationError, setOperationError] = useState<string>();
+  const openIssues = useCallback(() => {
+    if (hasAssetContext) setHasOpenedIssues(true);
+    setExpanded(true);
+  }, [hasAssetContext]);
   useImperativeHandle(
     recoveryRef,
     () => (status) => {
       setSource('');
-      setFilter(status);
+      setFilter(hasAssetContext ? '' : status);
       setPage(0);
-      setExpanded(true);
+      openIssues();
     },
-    [],
+    [hasAssetContext, openIssues],
   );
-  // Fast Refresh can retain a result recorded before the badge layout was introduced.
-  const [result, setResult] = useState<
-    string | { changed: number; skipped: number; action: string }
-  >();
+  const [result, setResult] = useState<string>();
   const sources = useMemo(() => {
     const names = new Map(sourceNames);
     for (const { sourceId } of coverage.fields) {
@@ -163,62 +170,76 @@ export function ImportCoverage({
   const counts = useMemo(() => countFields(coverage.fields), [coverage.fields]);
   const sourceCounts = useMemo(() => countFields(sourceFields), [sourceFields]);
   const reviewing = Boolean(fieldOperations || onExcludeFields);
-  const eligible = useMemo(
-    () => sourceFields.filter((field) => field.status === 'pending' || field.status === 'invalid'),
-    [sourceFields],
-  );
-  const { entryAssets, proposed } = useMemo(() => {
+  const { entryAssets, proposed, invalidMappings, pendingNotes } = useMemo(() => {
     const entryAssets = new Map<string, ReviewAsset[]>();
-    const proposed = new Map<string, Set<string>>();
+    const proposed = new Set<string>();
+    const invalidMappings = new Map<string, Set<string>>();
+    const pendingNotes = new Map<string, string>();
     const excludedFieldIds = new Set(
       coverage.fields.filter(({ status }) => status === 'excluded').map(({ id }) => id),
     );
-    const addProposal = (id: string, label: string) => {
-      const labels = proposed.get(id) ?? new Set<string>();
-      labels.add(label);
-      proposed.set(id, labels);
-    };
     for (const asset of reviewAssets ?? []) {
       const key = entryKey(asset.sourceId, asset.sourceNodeId);
       const assets = entryAssets.get(key) ?? [];
       assets.push(asset);
       entryAssets.set(key, assets);
       if (asset.status === 'excluded') continue;
-      if (
-        asset.note?.destination === 'asset-notes' &&
-        !isNoteDestinationPending(asset, excludedFieldIds)
-      ) {
-        addProposal(
-          asset.note.sourceFieldId,
-          `${asset.name} · ${getAssetFieldDisplayName('meta.notes')}`,
-        );
+      if (isNoteDestinationPending(asset, excludedFieldIds)) {
+        pendingNotes.set(asset.note.sourceFieldId, asset.note.reason ?? '');
+      } else if (asset.note?.destination === 'asset-notes') {
+        proposed.add(asset.note.sourceFieldId);
       }
-      for (const { key, sourceFieldId } of asset.schemaFields ?? []) {
-        if (sourceFieldId)
-          addProposal(sourceFieldId, `${asset.name} · ${getAssetFieldDisplayName(key)}`);
+      for (const { sourceFieldId, label, validationError } of asset.schemaFields ?? []) {
+        if (!sourceFieldId) continue;
+        if (validationError) {
+          const reasons = invalidMappings.get(sourceFieldId) ?? new Set<string>();
+          reasons.add(`${asset.name} · ${label}. ${validationError}`);
+          invalidMappings.set(sourceFieldId, reasons);
+        } else {
+          proposed.add(sourceFieldId);
+        }
       }
-      for (const { id } of asset.plainTextSources ?? []) {
-        addProposal(id, `${asset.name} · ${getAssetFieldDisplayName('secret.text')}`);
+      if (!asset.schemaFields?.some(({ validationError }) => validationError)) {
+        for (const { id } of asset.plainTextSources ?? []) proposed.add(id);
       }
     }
-    return { entryAssets, proposed };
+    return { entryAssets, proposed, invalidMappings, pendingNotes };
   }, [coverage.fields, reviewAssets]);
 
-  const unassigned = useMemo(
-    () => sourceFields.filter(({ status, id }) => status === 'pending' && !proposed.has(id)),
+  const eligible = useMemo(
+    () =>
+      sourceFields.filter(
+        ({ status, id }) => status === 'invalid' || (status === 'pending' && !proposed.has(id)),
+      ),
     [sourceFields, proposed],
   );
-  const proposedFields = useMemo(
-    () => sourceFields.filter(({ status, id }) => status === 'pending' && proposed.has(id)),
-    [sourceFields, proposed],
-  );
+  const visibleTabs = (
+    [
+      ['', 'All', sourceFields.length + sourceDiagnostics.length],
+      ['pending', 'Pending', sourceCounts.pending],
+      ['invalid', 'Invalid', sourceCounts.invalid],
+    ] as const
+  )
+    .filter(([value, , count]) => !value || count > 0)
+    .map(([value, label, count]) => ({
+      value,
+      label,
+      count,
+      accessibilityLabel: `Show ${label} fields`,
+    }));
+  const filter =
+    !hasAssetContext && visibleTabs.some(({ value }) => value === requestedFilter)
+      ? requestedFilter
+      : '';
+  useEffect(() => {
+    if (filter === requestedFilter) return;
+    setFilter('');
+    setPage(0);
+  }, [filter, requestedFilter]);
   const filteredEligible = useMemo(() => {
     if (!filter) return eligible;
-    if (filter === 'unassigned') return unassigned;
-    if (filter === 'proposed') return proposedFields;
-    if (filter !== 'pending' && filter !== 'invalid') return [];
     return eligible.filter((field) => field.status === filter);
-  }, [eligible, filter, unassigned, proposedFields]);
+  }, [eligible, filter]);
   const selection = useReviewSelection(eligible, filteredEligible);
   const { replace: replaceSelection } = selection;
   useEffect(() => {
@@ -252,7 +273,7 @@ export function ImportCoverage({
   });
   useModalSelectionShortcuts({
     enabled: expanded && reviewing && !exclude.length && !preview,
-    title: 'Source field details',
+    title: modalTitle,
     canSelectAll: filteredIds.length > 0,
     canClear: selection.selectedIds.length > 0 || marquee.rectangle !== null,
     onSelectAll: () => selection.replace([...new Set([...selection.selectedIds, ...filteredIds])]),
@@ -263,12 +284,9 @@ export function ImportCoverage({
   });
   const details = useMemo(() => {
     if (!expanded) return [];
-    const matching =
-      filter === 'unassigned'
-        ? unassigned
-        : filter === 'proposed'
-          ? proposedFields
-          : sourceFields.filter((field) => !filter || displayStatus(field.status) === filter);
+    const matching = hasAssetContext
+      ? eligible
+      : sourceFields.filter((field) => !filter || displayStatus(field.status) === filter);
     const fields = matching.map((field) => ({
       reviewTargets: (entryAssets.get(entryKey(field.sourceId, field.nodeId)) ?? []).filter(
         (asset) =>
@@ -289,18 +307,27 @@ export function ImportCoverage({
         originFor(entryAssets.get(entryKey(field.sourceId, field.nodeId)) ?? [])?.name ||
         entryAssets.get(entryKey(field.sourceId, field.nodeId))?.[0]?.name ||
         'Entry unavailable',
-      proposed: field.status === 'pending' ? [...(proposed.get(field.id) ?? [])] : [],
       source: sources.get(field.sourceId) ?? 'Source',
-      status:
-        hasAssetContext && field.status === 'pending'
-          ? proposed.has(field.id)
-            ? 'Proposed'
-            : 'Unassigned'
-          : fieldStatuses[displayStatus(field.status)],
-      tone:
-        hasAssetContext && field.status === 'pending' && proposed.has(field.id)
-          ? ('info' as const)
-          : fieldTones[displayStatus(field.status)],
+      status: fieldStatuses[displayStatus(field.status)],
+      issue: !hasAssetContext
+        ? undefined
+        : field.status === 'invalid' || invalidMappings.has(field.id)
+          ? {
+              label: 'Invalid mapping',
+              reason: invalidMappings.get(field.id)
+                ? [...invalidMappings.get(field.id)!].join(' ')
+                : 'This field is assigned to a destination with an invalid mapping. Review the destination or exclude the field.',
+            }
+          : pendingNotes.has(field.id)
+            ? {
+                label: 'Notes destination needed',
+                reason: [
+                  pendingNotes.get(field.id),
+                  'Choose a destination for the imported notes or exclude the field.',
+                ].filter(Boolean).join(' '),
+              }
+            : unassignedFieldIssue,
+      tone: hasAssetContext ? ('danger' as const) : fieldTones[displayStatus(field.status)],
       destinations: [
         ...new Set(
           field.destinations.map(({ assetId, fieldId }) => {
@@ -311,7 +338,7 @@ export function ImportCoverage({
         ),
       ],
     }));
-    return filter
+    return hasAssetContext || filter
       ? fields
       : [
           ...sourceDiagnostics.map((diagnostic, index) => ({
@@ -327,15 +354,15 @@ export function ImportCoverage({
   }, [
     expanded,
     sourceFields,
-    unassigned,
-    proposedFields,
+    eligible,
     hasAssetContext,
     sourceDiagnostics,
     filter,
     sources,
     assetNames,
     entryAssets,
-    proposed,
+    invalidMappings,
+    pendingNotes,
   ]);
   const currentPage = Math.min(page, Math.max(0, Math.ceil(details.length / pageSize) - 1));
   const summarizedDiagnostics = coverage.diagnostics.reduce(
@@ -365,21 +392,25 @@ export function ImportCoverage({
         ({ id }) => id,
       ),
     );
-    return fields.some(({ id }) => !availableIds.has(id));
+    return fields.some(({ id, status }) => status !== 'pending' || !availableIds.has(id));
   });
   const canOrganize = !unavailableEntry;
   const organizeUnavailable = unavailableEntry?.origin
-    ? 'Some selected fields already have a destination or are unavailable. Select Unassigned fields to create or assign assets.'
+    ? 'Some selected fields already have a destination or are unavailable. Select fields without a destination to create an asset or map the fields.'
     : 'A selected entry has no available asset. Clear it from the selection to continue.';
-  const canMove = selectedEntries.every(({ origin, assets }) =>
-    origin ? fieldOperationTargets(assets, origin).length > 0 : true,
-  );
+  const canMove = selectedEntries.every(({ origin }) => origin && canMapFields(origin));
   const startOperation = (action: FieldOperationRequest['action']) => {
-    if (!fieldOperations || !selectedFields.length || !canOrganize) return;
+    if (
+      !fieldOperations ||
+      !selectedFields.length ||
+      !canOrganize ||
+      (action === 'move' && !canMove)
+    )
+      return;
     setOperationError(undefined);
     setResult(undefined);
     const entries = [];
-    for (const { fields, origin, assets } of selectedEntries) {
+    for (const { fields, origin } of selectedEntries) {
       if (!origin) {
         const { sourceId, name, nodeName } = fields[0];
         setOperationError(
@@ -390,7 +421,7 @@ export function ImportCoverage({
       entries.push({
         sourceAssetId: origin.id,
         fieldIds: fields.map(({ id }) => id),
-        targetAssetId: action === 'move' ? fieldOperationTargets(assets, origin)[0]?.id : undefined,
+        targetAssetId: action === 'move' ? origin.id : undefined,
       });
     }
     setExpanded(false);
@@ -415,35 +446,50 @@ export function ImportCoverage({
   };
   const confirmExclusion = () => {
     if (!onExcludeFields) return;
-    const { changedIds, skippedIds } = onExcludeFields(exclude);
-    setResult({ changed: changedIds.length, skipped: skippedIds.length, action: 'excluded' });
+    const { changedIds } = onExcludeFields(exclude);
+    setResult(undefined);
     if (changedIds.length) dismissDetails();
-    else setExclude([]);
+    else {
+      setExclude([]);
+      setOperationError('The selected fields could not be excluded.');
+    }
   };
 
-  if (!coverage.fields.length && !coverage.diagnostics.length) return null;
-  const proposedCount = coverage.fields.filter(
-    ({ status, id }) => status === 'pending' && proposed.has(id),
+  const fieldIssueCount = eligible.length;
+  if (hasAssetContext) {
+    if (!fieldIssueCount && !result && !operationError && !expanded && !preview) return null;
+  } else if (!coverage.fields.length && !coverage.diagnostics.length) {
+    return null;
+  }
+  const invalidIssueCount = eligible.filter(({ id, status }) =>
+    status === 'invalid' || invalidMappings.has(id),
   ).length;
+  const issueExplanation = eligible.some(({ id }) => pendingNotes.has(id))
+    ? 'Use each field’s badge to see what happened and how to resolve it before you continue.'
+    : invalidIssueCount
+    ? invalidIssueCount === fieldIssueCount
+      ? 'These fields have invalid mappings. Fix the mappings or exclude the fields before you can continue.'
+      : 'Map fields within their assets or create assets for them, and fix invalid mappings. You can also exclude fields before you continue.'
+    : unassignedFieldsExplanation;
+  const undoFieldChanges = () => {
+    if (!fieldOperations) return;
+    const outcome = fieldOperations.undo();
+    if (outcome.success) {
+      setResult(outcome.message);
+      setOperationError(undefined);
+    } else {
+      setOperationError(outcome.message);
+    }
+  };
   const summary = [
     ...(Object.keys(counts) as (keyof typeof fieldStatuses)[])
       .filter(
-        (status) =>
-          !(hasAssetContext && status === 'pending') &&
-          (counts[status] || (!reviewing && status !== 'pending' && status !== 'invalid')),
+        (status) => counts[status] || (!reviewing && status !== 'pending' && status !== 'invalid'),
       )
       .map((status) => ({
         label: `${counts[status]} ${fieldStatuses[status].toLowerCase()}`,
         tone: fieldTones[status],
       })),
-    ...(hasAssetContext
-      ? [
-          ...(counts.pending > proposedCount
-            ? [{ label: `${counts.pending - proposedCount} unassigned`, tone: 'warning' as const }]
-            : []),
-          ...(proposedCount ? [{ label: `${proposedCount} proposed`, tone: 'info' as const }] : []),
-        ]
-      : []),
     ...(Object.keys(summarizedDiagnostics) as (keyof typeof diagnosticStatuses)[])
       .filter((kind) => summarizedDiagnostics[kind] && (!reviewing || kind !== 'transformed'))
       .map((kind) => ({
@@ -451,67 +497,91 @@ export function ImportCoverage({
         tone: diagnosticTones[kind],
       })),
   ];
+  const Wrapper = hasAssetContext ? Box : Card;
   return (
-    <Card
-      tone="default"
-      paddingHorizontal="s"
-      paddingVertical="xs"
+    <Wrapper
+      {...(!hasAssetContext && { paddingHorizontal: 's', paddingVertical: 'xs' })}
       gap="xs"
-      className="importer-coverage-card"
+      className={hasAssetContext ? 'importer-field-issues' : 'importer-coverage-card'}
     >
-      <Box flexDirection="row" alignItems="flex-start" gap="xs">
-        <Box
-          className="importer-coverage-summary"
-          flexDirection="row"
-          alignItems="center"
-          flexWrap="wrap"
-          gap="xs"
-        >
-          <Text variant="bodySmall" semibold className="importer-coverage-caption">
-            {reviewing ? 'Source field coverage' : 'Planned source field coverage'}
-          </Text>
-          {summary.map(({ label, tone }) => (
-            <Badge key={label} tone={tone} size="sm">
-              {label}
-            </Badge>
-          ))}
-          {!summary.length ? (
-            <Text variant="bodySmall" color="gray">
-              View source transformations.
+      {hasAssetContext ? (
+        fieldIssueCount ? (
+          <Box flexDirection="row" justifyContent="flex-end">
+            <button
+              type="button"
+              className="asset-review-issues-trigger"
+              aria-label="View source field details"
+              aria-describedby={issueCountId}
+              aria-haspopup="dialog"
+              aria-expanded={expanded}
+              onClick={openIssues}
+            >
+              <Badge id={issueCountId} tone="danger">
+                {`${fieldIssueCount} field ${fieldIssueCount === 1 ? 'issue' : 'issues'}`}
+                {!hasOpenedIssues ? (
+                  <Text
+                    className="asset-review-issues-cue"
+                    aria-hidden={true}
+                    style={{ display: 'inline-block', marginInlineStart: theme.spacing.xs }}
+                  >
+                    <Icon name="arrow-right" size={12} color={theme.colors.danger120} label="" />
+                  </Text>
+                ) : null}
+              </Badge>
+            </button>
+          </Box>
+        ) : null
+      ) : (
+        <Box flexDirection="row" alignItems="flex-start" gap="xs">
+          <Box
+            className="importer-coverage-summary"
+            flexDirection="row"
+            alignItems="center"
+            flexWrap="wrap"
+            gap="xs"
+          >
+            <Text variant="bodySmall" semibold className="importer-coverage-caption">
+              {reviewing ? 'Source field coverage' : 'Planned source field coverage'}
             </Text>
-          ) : null}
+            {summary.map(({ label, tone }) => (
+              <Badge key={label} tone={tone} size="sm">
+                {label}
+              </Badge>
+            ))}
+            {!summary.length ? (
+              <Text variant="bodySmall" color="gray">
+                View source transformations.
+              </Text>
+            ) : null}
+          </Box>
+          <Box style={{ flexShrink: 0 }}>
+            <Button
+              title="Details"
+              accessibilityLabel="View source field details"
+              variant="plain"
+              size="sm"
+              minHeight={24}
+              onPress={() => {
+                setFilter('');
+                setPage(0);
+                setExpanded(true);
+              }}
+            />
+          </Box>
         </Box>
-        <Box style={{ flexShrink: 0 }}>
-          <Button
-            title="Details"
-            accessibilityLabel="View source field details"
-            variant="plain"
-            size="sm"
-            minHeight={24}
-            onPress={() => {
-              setFilter(hasAssetContext ? 'unassigned' : '');
-              setPage(0);
-              setExpanded(true);
-            }}
-          />
-        </Box>
-      </Box>
-      {result && !expanded ? (
+      )}
+      {(result || (hasAssetContext && operationError)) && !expanded ? (
         <Box role="status" flexDirection="row" alignItems="center" flexWrap="wrap" gap="xs">
-          {typeof result === 'string' ? (
+          {result ? (
             <Text variant="bodySmall" className="importer-coverage-feedback">
               {result}
             </Text>
-          ) : (
-            <>
-              <Badge tone="neutral" size="sm">
-                {`${result.changed} ${result.action}`}
-              </Badge>
-              <Badge tone={result.skipped ? 'warning' : 'neutral'} size="sm">
-                {`${result.skipped} skipped`}
-              </Badge>
-            </>
-          )}
+          ) : null}
+          {hasAssetContext && operationError ? (
+            <Text variant="bodySmall" color="danger120" role="alert">
+              {operationError}
+            </Text>
+          ) : null}
         </Box>
       ) : null}
       {preview && fieldOperations ? (
@@ -542,7 +612,7 @@ export function ImportCoverage({
           title={
             exclude.length
               ? `Exclude ${exclude.length} unresolved ${exclude.length === 1 ? 'field' : 'fields'}?`
-              : 'Source field details'
+              : modalTitle
           }
           titleIcon={<Icon name={exclude.length ? 'ban' : 'list'} size={20} label="" />}
           onDismiss={dismissDetails}
@@ -559,7 +629,7 @@ export function ImportCoverage({
                 canOrganize={canOrganize}
                 organizeUnavailable={organizeUnavailable}
                 canExclude={selectedFields.length > 0}
-                moveUnavailable="Each selected entry needs a compatible asset"
+                moveUnavailable="Each selected asset needs an available field to map"
                 onClear={() => {
                   setOperationError(undefined);
                   selection.replace([]);
@@ -578,68 +648,45 @@ export function ImportCoverage({
             </Text>
           ) : (
             <Box gap="s" className="importer-coverage-body">
-              <SourceFilter
-                sources={sources}
-                value={source}
-                onChange={(value) => {
-                  setSource(value);
-                  setPage(0);
-                  setResult(undefined);
-                  setOperationError(undefined);
-                  marquee.cancel();
-                  selection.replace([]);
-                }}
-              />
-              <ScrollableTabs
-                label="Filter source fields"
-                tabs={(
-                  [
-                    ['', 'All'],
-                    ['unassigned', 'Unassigned'],
-                    ['proposed', 'Proposed'],
-                    ['pending', 'Pending'],
-                    ['invalid', 'Invalid'],
-                    ['excluded', 'Excluded'],
-                    ['mapped', 'Mapped'],
-                  ] as const
-                )
-                  .filter(([value]) =>
-                    value === 'pending'
-                      ? !hasAssetContext
-                      : value === 'proposed' || value === 'unassigned'
-                        ? hasAssetContext
-                        : true,
-                  )
-                  .map(([value, label]) => ({
-                    value,
-                    label,
-                    count:
-                      value === 'unassigned'
-                        ? unassigned.length
-                        : value === 'proposed'
-                          ? proposedFields.length
-                          : value
-                            ? sourceCounts[value]
-                            : sourceFields.length + sourceDiagnostics.length,
-                    accessibilityLabel: `Show ${label} fields`,
-                  }))}
-                value={filter}
-                onChange={(value) => {
-                  setFilter(value);
-                  setPage(0);
-                }}
-              />
-              {filter === 'unassigned' && unassigned.length > 0 ? (
-                <Text variant="bodySmall" color="gray">
-                  {unassignedFieldsExplanation}
-                </Text>
-              ) : null}
+              {hasAssetContext ? (
+                fieldIssueCount ? (
+                  <Text variant="bodySmall" color="gray" style={{ marginBottom: theme.spacing.s }}>
+                    {issueExplanation}
+                  </Text>
+                ) : null
+              ) : (
+                <>
+                  <SourceFilter
+                    sources={sources}
+                    value={source}
+                    onChange={(value) => {
+                      setSource(value);
+                      setPage(0);
+                      setResult(undefined);
+                      setOperationError(undefined);
+                      marquee.cancel();
+                      selection.replace([]);
+                    }}
+                  />
+                  <ScrollableTabs
+                    label="Filter source fields"
+                    tabs={visibleTabs}
+                    value={filter}
+                    onChange={(value) => {
+                      setFilter(value);
+                      setPage(0);
+                    }}
+                  />
+                </>
+              )}
               {eligible.length && reviewing ? (
                 <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="s">
                   {filteredIds.length ? (
                     <Box flexDirection="row" alignItems="center" gap="s">
                       <Checkbox
-                        aria-label={`${selectAllLabel} in this filter`}
+                        aria-label={
+                          hasAssetContext ? selectAllLabel : `${selectAllLabel} in this filter`
+                        }
                         checked={allSelected}
                         mixed={!allSelected && selectedInFilter > 0}
                         readOnly
@@ -648,7 +695,7 @@ export function ImportCoverage({
                       <Text variant="bodySmall">{selectAllLabel}</Text>
                     </Box>
                   ) : null}
-                  <Tooltip content="Drag from the list margin to select fields. Ctrl/Cmd+drag adds fields. Ctrl/Cmd+click toggles individual fields, Shift+click selects a range, and Ctrl/Cmd+A selects all fields in this filter. Escape clears the selection.">
+                  <Tooltip content="Drag from the list margin to select fields. Ctrl/Cmd+drag adds fields. Ctrl/Cmd+click toggles individual fields, Shift+click selects a range, and Ctrl/Cmd+A selects all visible fields. Escape clears the selection.">
                     <button
                       type="button"
                       className="selection-help-trigger"
@@ -674,9 +721,7 @@ export function ImportCoverage({
                 <Box flexDirection="row" alignItems="center" flexWrap="wrap" gap="xs">
                   {result ? (
                     <Text variant="bodySmall" role="status">
-                      {typeof result === 'string'
-                        ? result
-                        : `${result.changed} ${result.action} · ${result.skipped} skipped`}
+                      {result}
                     </Text>
                   ) : null}
                   {fieldOperations?.canUndo ? (
@@ -684,15 +729,7 @@ export function ImportCoverage({
                       title="Undo field changes"
                       size="sm"
                       variant="plain"
-                      onPress={() => {
-                        const outcome = fieldOperations.undo();
-                        if (outcome.success) {
-                          setResult(outcome.message);
-                          setOperationError(undefined);
-                        } else {
-                          setOperationError(outcome.message);
-                        }
-                      }}
+                      onPress={undoFieldChanges}
                     />
                   ) : null}
                 </Box>
@@ -703,7 +740,7 @@ export function ImportCoverage({
                 gap="xs"
                 tabIndex={0}
                 role="region"
-                aria-label="Source field details"
+                aria-label={modalTitle}
               >
                 {details
                   .slice(currentPage * pageSize, (currentPage + 1) * pageSize)
@@ -768,21 +805,6 @@ export function ImportCoverage({
                               : ''}
                           </Text>
                         </Box>
-                        {'proposed' in detail && detail.proposed.length ? (
-                          <Box
-                            ref={(element) =>
-                              element?.setAttribute('title', element.textContent ?? '')
-                            }
-                          >
-                            <Text
-                              variant="xSmall"
-                              color="gray"
-                              className="importer-coverage-metadata"
-                            >
-                              Proposed in {detail.proposed.join(' · ')}
-                            </Text>
-                          </Box>
-                        ) : null}
                         {'destinations' in detail && detail.destinations.length ? (
                           <Text variant="xSmall" color="gray">
                             {detail.destinations.join(' · ')}
@@ -790,9 +812,13 @@ export function ImportCoverage({
                         ) : null}
                       </Box>
                       <Box alignItems="flex-end" gap="xs" style={{ flexShrink: 0 }}>
-                        <Badge tone={detail.tone} size="sm">
-                          {detail.status}
-                        </Badge>
+                        {'issue' in detail && detail.issue ? (
+                          <FieldIssueBadge {...detail.issue} />
+                        ) : (
+                          <Badge tone={detail.tone} size="sm">
+                            {detail.status}
+                          </Badge>
+                        )}
                         {onReviewMapping && 'reviewTargets' in detail
                           ? detail.reviewTargets.map((asset) => (
                               <Button
@@ -818,30 +844,34 @@ export function ImportCoverage({
                   ))}
                 {!details.length ? (
                   <Text variant="bodySmall" color="gray">
-                    No source fields match this filter.
+                    {hasAssetContext
+                      ? 'No field issues remain.'
+                      : 'No source fields match this filter.'}
                   </Text>
                 ) : null}
               </Box>
-              <Box flexDirection="row" gap="s">
-                <Button
-                  title="Previous fields"
-                  variant="plain"
-                  size="sm"
-                  disabled={currentPage === 0}
-                  onPress={() => setPage(currentPage - 1)}
-                />
-                <Button
-                  title="More fields"
-                  variant="plain"
-                  size="sm"
-                  disabled={(currentPage + 1) * pageSize >= details.length}
-                  onPress={() => setPage(currentPage + 1)}
-                />
-              </Box>
+              {!hasAssetContext || details.length > pageSize ? (
+                <Box flexDirection="row" gap="s">
+                  <Button
+                    title="Previous fields"
+                    variant="plain"
+                    size="sm"
+                    disabled={currentPage === 0}
+                    onPress={() => setPage(currentPage - 1)}
+                  />
+                  <Button
+                    title="More fields"
+                    variant="plain"
+                    size="sm"
+                    disabled={(currentPage + 1) * pageSize >= details.length}
+                    onPress={() => setPage(currentPage + 1)}
+                  />
+                </Box>
+              ) : null}
             </Box>
           )}
         </BaseModal>
       )}
-    </Card>
+    </Wrapper>
   );
 }

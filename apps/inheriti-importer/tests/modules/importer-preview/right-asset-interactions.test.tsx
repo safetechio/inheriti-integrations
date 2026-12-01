@@ -156,7 +156,7 @@ describe('assigned asset interactions', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Credential' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Note' }));
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Credential' }));
-    fireEvent.click(within(screen.getByRole('button', { name: 'Unassign', exact: true }).parentElement!).getByRole('button', { name: 'Move to plan' }));
+    fireEvent.click(within(screen.getByRole('button', { name: 'Remove from plan', exact: true }).parentElement!).getByRole('button', { name: 'Move to plan' }));
     fireEvent.click(screen.getByRole('button', { name: /Target.*available/ }));
     expect(onAssignMany).toHaveBeenCalledWith(
       [credential, note],
@@ -166,7 +166,7 @@ describe('assigned asset interactions', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Credential' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Note' }));
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Credential' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Unassign' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from plan' }));
     expect(onUnassignMany).toHaveBeenCalledWith([credential, note]);
   });
   it('rejects a full target for the whole selection', () => {
@@ -179,7 +179,7 @@ describe('assigned asset interactions', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Credential' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Note' }), { ctrlKey: true });
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Credential' }));
-    fireEvent.click(within(screen.getByRole('button', { name: 'Unassign', exact: true }).parentElement!).getByRole('button', { name: 'Move to plan' }));
+    fireEvent.click(within(screen.getByRole('button', { name: 'Remove from plan', exact: true }).parentElement!).getByRole('button', { name: 'Move to plan' }));
     expect(
       (screen.getByRole('button', { name: /Full.*available/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -262,7 +262,7 @@ it('confirms deletion of all selected plans with one bulk delete callback', () =
   fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
   const dialog = screen.getByRole('dialog', { name: 'Delete plans?' });
   expect(remove).not.toHaveBeenCalled();
-  expect(within(dialog).getByText(/2 assets will return to Unassigned/)).toBeTruthy();
+  expect(within(dialog).getByText(/2 assets will stay in the import without a plan/)).toBeTruthy();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(remove).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));

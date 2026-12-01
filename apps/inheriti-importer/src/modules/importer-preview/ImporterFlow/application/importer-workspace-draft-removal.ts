@@ -115,7 +115,9 @@ export function planDraftRemoval(
     .map(({ id }) => id);
   const result = {
     success: true,
-    message: `${removed.size} draft${removed.size === 1 ? '' : 's'} removed · ${returned} field${returned === 1 ? '' : 's'} returned to Unassigned.${
+    message: `${removed.size} draft${removed.size === 1 ? '' : 's'} removed.${
+      returned ? ` ${returned} field${returned === 1 ? ' needs' : 's need'} a destination. Resolve all field issues before continuing.` : ''
+    }${
       skipped ? ` ${skipped} selected asset${skipped === 1 ? '' : 's'} skipped.` : ''
     }`,
     createdAssetIds: [],

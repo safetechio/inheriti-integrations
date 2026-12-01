@@ -149,7 +149,7 @@ async function groupingLane(page) {
   const assetCount = Number(statusText.match(/(\d+) assets/)?.[1]);
   assert.ok(assetCount > 2000, `grouping fixture count was not exposed: ${statusText}`);
   assert.equal(await visibleRows().count(), 100);
-  const searchInput = page.getByRole('textbox', { name: 'Search unassigned assets', exact: true });
+  const searchInput = page.getByRole('textbox', { name: 'Search assets', exact: true });
   const tailName = 'Synthetic credential 2099';
   const searchSamples = [];
   await searchInput.waitFor();
@@ -157,7 +157,7 @@ async function groupingLane(page) {
     const elapsed = await measured(page, () => searchInput.pressSequentially('Synthetic'));
     assert.ok((await visibleRows().count()) > 0);
     if (index > 0) searchSamples.push(elapsed);
-    await page.getByRole('button', { name: 'Clear unassigned asset search', exact: true }).click();
+    await page.getByRole('button', { name: 'Clear asset search', exact: true }).click();
     await sleepToPaint(page);
     assert.equal(await visibleRows().count(), 100);
   }
@@ -165,7 +165,7 @@ async function groupingLane(page) {
   await sleepToPaint(page);
   assert.equal(await visibleRows().filter({ hasText: tailName }).count(), 1);
   assert.equal(await visibleRows().count(), 1);
-  await page.getByRole('button', { name: 'Clear unassigned asset search', exact: true }).click();
+  await page.getByRole('button', { name: 'Clear asset search', exact: true }).click();
   await sleepToPaint(page);
   const first = visibleRows().first().getByRole('checkbox');
   const checkboxSamples = [];

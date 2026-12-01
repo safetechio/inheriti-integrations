@@ -607,7 +607,9 @@ describe('useImporterWorkspace schema mapping lifecycle', () => {
     fireEvent.click(within(view.container).getByRole('button', { name: 'View asset issues' }));
     const details = within(view.getByRole('dialog', { name: 'Partner — Issues' }));
     expect(details.getByText('other')).toBeTruthy();
-    expect(details.getByText('No destination is assigned.')).toBeTruthy();
+    expect(
+      details.getByText('No destination. Open Fields with issues to map or exclude this field.'),
+    ).toBeTruthy();
     expect(details.queryByText('Mapped · This asset · API key')).toBeNull();
     view.unmount();
   });

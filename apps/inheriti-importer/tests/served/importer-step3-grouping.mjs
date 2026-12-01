@@ -18,10 +18,10 @@ export async function exerciseStep3(page, { reset, output, summary }) {
   const folder = (name) => right.getByRole('treeitem').filter({ has: btn(`Actions for ${name}`) });
   const asset = (name) => left.locator('[data-marquee-asset-id]').filter({ has: box(name) });
   const assigned = (name) => right.locator('[data-assigned-asset-id]').filter({ has: box(name) });
-  const search = input('Search unassigned assets', left);
+  const search = input('Search assets', left);
   const folderSearch = input('Search folders or plans');
   const planName = input('Plan name');
-  const source = left.getByRole('combobox', { name: 'Filter unassigned assets by source' });
+  const source = left.getByRole('combobox', { name: 'Filter assets by source' });
   const status = (label) => btn(new RegExp(`^${label} · \\d+$`), left);
   const key = (command) => right.press(command);
   const service = (n) => `Service ${n} credential`;
@@ -33,7 +33,7 @@ export async function exerciseStep3(page, { reset, output, summary }) {
   async function progress(expected) {
     const read = async (label) => Number((await status(label).innerText()).split('·')[1]);
     const meter = page.getByRole('progressbar', { name: 'Asset assignment progress' });
-    const unassigned = await read('Unassigned');
+    const unassigned = await read('Without a plan');
     const assignedCount = await read('Assigned');
     assert.equal(assignedCount + unassigned, total, 'Asset totals after mutation');
     assert.equal(await read('All'), total);
@@ -201,7 +201,7 @@ export async function exerciseStep3(page, { reset, output, summary }) {
     await btn(/Plan 1.*spaces available/, page.locator('.asset-selection-popover')).click();
     await progress(3);
     await expandPlan('Plan 1');
-    await menu(service(1), 'Unassign');
+    await menu(service(1), 'Remove from plan');
     await progress(2);
     await menu('Menu draft', 'Delete plan');
     await btn('Delete plan', dialog('Delete plan?')).click();
@@ -482,14 +482,14 @@ export async function exerciseStep3(page, { reset, output, summary }) {
   });
 
   await check('auto-group preserves source folders and capacity, then enables Continue', async () => {
-    await btn(/^Group unassigned assets/).click();
+    await btn(/^Group remaining assets/).click();
     await progress(total);
     await status('Assigned').click();
     const assignedIds = await left.locator('[data-marquee-asset-id]').evaluateAll(
       (rows) => rows.map((row) => row.dataset.marqueeAssetId),
     );
     assert.equal(new Set(assignedIds).size, total, 'Unique assigned assets after grouping');
-    await status('Unassigned').click();
+    await status('Without a plan').click();
     const planNames = await right.locator('.folder-plan-name-button').allTextContents();
     assert.ok(planNames.includes('Database 1') && planNames.includes('Database 2') && planNames.includes('Database'));
     const counts = await right.locator('.folder-plan-count').allTextContents();
@@ -511,7 +511,7 @@ async function exerciseGroupingSetting(page, url, summary) {
     settingsStory.searchParams.set('story', 'folder-grouping-interactions--ready-to-group-nested-sources');
     await page.goto(settingsStory.href);
     const toggle = page.getByRole('checkbox', { name: 'Group by source folders' });
-    const group = page.getByRole('button', { name: 'Group unassigned assets (27)', exact: true });
+    const group = page.getByRole('button', { name: 'Group remaining assets (27)', exact: true });
     await group.waitFor();
     assert.equal(await toggle.isChecked(), true);
     await group.click();

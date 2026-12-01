@@ -50,7 +50,7 @@ export function UnassignedAssets({
   const [filter, setFilter] = useState<'unassigned' | 'assigned' | 'all'>('unassigned');
   const allAssets = useMemo(() => [...assets, ...assigned], [assets, assigned]);
   const candidates = filter === 'all' ? allAssets : filter === 'assigned' ? assigned : assets;
-  const heading = filter === 'all' ? 'All assets' : filter === 'assigned' ? 'Assigned assets' : 'Unassigned assets';
+  const heading = filter === 'all' ? 'All assets' : filter === 'assigned' ? 'Assigned assets' : 'Assets without a plan';
   const [searchOpen, setSearchOpen] = useState(false);
   const [source, setSource] = useState('all');
   const [limit, setLimit] = useState(100);
@@ -139,7 +139,7 @@ export function UnassignedAssets({
         {allAssets.length ? (
           <Box flexDirection="row" alignItems="center" gap="s" className="plan-asset-filters">
             <select
-              aria-label="Filter unassigned assets by source"
+              aria-label="Filter assets by source"
               value={selectedSource}
               onChange={(event) => setSource(event.target.value)}
             >
@@ -155,7 +155,7 @@ export function UnassignedAssets({
                 <Icon name="magnifying-glass" size={14} color="gray" />
                 <input
                   autoFocus={!folderMode}
-                  aria-label="Search unassigned assets"
+                  aria-label="Search assets"
                   placeholder="Search assets"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
@@ -163,7 +163,7 @@ export function UnassignedAssets({
                 {query ? (
                   <button
                     type="button"
-                    aria-label="Clear unassigned asset search"
+                    aria-label="Clear asset search"
                     onClick={() => setQuery('')}
                   >
                     ×
@@ -172,7 +172,7 @@ export function UnassignedAssets({
                 {!folderMode ? (
                   <button
                     type="button"
-                    aria-label="Close unassigned asset search"
+                    aria-label="Close asset search"
                     onClick={() => {
                       setSearchOpen(false);
                       setQuery('');
@@ -186,7 +186,7 @@ export function UnassignedAssets({
               <button
                 type="button"
                 className="plan-asset-search-toggle"
-                aria-label="Search unassigned assets"
+                aria-label="Search assets"
                 onClick={() => setSearchOpen(true)}
               >
                 <Icon name="magnifying-glass" size={16} color="gray" />
@@ -200,7 +200,7 @@ export function UnassignedAssets({
             className="source-status-chip"
             selected={filter === status}
             onPress={() => setFilter(status)}
-          >{`${status === 'unassigned' ? 'Unassigned' : status === 'assigned' ? 'Assigned' : 'All'} · ${status === 'unassigned' ? assets.length : status === 'assigned' ? assigned.length : allAssets.length}`}</FilterChip>)}
+          >{`${status === 'unassigned' ? 'Without a plan' : status === 'assigned' ? 'Assigned' : 'All'} · ${status === 'unassigned' ? assets.length : status === 'assigned' ? assigned.length : allAssets.length}`}</FilterChip>)}
         </Box> : null}
         <Box flexDirection="row" gap="s" alignItems="center" flexWrap="wrap">
           <AssetViewPicker view={view} onChange={setView} />

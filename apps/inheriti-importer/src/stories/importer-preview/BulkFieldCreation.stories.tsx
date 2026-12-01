@@ -75,7 +75,6 @@ export const LargeTwoSourceBulkCreation = () => {
         resolveSourceValue={workspace.resolveSourceValue}
         onMapField={workspace.mapAssetField}
         onReviewAssets={workspace.reviewAssets}
-        onApplyMappings={workspace.applyMappings}
         onAction={(action, asset) => {
           if (
             action === 'accept' ||

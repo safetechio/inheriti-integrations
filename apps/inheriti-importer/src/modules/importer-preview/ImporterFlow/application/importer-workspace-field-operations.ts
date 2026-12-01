@@ -134,7 +134,7 @@ export function planFieldOperation(
   const detecting = request.action === 'detect';
   const creatingWithSuggestions = request.action === 'create' && request.type === undefined;
   if (detecting && request.repeatCompatible)
-    return fail('Suggest assets only applies to the selected unassigned fields.');
+    return fail('Select only fields without a destination to suggest assets.');
   const scope = request.entries ?? [request];
   const duplicate = request.action === 'duplicate-text';
   const moving = request.action === 'move';
@@ -242,10 +242,12 @@ export function planFieldOperation(
     node: ImportedNode,
     selected: ImportedField[],
     target?: SuggestedAsset,
+    sourceAssetId?: string,
   ): FieldOperationGroup {
     const creatingSeveral = request.action === 'suggest';
+    const manualMapping = target && statusKey(target) === sourceAssetId;
     const proposals =
-      !request.groups && ((request.action === 'create' && request.type) || moving)
+      !manualMapping && !request.groups && ((request.action === 'create' && request.type) || moving)
         ? suggestEntryFields(
             [new FieldAliasSuggestionStrategy()],
             {
@@ -278,6 +280,7 @@ export function planFieldOperation(
           )
         : {},
     };
+    if (manualMapping) return group;
     if (type === plain && !duplicate && (!creatingSeveral || scope.length > 1))
       group.fieldBindings[textKey] = selected.map((field) => field.id);
     if (type !== plain && !Object.keys(group.fieldBindings).length && selected.length === 1) {
@@ -398,7 +401,7 @@ export function planFieldOperation(
                 }),
               ),
             }))
-        : [defaultGroup(node, selected, target)];
+        : [defaultGroup(node, selected, target, input.sourceAssetId)];
     if (!request.groups && creatingWithSuggestions) {
       const mapped = new Set(
         groups.flatMap(({ fieldBindings }) => Object.values(fieldBindings).flat()),
@@ -548,6 +551,13 @@ export function planFieldOperation(
             organization.assets[group.id])
       )
         return fail(error('One destination is no longer available.'));
+      if (
+        moving &&
+        target === source &&
+        group.type === target.type &&
+        !Object.keys(group.fieldBindings).length
+      )
+        return { preview };
       const before = used.size;
       const asset = buildGroup(
         group,

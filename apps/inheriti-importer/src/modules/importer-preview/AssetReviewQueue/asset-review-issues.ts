@@ -8,7 +8,10 @@ import {
   sourceFieldDisplayName,
 } from './source-field-coverage';
 
-export function assetStatusForIssues(asset: ReviewAsset, issueCount: number): ReviewAsset['status'] {
+export function assetStatusForIssues(
+  asset: Pick<ReviewAsset, 'status'>,
+  issueCount: number,
+): ReviewAsset['status'] {
   if (asset.status === 'accepted' || asset.status === 'excluded') return asset.status;
   if (issueCount > 0) return 'needs-review';
   return asset.status === 'needs-review' ? 'suggested' : asset.status;
@@ -161,12 +164,12 @@ export function getAssetReviewIssues(
           .map(({ field }) => ({
             id: field.id,
             name: sourceFieldDisplayName(field.name),
-            reason: 'No destination is assigned.',
+            reason: 'No destination. Open Fields with issues to map or exclude this field.',
           }))
       : asset.unmapped.map((name, index) => ({
           id: String(index),
           name: sourceFieldDisplayName(name),
-          reason: 'No destination is assigned.',
+          reason: 'No destination. Open Fields with issues to map or exclude this field.',
         }));
   const diagnostics = groupImportDiagnostics(
     asset.ownsSourceDiagnostics !== false && asset.sourceId && asset.sourceNodeId

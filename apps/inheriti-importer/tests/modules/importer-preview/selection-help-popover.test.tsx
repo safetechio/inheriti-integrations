@@ -11,7 +11,7 @@ describe('selection help', () => {
   it('opens on hover and remains available while moving into the popover', () => {
     vi.useFakeTimers();
     render(<SelectionHelpPopover kind="assets" />);
-    const trigger = screen.getByRole('button', { name: 'Unassigned asset selection help' });
+    const trigger = screen.getByRole('button', { name: 'Asset selection help' });
     fireEvent.mouseEnter(trigger);
     expect(screen.getByText('Asset controls')).toBeTruthy();
     expect(screen.getByText(/Drag from a gap to select nearby assets/)).toBeTruthy();

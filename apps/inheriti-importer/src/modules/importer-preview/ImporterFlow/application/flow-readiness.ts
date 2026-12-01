@@ -23,7 +23,7 @@ export function getImporterFlowReadiness(input: {
     input.files.every((file) => file.status === 'imported' || file.status === 'warning');
   const assets =
     input.preservationReady !== false &&
-    input.assets.length > 0 &&
+    input.assets.some(({ status }) => status === 'accepted') &&
     input.assets.every((asset) => asset.status === 'accepted' || asset.status === 'excluded');
   const plans =
     input.plans.length > 0 &&

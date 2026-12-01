@@ -130,7 +130,7 @@ class CloudParser {
       title,
       group: this.regionFromArn(arn),
       provider: 'aws',
-      notes: arn,
+      notes: '',
       ...payload,
     };
   }

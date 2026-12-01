@@ -10,37 +10,18 @@ import { indexAssetReviewIssues } from '../asset-review-issues';
 import { isUndecided } from '../review-blockers';
 
 export const statusFilters = [
-  ['all', 'All'],
-  ['review', 'To review'],
-  ['accepted', 'Accepted'],
-  ['excluded', 'Excluded'],
+  ['all', 'All', 'Assets of every review status.'],
+  ['review', 'To review', 'Assets you still need to accept or exclude.'],
+  ['accepted', 'Accepted', 'Assets you have accepted for this import.'],
+  ['excluded', 'Excluded', 'Assets that will be left out of this import.'],
 ] as const;
 
 export const exceptionFilters = [
-  ['invalid', 'Invalid'],
-  ['missing', 'Missing mappings'],
-  ['omitted', 'Unmapped fields'],
+  ['issues', 'With issues'],
+  ['invalid', 'Invalid assets'],
 ] as const;
 
 export const isPending = isUndecided;
-const exceptions = {
-  invalid: (asset: ReviewAsset) => !hasIncludedSchemaField(asset),
-  missing: (asset: ReviewAsset) => {
-    const secrets = asset.schemaFields?.filter((field) => field.key.startsWith('secret.'));
-    if (!secrets?.length) return false;
-    if (asset.type === 'PLAIN-TEXT') {
-      return (
-        !asset.plainTextValue &&
-        !asset.plainTextSources?.length &&
-        !secrets.some((field) => field.sourceFieldId)
-      );
-    }
-    return (
-      !secrets.some((field) => field.sourceFieldId) ||
-      secrets.some((field) => !field.sourceFieldId && (field.required || field.validationError))
-    );
-  },
-};
 
 export function useReviewList(
   assets: ReviewAsset[],
@@ -61,17 +42,14 @@ export function useReviewList(
     }
     return result;
   }, [assets, sourceFiles]);
-  const { counts, eligibleCount } = useMemo(() => {
+  const counts = useMemo(() => {
     const counts = { all: assets.length, review: 0, accepted: 0, excluded: 0 };
-    let eligibleCount = 0;
     for (const asset of assets) {
-      if (isPending(asset)) {
-        counts.review++;
-        if (hasIncludedSchemaField(asset)) eligibleCount++;
-      } else if (asset.status === 'accepted') counts.accepted++;
+      if (isPending(asset)) counts.review++;
+      else if (asset.status === 'accepted') counts.accepted++;
       else counts.excluded++;
     }
-    return { counts, eligibleCount };
+    return counts;
   }, [assets]);
   const entries = useMemo(() => {
     const getIssues = indexAssetReviewIssues(assets, coverage);
@@ -82,21 +60,22 @@ export function useReviewList(
         source: sourceKey(asset),
         searchName: asset.name.toLocaleLowerCase(),
         status: isPending(asset) ? 'review' : asset.status,
-        issueCount: assetIssues?.issueCount ?? 0,
         exceptions: {
-          invalid: exceptions.invalid(asset),
-          missing: exceptions.missing(asset),
-          omitted: Boolean(coverage ? assetIssues?.unresolved.length : asset.unmapped.length),
+          issues: Boolean(assetIssues?.issueCount),
+          invalid: !hasIncludedSchemaField(asset),
         },
       };
     });
   }, [assets, coverage]);
+  const issueAssetIds = useMemo(
+    () =>
+      new Set(entries.filter(({ exceptions }) => exceptions.issues).map(({ asset }) => asset.id)),
+    [entries],
+  );
   const result = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
-    const exceptionCounts = { invalid: 0, missing: 0, omitted: 0 };
+    const exceptionCounts = { issues: 0, invalid: 0 };
     const visible: ReviewAsset[] = [];
-    const issues = new Map<string, number>();
-    let issueCount = 0;
     for (const entry of entries) {
       if (
         (source !== 'all' && entry.source !== source) ||
@@ -109,12 +88,8 @@ export function useReviewList(
       }
       if (exception && !entry.exceptions[exception]) continue;
       visible.push(entry.asset);
-      if (entry.issueCount) {
-        issues.set(entry.asset.id, entry.issueCount);
-        issueCount += entry.issueCount;
-      }
     }
-    return { visible, issues, issueCount, exceptionCounts };
+    return { visible, exceptionCounts };
   }, [entries, exception, filter, search, source]);
   const canShowTree = useMemo(
     () =>
@@ -134,8 +109,8 @@ export function useReviewList(
     setException,
     sources,
     counts,
-    eligibleCount,
     canShowTree,
+    issueAssetIds,
     ...result,
   };
 }

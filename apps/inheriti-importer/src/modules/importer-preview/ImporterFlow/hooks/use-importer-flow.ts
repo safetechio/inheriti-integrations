@@ -46,7 +46,6 @@ export type ImporterFlowCallbacks = {
   onReviewAssets?: (action: ReviewBatchAction, assets: ReviewAsset[]) => ReviewBatchResult;
   onUndoReviewBatch?: () => ReviewBatchResult | void;
   canUndoReviewBatch?: boolean;
-  onApplyMappings?: (template: ReviewAsset, assets: ReviewAsset[]) => ReviewBatchResult;
   onAcceptAllEligible?: () => number;
   onUndoAcceptAll?: () => void;
   resolveSourceValue?: (sourceFieldId: string) => SensitiveValue | undefined;
@@ -206,7 +205,6 @@ export function useImporterFlow(initial: InitialState, controlled?: ControlledIm
     canUndoReviewBatch: controlled
       ? controlled.callbacks.canUndoReviewBatch
       : Boolean(state.reviewBatchUndo),
-    applyMappings: controlled?.callbacks.onApplyMappings,
     acceptAllEligible: controlled?.callbacks.onAcceptAllEligible,
     undoAcceptAll: controlled?.callbacks.onUndoAcceptAll,
     reviewAutoAdvance: initial.autoAdvance ?? true,

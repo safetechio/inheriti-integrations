@@ -52,8 +52,8 @@ export function PlanGroupingSurface({
   const undoHint = `Undo the last change to draft plans or asset assignments. Organisation folder changes cannot be undone here.${canUndo && onUndo ? '' : ' No draft changes to undo.'}`;
   const redoHint = `Reapply the last draft change you undid.${canRedo && onRedo ? '' : ' No draft changes to redo.'}`;
   const groupHint = unassigned.some((asset) => asset.valid !== false)
-    ? `Create draft plans from all eligible unassigned assets, grouped by ${preserveStructure ? 'source and source folder' : 'source'}.${folders ? ' New plans are created at the organisation root.' : ''}`
-    : 'There are no eligible unassigned assets to group.';
+    ? `Create draft plans from all eligible assets without a plan, grouped by ${preserveStructure ? 'source and source folder' : 'source'}.${folders ? ' New plans are created at the organisation root.' : ''}`
+    : 'No assets without a plan are eligible for grouping.';
   const [destination, setDestination] = useState<{ id: string; scope: FolderWorkspaceProps['scope'] }>();
   const targetFolderId = destination && folders && destination.scope === folders.scope &&
     folders.folders.some((folder) => folder.id === destination.id && folder.scope === folders.scope)
@@ -265,7 +265,7 @@ export function PlanGroupingSurface({
           {onAutoGroup && !folders ? (
             <Box flexDirection="row" gap="s" alignItems="center" style={{ flexWrap: 'wrap' }}>
               <Tooltip content={groupHint}><Button
-                title={`Group unassigned assets (${unassigned.filter((asset) => asset.valid !== false).length})`}
+                title={`Group remaining assets (${unassigned.filter((asset) => asset.valid !== false).length})`}
                 size="sm"
                 variant="outlined"
                 disabled={!unassigned.some((asset) => asset.valid !== false)}
@@ -348,7 +348,7 @@ export function PlanGroupingSurface({
                     ) : null}
                     {onAutoGroup ? (
                       <Tooltip content={groupHint}><Button
-                        title={`Group unassigned assets (${unassigned.filter((asset) => asset.valid !== false).length})`}
+                        title={`Group remaining assets (${unassigned.filter((asset) => asset.valid !== false).length})`}
                         size="sm"
                         variant="outlined"
                         disabled={!unassigned.some((asset) => asset.valid !== false)}
@@ -466,7 +466,7 @@ export function PlanGroupingSurface({
             <Text variant="bodyRegular" semibold>{deletingPlan.name}</Text>
           </Box>
           <Text variant="bodySmall" color="gray">{deletingPlan.assignedAssets?.length
-            ? `The ${deletingPlan.assignedAssets.length} ${deletingPlan.assignedAssets.length === 1 ? 'asset' : 'assets'} in this plan will return to Unassigned.`
+            ? `The ${deletingPlan.assignedAssets.length} ${deletingPlan.assignedAssets.length === 1 ? 'asset' : 'assets'} in this plan will stay in the import without a plan.`
             : 'This empty plan will be deleted.'}</Text>
         </Box> : null}
       </BaseModal>
@@ -489,7 +489,7 @@ export function PlanGroupingSurface({
       >
         <Box gap="m">
           {deletingPlans.filter((plan) => plan !== undefined).map((plan) => <Box key={plan.id} flexDirection="row" alignItems="center" gap="s" padding="m" backgroundColor="gray5" borderColor="gray10" borderWidth={1} borderRadius="s"><PlanAvatar id={plan.id} /><Text variant="bodyRegular" semibold>{plan.name}</Text></Box>)}
-          <Text variant="bodySmall" color="gray">{deletingPlanIds.length} {deletingPlanIds.length === 1 ? 'plan' : 'plans'} will be deleted. {deletingAssetCount} {deletingAssetCount === 1 ? 'asset' : 'assets'} will return to Unassigned.</Text>
+          <Text variant="bodySmall" color="gray">{deletingPlanIds.length} {deletingPlanIds.length === 1 ? 'plan' : 'plans'} will be deleted. {deletingAssetCount} {deletingAssetCount === 1 ? 'asset' : 'assets'} will stay in the import without a plan.</Text>
         </Box>
       </BaseModal>
     </Stack>

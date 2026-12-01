@@ -95,7 +95,7 @@ export const NoticeVariants = () => (
       compact
       tone="warning"
       icon="circle-exclamation"
-      title="Needs review"
+      title="Issues"
       description="Compact supporting detail."
     />
     <Notice

@@ -68,15 +68,15 @@ it('explains an existing assignment without claiming the current plan is full', 
 
 it('labels the active asset view so assigned assets are not mistaken for unassigned ones', () => {
   render(<PlanGroupingSurface unassigned={[]} plans={[{ ...plan, assets: 1, assignedAssets: [asset] }]} folders={{ scope: 'SHARED', folders: [] }} onAssignMany={vi.fn()} />);
-  expect(screen.getByText('Unassigned assets')).toBeTruthy();
+  expect(screen.getByText('Assets without a plan')).toBeTruthy();
   expect(screen.queryByText('Credential')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Assigned · 1' }));
   expect(screen.getByText('Assigned assets')).toBeTruthy();
   expect(screen.getByText('Credential')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'All · 1' }));
   expect(screen.getByText('All assets')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Unassigned · 0' }));
-  expect(screen.getByText('Unassigned assets')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Without a plan · 0' }));
+  expect(screen.getByText('Assets without a plan')).toBeTruthy();
   expect(screen.queryByText('Credential')).toBeNull();
 });
 
@@ -122,7 +122,7 @@ function renderFolderGrouping(onAssignMany = vi.fn()) {
   />);
   fireEvent.click(screen.getByRole('button', { name: 'Expand Plan A' }));
   const tree = screen.getByRole('tree', { name: 'Organisation folders' });
-  return { tree, source: screen.getByText('Unassigned assets').closest<HTMLElement>('.plan-grouping-unassigned')! };
+  return { tree, source: screen.getByText('Assets without a plan').closest<HTMLElement>('.plan-grouping-unassigned')! };
 }
 
 it.each(['List', 'Tree'])('drags only the filtered source asset in %s view when the organisation has a different selection', (view) => {
@@ -211,7 +211,7 @@ it.each(['Plan A', 'Folder A'])('clears the %s selection when Ctrl+A selects sou
   expect(isSelected()).toBe(true);
   expect(screen.getByRole('button', { name: 'Delete selected' })).toBeTruthy();
 
-  const sourceList = within(source).getByLabelText('Unassigned assets list');
+  const sourceList = within(source).getByLabelText('Assets without a plan list');
   sourceList.focus();
   fireEvent.keyDown(sourceList, { key: 'a', ctrlKey: true });
 

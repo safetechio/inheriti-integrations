@@ -750,7 +750,7 @@ export function OrganizationFolderTree({
             <Button title="Clear selection" size="sm" variant="plain" onPress={() => setSelectedPlanIds([])} />
           </Tooltip>
           {onDeletePlans ? (
-            <Tooltip content="Review and confirm deleting the selected draft plans. Their assets return to Unassigned.">
+            <Tooltip content="Review and confirm deleting the selected draft plans. Their assets stay in the import without a plan.">
               <Button title="Delete selected" size="sm" color="danger" variant="plain" disabled={!visiblePlans.some((plan) => selectedPlanIds.includes(plan.id))} onPress={() => onDeletePlans(visiblePlans.filter((plan) => selectedPlanIds.includes(plan.id)))} />
             </Tooltip>
           ) : null}

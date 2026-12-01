@@ -1,14 +1,24 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, BaseModal, Box, Button, Checkbox, Icon, Text, Tooltip } from '@main-components';
+import {
+  BaseModal,
+  Box,
+  Button,
+  Checkbox,
+  Icon,
+  Text,
+  Tooltip,
+  theme,
+} from '@main-components';
 import { useMarqueeSelection } from '@modules/_shared/ui/hooks/use-marquee-selection';
 import type { SourceCoverageField } from '@modules/mapping/application/source-coverage';
 import type { ReviewAsset } from '../../types';
 import type { ImportReviewControls } from '../../import-review-controls';
-import type {
-  FieldOperationControls,
-  FieldOperationPreview,
-  FieldOperationRequest,
-  FieldOperationResult,
+import {
+  canMapFields,
+  type FieldOperationControls,
+  type FieldOperationPreview,
+  type FieldOperationRequest,
+  type FieldOperationResult,
 } from '../../field-operations';
 import {
   assetSourceFieldRows,
@@ -18,8 +28,9 @@ import {
 } from '../../source-field-coverage';
 import { useModalSelectionShortcuts } from '../../hooks/use-modal-selection-shortcuts';
 import { useReviewSelection } from '../../hooks/use-review-selection';
-import { FieldOperationModal, fieldOperationTargets } from '../FieldOperationModal';
+import { FieldOperationModal } from '../FieldOperationModal';
 import { FieldSelectionActions } from '../FieldSelectionActions';
+import { FieldIssueBadge, unassignedFieldIssue } from '../FieldIssueBadge';
 
 export function SourceFieldResolver({
   asset,
@@ -31,7 +42,6 @@ export function SourceFieldResolver({
   onExcludeFields,
   renderIssues,
   bodyHeader,
-  warnings,
   onResult,
 }: {
   asset: ReviewAsset;
@@ -43,12 +53,11 @@ export function SourceFieldResolver({
   onExcludeFields?: ImportReviewControls['onExcludeFields'];
   renderIssues: (selectableIds: ReadonlySet<string>, hasFieldActions: boolean) => ReactNode;
   bodyHeader?: ReactNode;
-  warnings?: ReactNode;
   onResult: (result: FieldOperationResult) => void;
 }) {
   const [preview, setPreview] = useState<FieldOperationPreview>();
   const [exclude, setExclude] = useState<string[]>([]);
-  const [exclusionResult, setExclusionResult] = useState<{ changed: number; skipped: number }>();
+  const [exclusionFailed, setExclusionFailed] = useState(false);
   const rows = assetSourceFieldRows(asset, fields, siblings).sort(
     (a, b) => Number(b.pending) - Number(a.pending),
   );
@@ -62,7 +71,7 @@ export function SourceFieldResolver({
   const marquee = useMarqueeSelection({
     selectedIds: selection.selectedIds,
     onSelect: selection.replace,
-    resetKey: `${asset.id}:${warnings ? 'warnings' : 'fields'}`,
+    resetKey: asset.id,
     rowSelector: '[data-source-field-id]',
     startSelector: '.asset-source-fields-list',
     getRowIds: (row) => (row.dataset.sourceFieldId ? [row.dataset.sourceFieldId] : []),
@@ -70,25 +79,23 @@ export function SourceFieldResolver({
   const confirmExclusion = () => {
     if (!onExcludeFields) return;
     const eligible = exclude.filter((id) => excludableIds.has(id));
-    const result = eligible.length ? onExcludeFields(eligible) : { changedIds: [], skippedIds: [] };
-    const changed = result.changedIds.length;
-    const skipped = result.skippedIds.length + exclude.length - eligible.length;
+    const changed = eligible.length && onExcludeFields(eligible).changedIds.length;
     setExclude([]);
     if (changed) {
       marquee.cancel();
       selection.replace([]);
       onResult({
         success: true,
-        message: `${changed} excluded · ${skipped} skipped`,
+        message: '',
         createdAssetIds: [],
         changedAssetIds: [],
       });
     } else {
-      setExclusionResult({ changed, skipped });
+      setExclusionFailed(true);
     }
   };
   useModalSelectionShortcuts({
-    enabled: !preview && !warnings && !exclude.length,
+    enabled: !preview && !exclude.length,
     title,
     canSelectAll: selectable.length > 0,
     canClear: selection.selectedIds.length > 0 || marquee.rectangle !== null,
@@ -102,16 +109,17 @@ export function SourceFieldResolver({
   const selectAllLabel =
     selectable.length === 1 ? 'Select field' : `Select all ${selectable.length} fields`;
   const allSelected = selectable.length > 0 && selection.selectedIds.length === selectable.length;
-  const targets = fieldOperationTargets([...siblings, asset], asset);
+  const canMap = canMapFields(asset);
   const visibleRows = rows.filter(({ field }) => selectableIds.has(field.id));
 
   const start = (action: FieldOperationRequest['action']) => {
+    if (action === 'move' && !canMap) return;
     setPreview(
       operations.preview({
         sourceAssetId: asset.id,
         fieldIds: action === 'duplicate-text' ? [] : selection.selectedIds,
         action,
-        targetAssetId: action === 'move' ? targets[0]?.id : undefined,
+        targetAssetId: action === 'move' ? asset.id : undefined,
       }),
     );
   };
@@ -121,7 +129,7 @@ export function SourceFieldResolver({
       <FieldOperationModal
         initialPreview={preview}
         fields={fields.filter(({ id }) => preview.request.fieldIds.includes(id))}
-        targets={targets}
+        targets={[asset]}
         operations={operations}
         onDismiss={onDismiss}
         onResult={onResult}
@@ -139,15 +147,15 @@ export function SourceFieldResolver({
       titleIcon={<Icon name={exclude.length ? 'ban' : 'circle-exclamation'} size={20} label="" />}
       onDismiss={onDismiss}
       bodyHeader={exclude.length ? undefined : bodyHeader}
-      bodyPaneKey={exclude.length ? 'exclude' : warnings ? 'warnings' : 'fields'}
-      bodyScrollRef={warnings || exclude.length ? undefined : marquee.setContainerRef}
+      bodyPaneKey={exclude.length ? 'exclude' : 'fields'}
+      bodyScrollRef={exclude.length ? undefined : marquee.setContainerRef}
       footer={
         exclude.length ? (
           <Box flexDirection="row" gap="s">
             <Button title="Cancel" variant="plain" onPress={() => setExclude([])} />
             <Button title="Confirm exclusion" color="danger" onPress={confirmExclusion} />
           </Box>
-        ) : canOrganize && !warnings ? (
+        ) : canOrganize ? (
           <Box flex={1} gap="xs">
             {literal ? (
               <Button
@@ -159,7 +167,7 @@ export function SourceFieldResolver({
             ) : (
               <FieldSelectionActions
                 count={selection.selectedIds.length}
-                canMove={targets.length > 0}
+                canMove={canMap}
                 canExclude={selectedForExclusion.length > 0}
                 onClear={() => selection.replace([])}
                 onStart={start}
@@ -175,43 +183,26 @@ export function SourceFieldResolver({
           These fields will be left out of the staged plans.
         </Text>
       ) : (
-        (warnings ?? renderIssues(selectableIds, canOrganize))
+        renderIssues(selectableIds, canOrganize)
       )}
-      {exclusionResult && !exclude.length && !warnings ? (
-        <Text variant="bodySmall" role="status">
-          {exclusionResult.changed} excluded · {exclusionResult.skipped} skipped
+      {exclusionFailed && !exclude.length ? (
+        <Text variant="bodySmall" color="danger120" role="alert">
+          The selected fields could not be excluded.
         </Text>
       ) : null}
-      {canOrganize && !warnings && !exclude.length ? (
+      {canOrganize && !exclude.length ? (
         <Box gap="s">
-          <Box flexDirection="row" alignItems="center" justifyContent="space-between">
+          {literal || !visibleRows.some(({ pending }) => pending) ? (
             <Text variant="bodySmall" semibold accessibilityRole="heading">
-              {literal || !visibleRows.some(({ pending }) => pending)
-                ? 'Fields in this asset'
-                : bodyHeader
-                  ? 'Unassigned fields'
-                  : 'Fields to resolve'}
+              Fields in this asset
             </Text>
-            {selectable.length ? (
-              <Tooltip content="Drag from the list margin to select fields. Ctrl/Cmd+drag adds fields and Ctrl/Cmd+click toggles them. Shift+click extends the selection. Ctrl/Cmd+A selects all; Escape clears.">
-                <button
-                  type="button"
-                  className="selection-help-trigger"
-                  aria-label="Field selection help"
-                >
-                  <Icon
-                    name="circle-question"
-                    type="font-awesome-6"
-                    size={15}
-                    color="gray"
-                    label=""
-                  />
-                </button>
-              </Tooltip>
-            ) : null}
-          </Box>
-          {!literal && visibleRows.some(({ pending }) => pending) ? (
-            <Text variant="bodySmall" color="gray">
+          ) : null}
+          {!literal &&
+          visibleRows.some(
+            ({ field, proposed, proposedElsewhere }) =>
+              field.status === 'pending' && !proposed.length && !proposedElsewhere.length,
+          ) ? (
+            <Text variant="bodySmall" color="gray" style={{ marginBottom: theme.spacing.s }}>
               {unassignedFieldsExplanation}
             </Text>
           ) : null}
@@ -233,7 +224,24 @@ export function SourceFieldResolver({
                     selection.replace(allSelected ? [] : selectable.map(({ id }) => id))
                   }
                 />
-                <Text variant="bodySmall">{selectAllLabel}</Text>
+                <Text variant="bodySmall" style={{ flex: 1 }}>
+                  {selectAllLabel}
+                </Text>
+                <Tooltip content="Drag from the list margin to select fields. Ctrl/Cmd+drag adds fields and Ctrl/Cmd+click toggles them. Shift+click extends the selection. Ctrl/Cmd+A selects all; Escape clears.">
+                  <button
+                    type="button"
+                    className="selection-help-trigger"
+                    aria-label="Field selection help"
+                  >
+                    <Icon
+                      name="circle-question"
+                      type="font-awesome-6"
+                      size={15}
+                      color="gray"
+                      label=""
+                    />
+                  </button>
+                </Tooltip>
               </Box>
             ) : null}
             {visibleRows.map((row) => (
@@ -267,9 +275,7 @@ export function SourceFieldResolver({
                   </Text>
                 </Box>
                 {row.pending ? (
-                  <Badge tone="warning" size="sm" style={{ flexShrink: 0 }}>
-                    Unassigned
-                  </Badge>
+                  <FieldIssueBadge {...unassignedFieldIssue} />
                 ) : null}
               </Box>
             ))}
