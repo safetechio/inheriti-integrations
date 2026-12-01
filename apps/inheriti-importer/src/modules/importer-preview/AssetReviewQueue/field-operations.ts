@@ -54,11 +54,14 @@ export interface FieldOperationPreview {
   remainingFieldCount: number;
 }
 
+export type MappedFieldFocus = { assetId: string; fieldKeys: string[] };
+
 export interface FieldOperationResult {
   success: boolean;
   message: string;
   createdAssetIds: string[];
   changedAssetIds: string[];
+  mappedFields?: MappedFieldFocus[];
   removedAssetIds?: string[];
   skippedNodeIds?: string[];
 }

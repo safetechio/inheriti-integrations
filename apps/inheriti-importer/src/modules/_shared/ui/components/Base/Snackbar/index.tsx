@@ -49,6 +49,15 @@ export function Snackbar({ notification, onDismiss, onPause, onResume }: Snackba
           <Text className="importer-snackbar-message" color="white" variant="bodySmall">
             {notification.message}
           </Text>
+          {notification.secondaryAction && (
+            <button
+              type="button"
+              className="importer-snackbar-action importer-snackbar-action--secondary"
+              onClick={notification.secondaryAction.onPress}
+            >
+              {notification.secondaryAction.label}
+            </button>
+          )}
           {notification.action && (
             <button
               type="button"

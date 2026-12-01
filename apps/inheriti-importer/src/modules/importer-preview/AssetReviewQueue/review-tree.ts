@@ -49,6 +49,18 @@ export function indexReviewTree(
   return { root, paths };
 }
 
+export function reviewBranchKeys(group: Group): Set<string> {
+  const keys = new Set<string>();
+  const visit = (node: Group) => {
+    keys.add(node.key);
+    for (const child of node.children.values()) {
+      if ('children' in child) visit(child);
+    }
+  };
+  visit(group);
+  return keys;
+}
+
 export function flattenReviewTree(root: Group, open: ReadonlySet<string>): ReviewRow[] {
   const rows: ReviewRow[] = [];
   const visit = (node: Group, depth: number) => {

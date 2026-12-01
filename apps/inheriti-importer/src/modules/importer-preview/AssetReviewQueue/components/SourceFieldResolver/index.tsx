@@ -30,6 +30,7 @@ export function SourceFieldResolver({
   siblings,
   operations,
   title,
+  issueFieldIds,
   onDismiss,
   onExcludeFields,
   renderIssues,
@@ -41,6 +42,7 @@ export function SourceFieldResolver({
   siblings: ReviewAsset[];
   operations: FieldOperationControls;
   title: string;
+  issueFieldIds?: ReadonlySet<string>;
   onDismiss: () => void;
   onExcludeFields?: ImportReviewControls['onExcludeFields'];
   renderIssues: (selectableIds: ReadonlySet<string>, hasFieldActions: boolean) => ReactNode;
@@ -53,8 +55,10 @@ export function SourceFieldResolver({
   const rows = assetSourceFieldRows(asset, fields, siblings).sort(
     (a, b) => Number(b.pending) - Number(a.pending),
   );
-  const literal = asset.type === 'PLAIN-TEXT' && Boolean(asset.plainTextValue);
-  const selectable = selectableSourceFields(asset, rows, siblings);
+  const literal = !issueFieldIds && asset.type === 'PLAIN-TEXT' && Boolean(asset.plainTextValue);
+  const selectable = selectableSourceFields(asset, rows, siblings).filter(
+    ({ id }) => !issueFieldIds || issueFieldIds.has(id),
+  );
   const selection = useReviewSelection(selectable, selectable);
   const excludableIds = new Set(
     selectable.filter(({ status }) => status === 'pending').map(({ id }) => id),

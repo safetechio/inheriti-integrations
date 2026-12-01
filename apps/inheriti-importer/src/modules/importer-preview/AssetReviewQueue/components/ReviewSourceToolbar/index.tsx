@@ -46,7 +46,7 @@ export function ReviewSourceToolbar({
             aria-label="Search assets"
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
-            placeholder="Search assets"
+            placeholder="Search assets or folders"
           />
           {search ? (
             <button

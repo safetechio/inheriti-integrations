@@ -29,6 +29,17 @@ pnpm exec vitest run tests/modules/import/infrastructure/parsers/realistic-fixtu
 
 `manifest.json` records source and expected entry counts, archive versions, omissions, source byte sizes and SHA-256 digests. The rich archive also has a set of expected normalized field digests. Checks can use the title and field label to compare decoded values without printing them.
 
+## Nested KeePass review fixture
+
+Import `Northstar-Commerce-Nested-Vault-DEMO.kdbx` with the demo password `demo-password`.
+The fictional Northstar Commerce vault contains 100 entries in 150 folders, nested up to eight
+levels deep. It is a standalone manual review fixture.
+
+- Search for `1Password` to find the five assets under that folder and its descendants.
+- Select **Emergency kit custodian** in List, then switch to Tree to verify that its path opens.
+- Select **With issues**, open **Gateway failover operator**, and create an asset from an
+  unassigned field. Check that the filter stays active and **View asset** opens the new asset.
+
 ## Format references
 
 - [1Password 1PUX structure](https://support.1password.com/1pux-format/) and [export options](https://support.1password.com/export/)

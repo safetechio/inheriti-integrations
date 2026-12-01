@@ -344,6 +344,85 @@ it('clears With issues after the last issue is resolved and keeps the current vi
   expect(screen.getByRole('button', { name: 'Inspect Account Bravo' })).toBeTruthy();
 });
 
+it('searches folder paths in List and Tree and combines the result with With issues', () => {
+  const alpha = asset('Alpha', { folderPath: ['1Password'] });
+  const bravo = asset('Bravo', { folderPath: ['1Password', 'Support'], unmapped: ['token'] });
+  const charlie = asset('Charlie', { folderPath: ['Other'], unmapped: ['token'] });
+  render(<AssetReviewQueue assets={[alpha, bravo, charlie]} />);
+  click('Search assets');
+  const search = screen.getByRole('textbox', { name: 'Search assets' });
+  fireEvent.change(search, { target: { value: '1pAsSwOrD' } });
+
+  expect(screen.getByRole('heading', { name: 'Assets (2)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Inspect Alpha' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Inspect Bravo' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Inspect Charlie' })).toBeNull();
+
+  click('Tree');
+  expect(screen.getByRole('button', { name: '1Password (2)' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Other (1)' })).toBeNull();
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter assets' }), {
+    target: { value: 'issues' },
+  });
+  expect(screen.getByRole('heading', { name: 'Assets with issues (1)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '1Password (1)' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Other (1)' })).toBeNull();
+});
+
+it('opens the inspected asset’s ancestors when switching to Tree and allows collapsing them', () => {
+  const alpha = asset('Alpha', { folderPath: ['Other'] });
+  const bravo = asset('Bravo', { folderPath: ['Team', 'Nested'] });
+  const onSelect = vi.fn();
+  const { container } = render(<AssetReviewQueue assets={[alpha, bravo]} onSelect={onSelect} />);
+
+  click('Inspect Bravo');
+  click('Tree');
+
+  expect(screen.getByRole('button', { name: 'Team (1)' }).getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Nested (1)' }).getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Other (1)' }).getAttribute('aria-expanded')).toBe('false');
+  expect(screen.getByRole('button', { name: 'Inspect Bravo' })).toBeTruthy();
+  expect(onSelect).toHaveBeenCalledOnce();
+
+  click('Team (1)');
+  expect(screen.queryByRole('button', { name: 'Inspect Bravo' })).toBeNull();
+  const inspector = within(container.querySelector<HTMLElement>('.asset-review-inspector')!);
+  fireEvent.click(inspector.getByRole('combobox', { name: 'Asset type' }));
+  expect(screen.queryByRole('button', { name: 'Inspect Bravo' })).toBeNull();
+
+  fireEvent.click(inspector.getByText('Bravo', { exact: true }));
+  expect(screen.getByRole('button', { name: 'Inspect Bravo' })).toBeTruthy();
+  expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Inspect Bravo' }));
+  expect(onSelect).toHaveBeenCalledOnce();
+});
+
+it('expands and collapses only the chosen Tree branch without changing asset selection', () => {
+  const alpha = asset('Alpha', { folderPath: ['Engineering', 'Checkout', 'EU West'] });
+  const bravo = asset('Bravo', { folderPath: ['Engineering', 'Identity', 'US East'] });
+  const charlie = asset('Charlie', { folderPath: ['Finance', 'Treasury'] });
+  render(<AssetReviewQueue assets={[alpha, bravo, charlie]} onReviewAssets={() => stayed} />);
+  expect(screen.queryByRole('button', { name: 'Expand all in Engineering' })).toBeNull();
+  click('Tree');
+  click('Expand all in Finance');
+  click('Expand all in Engineering');
+  expect(screen.getByRole('button', { name: 'Inspect Bravo' })).toBeTruthy();
+  fireEvent.click(check('Select Alpha'));
+
+  click('Collapse all in Engineering');
+  expect(screen.queryByRole('button', { name: 'Inspect Alpha' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Inspect Bravo' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Inspect Charlie' })).toBeTruthy();
+  expect(screen.getByText('1 selected')).toBeTruthy();
+
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Expand all in Engineering' }), {
+    key: 'Enter',
+  });
+  expect(check('Select Alpha').checked).toBe(true);
+  expect(screen.getByRole('button', { name: 'Inspect Bravo' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Expand all folders' })).toBeNull();
+});
+
 it('shows mixed subtree selection, scopes to filtered members, and uses expansion independently', () => {
   const onReviewAssets = vi.fn(() => stayed);
   const alpha = asset('Alpha', { folderPath: ['Team'] });
@@ -355,9 +434,7 @@ it('shows mixed subtree selection, scopes to filtered members, and uses expansio
   );
   click('Tree');
   const source = check('Select assets in accounts.csv');
-  click('accounts.csv (2)');
   expect(source.checked).toBe(false);
-  click('Team (2)');
   fireEvent.click(check('Select Alpha'));
   const team = check('Select assets in Team');
   expect(team.indeterminate).toBe(true);

@@ -59,6 +59,7 @@ export function useReviewList(
         asset,
         source: sourceKey(asset),
         searchName: asset.name.toLocaleLowerCase(),
+        searchFolder: (asset.folderPath ?? []).join('/').toLocaleLowerCase(),
         status: isPending(asset) ? 'review' : asset.status,
         exceptions: {
           issues: Boolean(assetIssues?.issueCount),
@@ -82,7 +83,7 @@ export function useReviewList(
     for (const entry of entries) {
       if (
         (source !== 'all' && entry.source !== source) ||
-        !entry.searchName.includes(query) ||
+        (!entry.searchName.includes(query) && !entry.searchFolder.includes(query)) ||
         (filter !== 'all' && filter !== entry.status)
       )
         continue;

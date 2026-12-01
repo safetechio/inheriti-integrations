@@ -111,3 +111,44 @@ it('runs the action once and preserves a notification it opens', () => {
   expect(screen.getByRole('status').textContent).toBe('');
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('keeps Undo available with its original timeout after opening the secondary action', () => {
+  const onView = vi.fn();
+  const onUndo = vi.fn();
+  function Example() {
+    const { notification, notify, dismiss, pause, resume } = useNotify();
+    return (
+      <>
+        <button
+          onClick={() =>
+            notify({
+              message: 'Asset created',
+              action: { label: 'Undo', onPress: onUndo },
+              secondaryAction: { label: 'View asset', onPress: onView },
+            })
+          }
+        >
+          Save
+        </button>
+        <Snackbar
+          notification={notification}
+          onDismiss={dismiss}
+          onPause={pause}
+          onResume={resume}
+        />
+      </>
+    );
+  }
+
+  render(<Example />);
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  advance(7000);
+  fireEvent.click(screen.getByRole('button', { name: 'View asset' }));
+  expect(onView).toHaveBeenCalledOnce();
+  expect(onUndo).not.toHaveBeenCalled();
+  expect(screen.getByRole('status').textContent).toBe('Asset created');
+  advance(999);
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+  advance(1);
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+});

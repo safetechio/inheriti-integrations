@@ -771,6 +771,16 @@ export function planFieldOperation(
         message: 'Fields organized. Review the changed assets before placing them in a plan.',
         createdAssetIds,
         changedAssetIds: [...changed],
+        ...(moving
+          ? {
+              mappedFields: preview.groups.map(({ id, fieldBindings }) => ({
+                assetId: id,
+                fieldKeys: Object.entries(fieldBindings)
+                  .filter(([, binding]) => binding.length > 0)
+                  .map(([key]) => key),
+              })),
+            }
+          : {}),
         skippedNodeIds: request.repeatCompatible ? skippedNodeIds : undefined,
       },
     },

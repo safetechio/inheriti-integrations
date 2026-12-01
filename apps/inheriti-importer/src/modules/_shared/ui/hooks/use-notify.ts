@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export type SnackbarNotification = {
   message: string;
   action?: { label: string; onPress: () => void };
+  secondaryAction?: { label: string; onPress: () => void };
 };
 
 export type SnackbarPauseReason = 'hover' | 'focus' | 'manual';
@@ -34,7 +35,7 @@ export function useNotify() {
   const notify = useCallback(
     (next: SnackbarNotification) => {
       stopTimer();
-      remaining.current = next.action ? 8000 : 3000;
+      remaining.current = next.action || next.secondaryAction ? 8000 : 3000;
       setNotification(next);
       if (!pauseReasons.current.size) startTimer();
     },

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Inspector } from '@modules/importer-preview/AssetReviewQueue/components/Inspector';
 import type {
@@ -6,7 +6,10 @@ import type {
   ReviewAssetField,
 } from '@modules/importer-preview/AssetReviewQueue/types';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const asset: ReviewAsset = {
   id: 'asset-1',
@@ -59,6 +62,7 @@ function goToField(control: HTMLElement, activation: 'click' | 'keyboard' = 'cli
   }
   expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
   expect(document.activeElement).toBe(control);
+  expect(field.classList.contains('asset-review-field-highlight')).toBe(true);
   expect(screen.getByRole('button', { name: 'Accept' }).getAttribute('aria-disabled')).toBe('true');
 }
 
@@ -73,6 +77,24 @@ describe('Acceptance warning focus', () => {
     goToField(screen.getByRole('button', { name: 'Choose Password source field' }));
     expect(screen.queryByLabelText('Map Password to password')).toBeNull();
     for (const callback of Object.values(callbacks)) expect(callback).not.toHaveBeenCalled();
+  });
+
+  it('clears the highlight after a short delay', () => {
+    vi.useFakeTimers();
+    renderInspector({ ...asset, schemaFields: [username, password] });
+    const control = screen.getByRole('button', { name: 'Choose Password source field' });
+    goToField(control);
+    act(() => vi.advanceTimersByTime(2400));
+    expect(control.closest('.asset-review-field-highlight')).toBeNull();
+  });
+
+  it('shows no navigation link when no secret field has a usable source', () => {
+    renderInspector({ ...asset, schemaFields: [username] });
+    expect(screen.getByText('No source fields are available to map for this asset.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Go to field' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Accept' }).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
   });
 
   it('prioritizes an invalid mapping over a missing required field', () => {

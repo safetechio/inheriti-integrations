@@ -1,20 +1,27 @@
-import { Box, Checkbox, Icon, Text, theme } from '@main-components';
-import type { ReviewRow } from '../../review-tree';
+import { useMemo } from 'react';
+import { Box, Checkbox, Icon, IconAction, Text, Tooltip, theme } from '@main-components';
+import { reviewBranchKeys, type ReviewRow } from '../../review-tree';
 
 export function ReviewGroupRow({
   row,
-  expanded,
+  openFolders,
+  onToggleBranch,
   selection,
   onExpand,
   onToggle,
 }: {
   row: Extract<ReviewRow, { group: unknown }>;
-  expanded: boolean;
+  openFolders: ReadonlySet<string>;
+  onToggleBranch: (keys: ReadonlySet<string>, expand: boolean) => void;
   selection: ReadonlySet<string>;
   onExpand: () => void;
   onToggle?: () => void;
 }) {
   const { label, assetIds } = row.group;
+  const expanded = openFolders.has(row.key);
+  const branchKeys = useMemo(() => reviewBranchKeys(row.group), [row.group]);
+  const branchOpen = [...branchKeys].every((key) => openFolders.has(key));
+  const action = `${branchOpen ? 'Collapse' : 'Expand'} all in ${label}`;
   const selectedCount = assetIds.reduce((count, id) => count + Number(selection.has(id)), 0);
   return (
     <Box
@@ -47,10 +54,17 @@ export function ReviewGroupRow({
         <Text className="asset-review-folder-name" color="gray120" semibold>
           {label}
         </Text>
-        <Text className="asset-review-folder-count" color="gray50">
-          {assetIds.length} {assetIds.length === 1 ? 'asset' : 'assets'}
-        </Text>
       </button>
+      <Tooltip content={action}>
+        <IconAction
+          name={branchOpen ? 'angles-up' : 'angles-down'}
+          label={action}
+          onPress={() => onToggleBranch(branchKeys, !branchOpen)}
+        />
+      </Tooltip>
+      <Text className="asset-review-folder-count" color="gray50">
+        {assetIds.length} {assetIds.length === 1 ? 'asset' : 'assets'}
+      </Text>
     </Box>
   );
 }

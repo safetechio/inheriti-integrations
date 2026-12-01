@@ -51,6 +51,14 @@
   background: var(--primary);
 }
 
+.importer-snackbar-action--secondary {
+  background: transparent;
+}
+
+.importer-snackbar-action--secondary:hover {
+  background: var(--primary-120);
+}
+
 .importer-snackbar-dismiss {
   width: var(--importer-control-height-sm);
   background: transparent;
@@ -70,6 +78,17 @@
   from {
     opacity: 0;
     transform: translate(-50%, 4px);
+  }
+}
+
+@media (max-width: 400px) {
+  .importer-snackbar:has(.importer-snackbar-action--secondary) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .importer-snackbar:has(.importer-snackbar-action--secondary) .importer-snackbar-message {
+    flex-basis: 100%;
   }
 }
 
