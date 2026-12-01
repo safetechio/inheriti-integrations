@@ -81,9 +81,9 @@ function makePreview(request: FieldOperationRequest): FieldOperationPreview {
     groups,
     errors: canConfirm ? [] : ['Complete each destination’s field mapping before confirming.'],
     canConfirm,
-    affectedEntryCount: request.repeatCompatible ? 3 : 1,
-    compatibleEntryCount: request.repeatCompatible ? 3 : 1,
-    skippedEntryCount: 2,
+    affectedEntryCount: 1,
+    compatibleEntryCount: 1,
+    skippedEntryCount: 0,
     movedFieldCount: 1,
     remainingFieldCount: 1,
   };
@@ -660,7 +660,7 @@ it('keeps one dialog and closes the entire operation flow on cancel', () => {
   expect(reopened.getByText('0 selected')).toBeTruthy();
 });
 
-it('edits preview groups, shows validation and repeat counts, and cancels without committing', () => {
+it('edits preview groups for the selected entry and cancels without committing', () => {
   const fieldOperations = controls();
   render(
     <AssetReviewQueue
@@ -720,15 +720,9 @@ it('edits preview groups, shows validation and repeat counts, and cancels withou
     ['entry:ASSET-operation-0', 'PLAIN-TEXT', { 'secret.text': ['r1', 'r2'] }],
     ['entry:ASSET-operation-extra-1', 'PLAIN-TEXT', { 'secret.text': ['device'] }],
   ]);
-  const repeat = dialog.getByRole('checkbox', { name: 'Apply to compatible entries' });
-  expect(dialog.getByRole('heading', { name: 'Where this applies' })).toBeTruthy();
-  expect(dialog.getByRole('status').textContent).toContain('Selected entry only');
-  expect(document.getElementById(repeat.getAttribute('aria-describedby')!)?.textContent).toContain(
-    'Each entry keeps its own values.',
-  );
-  fireEvent.click(repeat);
-  expect(dialog.getByText('3 entries affected · 2 skipped')).toBeTruthy();
-  expect(dialog.getByRole('checkbox', { name: 'Apply to 3 compatible entries' })).toBeTruthy();
+  expect(dialog.queryByRole('heading', { name: 'Where this applies' })).toBeNull();
+  expect(dialog.queryByRole('checkbox', { name: /Apply to .*compatible entries/ })).toBeNull();
+  expect(last?.repeatCompatible).toBeUndefined();
   fireEvent.click(secondGroup.getByRole('button', { name: 'Remove asset group' }));
   expect(dialog.getAllByRole('group')).toHaveLength(1);
   expect(dialog.getByText('2/3 fields assigned')).toBeTruthy();

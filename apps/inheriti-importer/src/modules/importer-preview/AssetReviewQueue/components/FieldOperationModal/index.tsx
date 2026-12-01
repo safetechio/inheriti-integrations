@@ -1,9 +1,8 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   BaseModal,
   Box,
   Button,
-  Checkbox,
   Icon,
   ScrollableTabs,
   Text,
@@ -73,7 +72,6 @@ export function FieldOperationModal({
   const [layoutScopeRestricted, setLayoutScopeRestricted] = useState(false);
   const [layoutFeedback, setLayoutFeedback] = useState<string>();
   const rowRefs = useRef(new Map<string, HTMLElement>());
-  const repeatHintId = useId();
   const { action, operationId } = preview.request;
   const { groups, entries } = preview;
   const explicit = Boolean(preview.request.entries);
@@ -144,10 +142,6 @@ export function FieldOperationModal({
   const assetTypes =
     operations.assetTypes ??
     preview.assets.flatMap(({ type, alternatives }) => [type, ...alternatives]);
-  const repeatLabel =
-    preview.compatibleEntryCount > 1
-      ? `Apply to ${preview.compatibleEntryCount} compatible entries`
-      : 'Apply to compatible entries';
   const update = (updates: Partial<FieldOperationRequest>) => {
     setCommitError(undefined);
     setLayoutFeedback(undefined);
@@ -452,25 +446,6 @@ export function FieldOperationModal({
     ];
   });
 
-  const scopeSummary = (
-    <Box gap="xxs" role="status">
-      <Text variant="bodySmall">
-        {preview.affectedEntryCount === 1 && !preview.request.repeatCompatible
-          ? 'Selected entry only'
-          : `${preview.affectedEntryCount} ${preview.affectedEntryCount === 1 ? 'entry' : 'entries'} affected`}
-        {preview.request.repeatCompatible && preview.skippedEntryCount > 0
-          ? ` · ${preview.skippedEntryCount} skipped`
-          : ''}
-      </Text>
-      {action !== 'duplicate-text' && remainingCount > 0 ? (
-        <Text variant="bodySmall" color="gray">
-          {remainingCount} {remainingCount === 1 ? 'field stays' : 'fields stay'} in{' '}
-          {explicit && (entries?.length ?? 0) > 1 ? 'their original entries' : 'the original entry'}
-          .
-        </Text>
-      ) : null}
-    </Box>
-  );
 
   return (
     <BaseModal
@@ -637,37 +612,10 @@ export function FieldOperationModal({
           ) : null}
         </>
       )}
-      {!explicit && action !== 'move' ? (
-        <Box gap="s" padding="m" borderWidth={1} borderColor="gray10" borderRadius="s">
-          <Text variant="bodySmall" semibold accessibilityRole="heading">
-            Where this applies
-          </Text>
-          {action !== 'duplicate-text' && action !== 'detect' ? (
-            <Box flexDirection="row" alignItems="flex-start" gap="s">
-              <Checkbox
-                aria-label={repeatLabel}
-                aria-describedby={repeatHintId}
-                checked={Boolean(preview.request.repeatCompatible)}
-                readOnly
-                onClick={() => update({ repeatCompatible: !preview.request.repeatCompatible })}
-              />
-              <Box flex={1} minWidth={0} gap="s">
-                <Box gap="xs">
-                  <Text variant="bodySmall" semibold>
-                    {repeatLabel}
-                  </Text>
-                  <Text variant="bodySmall" color="gray" nativeID={repeatHintId}>
-                    Repeat these field choices in entries with matching field names from this
-                    source. Each entry keeps its own values.
-                  </Text>
-                </Box>
-                {scopeSummary}
-              </Box>
-            </Box>
-          ) : (
-            scopeSummary
-          )}
-        </Box>
+      {!explicit && action !== 'move' && action !== 'duplicate-text' && remainingCount > 0 ? (
+        <Text variant="bodySmall" color="gray" role="status">
+          {remainingCount} {remainingCount === 1 ? 'field stays' : 'fields stay'} in the original entry.
+        </Text>
       ) : null}
       {commitError ? (
         <Text variant="bodySmall" color="danger120" role="alert">
