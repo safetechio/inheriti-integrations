@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseVault } from '@modules/import/infrastructure/parsers/vault';
 
@@ -6,6 +7,24 @@ function buffer(text: string): ArrayBuffer {
 }
 
 describe('parseVault', () => {
+  it('keeps the payments-service path out of source notes', () => {
+    const fileName = 'vault-kv-dump.json';
+    const fixture = readFileSync(`tests/fixtures/sample-imports/${fileName}`, 'utf8');
+    const { entries } = parseVault(buffer(fixture), fileName);
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      title: 'payments-service',
+      group: 'secret/data/eduorg',
+      notes: '',
+    });
+    expect(entries[0].extraFields.map((field) => field.key)).toEqual([
+      'api_key',
+      'api_secret',
+      'webhook_signing_key',
+    ]);
+  });
+
   it('reads a KV v2 vault kv get JSON export', () => {
     const result = parseVault(
       buffer(
@@ -26,6 +45,7 @@ describe('parseVault', () => {
       title: 'github',
       username: 'ada',
       password: 's3cret',
+      notes: '',
     });
   });
 
@@ -48,18 +68,32 @@ describe('parseVault', () => {
     const named = parseVault(
       buffer(
         JSON.stringify({
-          'secret/ops/db': { username: 'root', password: 'hunter2' },
+          'secret/ops/db': { username: 'root', password: 'hunter2', notes: 'Database access' },
           'secret/ops/vpn': {
             request_id: 'req-3',
             data: { data: { password: 'tunnel' } },
+          },
+          'secret/ops/cache': {
+            request_id: 'req-4',
+            path: 'secret/data/ops/cache',
+            data: { data: { notes: 'Cache access' } },
           },
         }),
       ),
       'dump.json',
     );
-    expect(named.entries).toHaveLength(2);
-    expect(named.entries.map((entry) => entry.title).sort()).toEqual(['db', 'vpn']);
-    expect(named.entries.find((entry) => entry.title === 'db')?.password).toBe('hunter2');
+    expect(named.entries).toMatchObject([
+      { title: 'db', group: 'secret/ops', password: 'hunter2', notes: 'Database access' },
+      { id: 'req-3', title: 'vpn', group: 'secret/ops', password: 'tunnel', notes: '' },
+      {
+        id: 'req-4',
+        title: 'cache',
+        group: 'secret/data/ops',
+        notes: 'Cache access',
+        fieldMetadata: { notes: { sourceKey: 'notes' } },
+        extraFields: [],
+      },
+    ]);
   });
 
   it('preserves an ambiguous secret field as an extra', () => {

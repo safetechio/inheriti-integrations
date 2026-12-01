@@ -23,12 +23,12 @@ it('shows empty draft review only after selection moves away', () => {
     onDrop: () => {},
   };
   const { rerender, container } = render(<PlanCard {...props} />);
-  expect(screen.queryByText('Needs review')).toBeNull();
+  expect(screen.queryByText('Issues')).toBeNull();
   expect(screen.queryByText('Add at least one Asset to this draft plan.')).toBeNull();
   expect(screen.queryByText('Provisional governance: Add at least one Asset.')).toBeNull();
 
   rerender(<PlanCard {...props} selected={false} />);
-  expect(screen.getByText('Needs review')).toBeTruthy();
+  expect(screen.getByText('Issues')).toBeTruthy();
   const helper = screen.getByText('Add at least one Asset to this draft plan.');
   expect(helper.closest('.plan-drop-zone')).toBeNull();
   expect(container.querySelector('.plan-drop-zone')?.textContent).toBe('Drag an Asset here');

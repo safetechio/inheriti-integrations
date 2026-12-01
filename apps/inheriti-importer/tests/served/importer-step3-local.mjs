@@ -63,20 +63,20 @@ async function check(label, body) {
 }
 
 async function progress(expected) {
-  const wanted = { All: total, Assigned: expected, Unassigned: total - expected };
+  const wanted = { All: total, Assigned: expected, 'Without a plan': total - expected };
   const counts = {};
   for (const [label, count] of Object.entries(wanted)) {
     await btn(`${label} · ${count}`, left()).waitFor();
     counts[label] = Number((await status(label).innerText()).split('·')[1]);
   }
-  assert.equal(counts.Assigned + counts.Unassigned, counts.All);
+  assert.equal(counts.Assigned + counts['Without a plan'], counts.All);
   await txt(new RegExp(`^${expected} of ${total} ${total === 1 ? 'asset' : 'assets'} assigned`)).waitFor();
   const meter = page.getByRole('progressbar', { name: 'Asset assignment progress' });
   const percent = await meter.locator(':scope > *').evaluate((bar) => Number.parseFloat(bar.style.width));
   assert.ok(Math.abs(percent - 100 * expected / total) < 0.01);
   assert.ok(await txt('Step 3 of 4').isVisible());
   assert.ok(await txt('Draft plan creation').isVisible());
-  if (counts.Unassigned) assert.equal(await next().isEnabled(), false);
+  if (counts['Without a plan']) assert.equal(await next().isEnabled(), false);
   summary.counts.push({ check: step, ...counts, percent });
 }
 
@@ -173,12 +173,9 @@ try {
     guarded = true;
   });
 
-  async function skipGuide() {
-    const guide = dialog(/^Quick guide/);
-    if (await guide.isVisible()) {
-      await btn('Skip', guide).click();
-      await guide.waitFor({ state: 'hidden' });
-    }
+  async function assertGuideHidden() {
+    assert.equal(await btn('Quick guide').count(), 0);
+    assert.equal(await dialog(/^Quick guide/).count(), 0);
   }
 
   await check('parse two native picker inputs and enter draft plan creation', async () => {
@@ -198,28 +195,28 @@ try {
     const warning = dialog('Some source content won’t be imported');
     if (await warning.isVisible()) await btn('Continue import', warning).click();
     await txt('Review detected assets').waitFor();
-    await skipGuide();
-    await btn(/^Accept all eligible \(/).click();
+    await assertGuideHidden();
+    await page.getByRole('region', { name: 'Asset review list' }).focus();
+    await page.keyboard.press('Control+Shift+A');
     if (!(await next().isEnabled())) {
       await btn('View source field details').click();
-      const coverage = dialog('Source field details');
-      await btn('Show Unassigned fields', coverage).click();
-      await coverage.getByRole('checkbox', { name: /^Select all \d+ fields in this filter$/ }).click();
+      const coverage = dialog('Fields with issues');
+      await coverage.getByRole('checkbox', { name: /^Select all \d+ fields$/ }).click();
       await btn('Exclude fields', coverage).click();
       await btn('Confirm exclusion', dialog(/^Exclude \d+ unresolved fields?\?$/)).click();
       await coverage.waitFor({ state: 'hidden' });
     }
     await next().click();
     await txt('Draft plan creation').waitFor();
-    await skipGuide();
+    await assertGuideHidden();
     await right().waitFor();
     assert.equal(await right().locator('[data-plan-row-id]').count(), 0, 'Step 3 starts without draft plans');
     await btn('Use organisation root').click();
     await progress(0);
   });
 
-  const source = () => left().getByRole('combobox', { name: 'Filter unassigned assets by source' });
-  const search = () => left().getByRole('textbox', { name: 'Search unassigned assets' });
+  const source = () => left().getByRole('combobox', { name: 'Filter assets by source' });
+  const search = () => left().getByRole('textbox', { name: 'Search assets' });
   await check('select all respects source, search and assignment status', async () => {
     await status('All').click();
     await selectAll(total);
@@ -231,7 +228,7 @@ try {
     await source().selectOption('all');
     await status('Assigned').click();
     await txt('No assets have been assigned yet.', left()).waitFor();
-    await status('Unassigned').click();
+    await status('Without a plan').click();
     await selectAll(total);
     await progress(0);
   });
@@ -279,21 +276,21 @@ try {
     await source().selectOption({ label: summary.sources[0].name });
     await selectAll(4);
     await source().selectOption('all');
-    await status('Unassigned').click();
+    await status('Without a plan').click();
     await selectAll(9);
     await progress(5);
   });
 
   await check('unassign individually and in bulk, then delete only the owning draft and replay history', async () => {
-    await menu('Native A 2', 'Unassign', assigned('Native A 2', first));
+    await menu('Native A 2', 'Remove from plan', assigned('Native A 2', first));
     await progress(4);
     await asset('Native A 2').waitFor();
     await status('Assigned').click();
     await box('Native B 1').click();
     await box('Native A 4').click();
-    await btn('Unassign selected', left()).click();
+    await btn('Remove from plans', left()).click();
     await progress(2);
-    await status('Unassigned').click();
+    await status('Without a plan').click();
     await asset('Native B 1').waitFor();
     await asset('Native A 4').waitFor();
     await btn('Undo').click();
@@ -315,7 +312,7 @@ try {
   });
 
   await check('group every remaining asset within plan capacity and stop before staging', async () => {
-    await btn('Group unassigned assets (12)').click();
+    await btn('Group remaining assets (12)').click();
     await progress(total);
     await status('Assigned').click();
     const ids = await left().locator('[data-marquee-asset-id]').evaluateAll(
@@ -327,7 +324,7 @@ try {
     assert.ok(counts.length >= 3);
     assert.ok(counts.every((count) => count > 0 && count <= 10));
     assert.equal(counts.reduce((sum, count) => sum + count, 0), total);
-    await status('Unassigned').click();
+    await status('Without a plan').click();
     assert.equal(await next().isEnabled(), true);
     summary.finalStage = 3;
     summary.continueEnabled = true;

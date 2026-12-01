@@ -68,7 +68,7 @@ export function AssetSourceFields({
         </Text>
         {onPreserveFields && actionable.length > 1 ? (
           <Button
-            title="Include all unmapped fields"
+            title="Include all fields without a destination"
             variant="outlined"
             size="sm"
             onPress={() => include(actionable.map(({ field }) => field.id))}
@@ -82,7 +82,8 @@ export function AssetSourceFields({
       ) : null}
       {actionable.length > 0 && onPreserveFields ? (
         <Text variant="bodySmall" color="gray">
-          Unmapped fields can be kept in an additional protected Plain Text asset.
+          To resolve fields without a destination, you can include them in a protected Plain Text
+          asset.
         </Text>
       ) : null}
       {visibleFields.map((row) => (

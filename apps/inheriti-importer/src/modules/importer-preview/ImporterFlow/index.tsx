@@ -1,8 +1,9 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Box, ProgressBar, Text } from '@main-components';
 import type { SourceCoverage } from '@modules/mapping/application/source-coverage';
 import type { ImportReviewControls } from '../AssetReviewQueue/import-review-controls';
 import type { ReviewAsset } from '../AssetReviewQueue';
+import { indexAssetReviewIssues } from '../AssetReviewQueue/asset-review-issues';
 import { getReviewBlockers } from '../AssetReviewQueue/review-blockers';
 import type { ReviewRecoveryHandle } from '../AssetReviewQueue/types';
 import type { ChecklistItem, StagingState } from '../FinalStagingChecklist';
@@ -41,9 +42,8 @@ export type ImporterFlowProps = {
   checklist: ChecklistItem[];
   initialStage?: ImporterFlowStage;
   initialStagingState?: StagingState;
-  showKeyboardHints?: boolean;
   autoAdvance?: boolean;
-  showQuickGuideOnFirstVisit?: boolean;
+  quickGuide?: 'manual' | 'auto';
   callbacks?: ImporterFlowCallbacks;
   stagingState?: StagingState;
   stagingReady?: boolean;
@@ -65,9 +65,8 @@ export function ImporterFlow({
   checklist,
   initialStage,
   initialStagingState,
-  showKeyboardHints = true,
   autoAdvance = true,
-  showQuickGuideOnFirstVisit = false,
+  quickGuide,
   callbacks,
   stagingState,
   stagingReady = true,
@@ -116,34 +115,63 @@ export function ImporterFlow({
   const undecided = flow.assets.filter(
     (item) => !['accepted', 'excluded'].includes(item.status),
   ).length;
+  const allAssetsExcluded =
+    flow.assets.length > 0 && flow.assets.every(({ status }) => status === 'excluded');
+  const showExcludedRecovery = stage === 'assets' && allAssetsExcluded;
   const reviewBlockers =
     stage === 'assets' && !flow.canGoNext
       ? getReviewBlockers(flow.assets, flow.preservation?.coverage)
       : undefined;
+  const onlyDecisionsRemain = Boolean(
+    reviewBlockers?.undecidedCount &&
+      !reviewBlockers.pendingNoteCount &&
+      !reviewBlockers.invalidFieldCount &&
+      !reviewBlockers.pendingFieldCount,
+  );
+  const hasRemainingAssetIssues = useMemo(() => {
+    if (!onlyDecisionsRemain) return false;
+    const issuesFor = indexAssetReviewIssues(flow.assets, flow.preservation?.coverage);
+    return flow.assets.some(
+      (asset) => asset.status !== 'excluded' && issuesFor(asset).issueCount > 0,
+    );
+  }, [onlyDecisionsRemain, flow.assets, flow.preservation?.coverage]);
+  const readyToSelect = onlyDecisionsRemain && !hasRemainingAssetIssues && Boolean(flow.reviewAssets);
+  const selectionGuidance =
+    undecided < flow.assets.length ? (
+      <>
+        {undecided} {undecided === 1 ? 'asset' : 'assets'} left to review.{' '}
+        <strong>Accept or exclude</strong> {undecided === 1 ? 'it' : 'them'} to continue.
+      </>
+    ) : (
+      <>
+        Almost there. <strong>Select the assets you want to import</strong>, then click{' '}
+        <strong>Accept selected</strong>. Exclude the rest to continue.
+      </>
+    );
   const reviewIssues = reviewBlockers
     ? [
         {
           count: reviewBlockers.pendingNoteCount,
-          singular: 'note needs a destination',
-          plural: 'notes need a destination',
+          summary: `${reviewBlockers.pendingNoteCount} ${reviewBlockers.pendingNoteCount === 1 ? 'note needs' : 'notes need'} a destination`,
           action: 'Resolve notes',
         },
         {
           count: reviewBlockers.undecidedCount,
-          singular: 'asset to review',
-          plural: 'assets to review',
-          action: 'Review assets',
+          summary: `Accept or exclude ${reviewBlockers.undecidedCount} ${reviewBlockers.undecidedCount === 1 ? 'asset' : 'assets'} to continue`,
+          action: readyToSelect
+            ? 'Select all pending assets'
+            : hasRemainingAssetIssues || reviewBlockers.invalidFieldCount || reviewBlockers.pendingFieldCount
+              ? 'Review issues'
+              : 'Review assets',
         },
         {
           count: reviewBlockers.invalidFieldCount,
-          singular: 'field has an invalid mapping',
-          plural: 'fields have invalid mappings',
+          summary: `${reviewBlockers.invalidFieldCount} ${reviewBlockers.invalidFieldCount === 1 ? 'field has an invalid mapping' : 'fields have invalid mappings'}`,
           action: 'Fix mappings',
         },
         {
           count: reviewBlockers.pendingFieldCount,
-          singular: 'field needs a destination',
-          plural: 'fields need a destination',
+          summary: `${reviewBlockers.pendingFieldCount} field ${reviewBlockers.pendingFieldCount === 1 ? 'issue' : 'issues'}`,
           action: 'Resolve fields',
         },
       ].filter(({ count }) => count > 0)
@@ -157,7 +185,7 @@ export function ImporterFlow({
     Number(flow.files.some((file) => file.status === 'failed' || file.status === 'retrying'));
   const planIssueGroups = Number(flow.unassigned.length > 0) + Number(!flow.readiness.plans);
   const assetIssueGroups = Number(
-    !flow.assets.length || undecided > 0 || preservation?.coverage.ready === false,
+    !flow.assets.length || allAssetsExcluded || undecided > 0 || preservation?.coverage.ready === false,
   );
   const blockerCount =
     sourceIssueGroups +
@@ -197,9 +225,11 @@ export function ImporterFlow({
   });
   const stageHelper =
     stage === 'assets' && flow.assets.length > 0 && undecided === 0
-      ? flow.canGoNext
-        ? 'Asset review is complete.'
-        : 'Resolve the remaining import decisions before continuing.'
+      ? allAssetsExcluded
+        ? 'All assets are excluded.'
+        : flow.canGoNext
+          ? 'Asset review is complete.'
+          : 'Resolve the remaining import decisions before continuing.'
       : stageHelpers[stage];
 
   if (stage === 'staging' && flow.stagingState === 'staged') {
@@ -271,8 +301,14 @@ export function ImporterFlow({
             </Box>
             {flow.stagingState !== 'staged' ? (
               <Box flexDirection="row" alignItems="center" gap="s">
-                {stage === 'assets' || stage === 'plans' ? (
-                  <QuickGuide key={`${stage}-${flowLocked}`} stage={stage} disabled={flowLocked} autoOpen={showQuickGuideOnFirstVisit} />
+                {/* Keep the guide available in its dedicated previews while it is hidden in the app. */}
+                {quickGuide && (stage === 'assets' || stage === 'plans') ? (
+                  <QuickGuide
+                    key={`${stage}-${flowLocked}`}
+                    stage={stage}
+                    disabled={flowLocked}
+                    autoOpen={quickGuide === 'auto'}
+                  />
                 ) : null}
                 <CancelImportControl
                   fileCount={flow.files.length}
@@ -329,7 +365,6 @@ export function ImporterFlow({
                     flow.plans.find((plan) => !selected.some((item) => item.id === plan.id))?.id,
                   );
               }}
-              showKeyboardHints={showKeyboardHints}
               onAddFiles={flow.onAddFiles}
               onViewWarnings={flow.onViewWarnings}
               organizationKeyLoaded={keyLoaded}
@@ -350,21 +385,23 @@ export function ImporterFlow({
             nextLabel={nextAction[stage]}
             summary={
               stage === 'plans'
-                ? `${flow.plans.length} draft ${flow.plans.length === 1 ? 'plan' : 'plans'} · ${flow.unassigned.length ? `${flow.unassigned.length} ${flow.unassigned.length === 1 ? 'asset' : 'assets'} still unassigned` : 'All assets assigned'}`
-                : firstReviewIssue
-                  ? reviewIssues
-                      .map(
-                        ({ count, singular, plural }) =>
-                          `${count} ${count === 1 ? singular : plural}`,
-                      )
-                      .join(' · ')
-                  : undefined
+                ? `${flow.plans.length} draft ${flow.plans.length === 1 ? 'plan' : 'plans'} · ${flow.unassigned.length ? `${flow.unassigned.length} ${flow.unassigned.length === 1 ? 'asset' : 'assets'} without a plan` : 'All assets assigned'}`
+                : showExcludedRecovery
+                  ? 'Restore and accept at least one asset to continue.'
+                  : readyToSelect
+                    ? selectionGuidance
+                    : firstReviewIssue
+                      ? reviewIssues.map(({ summary }) => summary).join(' · ')
+                      : undefined
             }
             recovery={
-              firstReviewIssue && {
-                label: firstReviewIssue.action,
-                onPress: () => recoveryRef.current?.resolve(),
-              }
+              showExcludedRecovery
+                ? { label: 'View excluded assets', onPress: () => recoveryRef.current?.showExcluded() }
+                : firstReviewIssue && {
+                    label: firstReviewIssue.action,
+                    highlight: readyToSelect,
+                    onPress: () => recoveryRef.current?.resolve(readyToSelect),
+                  }
             }
           />
         </Box>

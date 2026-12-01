@@ -216,7 +216,6 @@ export function PreservationContext({ onReset }: { onReset: () => void }) {
             onReviewAssets: workspace.reviewAssets,
             onUndoReviewBatch: workspace.undoReviewBatch,
             canUndoReviewBatch: workspace.canUndoReviewBatch,
-            onApplyMappings: workspace.applyMappings,
             onAcceptAllEligible: workspace.acceptAllEligible,
             onUndoAcceptAll: workspace.undoAcceptAll,
             resolveSourceValue: workspace.resolveSourceValue,

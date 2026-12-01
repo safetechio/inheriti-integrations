@@ -1,4 +1,4 @@
-import { memo, useRef, type Ref } from 'react';
+import { memo, useRef } from 'react';
 import { Box, Card, Notice, Stack, Text } from '@main-components';
 import { getAssetTypeDisplayName } from '@modules/_shared/domain/asset-type-display-name';
 import { InspectorActions } from './InspectorActions';
@@ -6,7 +6,6 @@ import { InspectorFields } from './InspectorFields';
 import type { FieldOperationResult } from '../field-operations';
 import { AssetSourceFields } from './AssetSourceFields';
 import { AssetReviewDetails } from './AssetReviewDetails';
-import { SuggestionEvidence } from './SuggestionEvidence';
 import { AssetNameEditor } from './AssetNameEditor';
 import { ReviewActionsMenu } from './ReviewActionsMenu';
 import type { ReviewAsset } from '../types';
@@ -15,7 +14,6 @@ import { getAssetIssueContext } from '../asset-review-issues';
 import type { ImportReviewControls } from '../import-review-controls';
 
 type InspectorProps = {
-  openIssuesRef?: Ref<() => void>;
   coverage?: SourceCoverage;
   assets?: ReviewAsset[];
   onInspect?: (asset: ReviewAsset) => void;
@@ -35,7 +33,6 @@ type InspectorProps = {
 };
 export const Inspector = memo(function Inspector({
   asset,
-  openIssuesRef,
   assets = [],
   onInspect,
   fieldOperations,
@@ -81,12 +78,12 @@ export const Inspector = memo(function Inspector({
             <AssetNameEditor
               key={asset.id}
               name={asset.name}
+              type={asset.type}
               onRename={onRenameAsset ? (name) => onRenameAsset(asset, name) : undefined}
               status={
                 <AssetReviewDetails
                   key={asset.id}
                   asset={asset}
-                  openIssuesRef={openIssuesRef}
                   coverage={coverage}
                   sourceFields={sourceFields}
                   siblings={siblings}
@@ -118,7 +115,7 @@ export const Inspector = memo(function Inspector({
                             label: 'Remove draft asset',
                             icon: 'trash-can',
                             description:
-                              'Remove this draft. Fields without another destination return to Unassigned. You can undo this.',
+                              'Remove this draft. Any fields that lose their destination must be resolved before you can continue. You can undo this.',
                             onSelect: () => onFieldResult(fieldOperations.remove!([asset.id])),
                           },
                         ]
@@ -162,7 +159,6 @@ export const Inspector = memo(function Inspector({
             ))}
           </select>
         </Box>
-        <SuggestionEvidence key={`evidence:${asset.id}`} asset={asset} />
         {!fieldOperations && coverage && sourceFields.length > 0 ? (
           <AssetSourceFields
             key={asset.id}

@@ -74,8 +74,8 @@ export function AssetSelectionToolbar({ assets, plans, onTarget, onClear, onMove
             <Button title="Clear" size="sm" minHeight={34} variant="plain" onPress={onClear} />
           </Tooltip>
         </Box>
-        {onUnassign ? <Tooltip content="Return selected assets to Unassigned and keep them in the import.">
-          <Button title="Unassign selected" size="sm" minHeight={34} variant="plain" onPress={() => onUnassign(assets)} />
+        {onUnassign ? <Tooltip content="Remove the selected assets from their plans and keep them in the import.">
+          <Button title="Remove from plans" size="sm" minHeight={34} variant="plain" onPress={() => onUnassign(assets)} />
         </Tooltip> : null}
       </Box>
     </Box>

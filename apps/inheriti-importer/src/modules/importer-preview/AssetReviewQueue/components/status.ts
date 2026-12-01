@@ -1,31 +1,14 @@
 import type { AssetReviewStatus } from '../types';
 
-export const statusLabel: Record<AssetReviewStatus, string> = {
-  suggested: 'Suggested',
-  'needs-review': 'Needs review',
-  accepted: 'Accepted',
-  excluded: 'Excluded',
-  fallback: 'Fallback',
-};
+const badges = {
+  ready: { label: 'Ready', tone: 'primary', icon: 'check' },
+  issues: { label: 'Issues', tone: 'danger', icon: 'circle-exclamation' },
+  accepted: { label: 'Accepted', tone: 'success', icon: 'circle-check' },
+  excluded: { label: 'Excluded', tone: 'neutral', icon: 'ban' },
+} as const;
 
-export const statusBadge: Record<
-  AssetReviewStatus,
-  { tone: 'primary' | 'warning' | 'success' | 'neutral' | 'info'; icon: string }
-> = {
-  suggested: { tone: 'primary', icon: 'circle-info' },
-  'needs-review': { tone: 'warning', icon: 'circle-exclamation' },
-  accepted: { tone: 'success', icon: 'circle-check' },
-  excluded: { tone: 'neutral', icon: 'ban' },
-  fallback: { tone: 'info', icon: 'circle-info' },
-};
-
-export const statusColor: Record<
-  AssetReviewStatus,
-  'primary' | 'warning' | 'success' | 'gray' | 'info'
-> = {
-  suggested: 'primary',
-  'needs-review': 'warning',
-  accepted: 'success',
-  excluded: 'gray',
-  fallback: 'info',
-};
+export function getReviewStatusBadge(status: AssetReviewStatus, hasIssues: boolean) {
+  if (status === 'excluded') return badges.excluded;
+  if (hasIssues) return badges.issues;
+  return status === 'accepted' ? badges.accepted : badges.ready;
+}

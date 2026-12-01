@@ -79,7 +79,7 @@ it('keeps removal feedback and Undo reachable even when removal leaves no matchi
         setCanUndo(true);
         return {
           success: true,
-          message: '1 draft removed · 2 fields returned to Unassigned.',
+          message: '1 draft removed. 2 fields need a destination. Resolve all field issues before continuing.',
           createdAssetIds: [],
           changedAssetIds: [],
           removedAssetIds: ids,

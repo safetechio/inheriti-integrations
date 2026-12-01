@@ -27,7 +27,6 @@ type StageContentProps = {
   onCreatePlan: NonNullable<PlanGroupingSurfaceProps['onCreatePlan']>;
   onDeletePlan: (plan: PlanDraft) => void;
   onDeletePlans: (plans: PlanDraft[]) => void;
-  showKeyboardHints?: boolean;
   onAddFiles?: () => void;
   onViewWarnings?: (file: import('../../../SourceImportStatus').ImportFile) => void;
   organizationKeyLoaded: boolean;
@@ -51,7 +50,6 @@ export function StageContent({
   onCreatePlan,
   onDeletePlan,
   onDeletePlans,
-  showKeyboardHints,
   onAddFiles,
   onViewWarnings,
   organizationKeyLoaded,
@@ -86,11 +84,9 @@ export function StageContent({
         onReviewAssets={flow.reviewAssets}
         onUndoReviewBatch={flow.undoReviewBatch}
         canUndoReviewBatch={flow.canUndoReviewBatch}
-        onApplyMappings={flow.applyMappings}
         onAcceptAllEligible={flow.acceptAllEligible}
         onUndoAcceptAll={flow.undoAcceptAll}
         autoAdvance={flow.reviewAutoAdvance}
-        showKeyboardHints={showKeyboardHints}
         resolveSourceValue={flow.resolveSourceValue}
         onMapField={flow.mapField}
         onEditPlainText={flow.editPlainText}

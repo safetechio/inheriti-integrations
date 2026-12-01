@@ -46,8 +46,8 @@ it('selects every matching asset across list pages and tree branches using the s
     />,
   );
   const selectAll = screen.getByRole('button', { name: 'Select all', exact: true });
-  const search = screen.getByRole('textbox', { name: 'Search unassigned assets' });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Filter unassigned assets by source' }), {
+  const search = screen.getByRole('textbox', { name: 'Search assets' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter assets by source' }), {
     target: { value: 'primary' },
   });
   fireEvent.change(search, { target: { value: 'Billing' } });

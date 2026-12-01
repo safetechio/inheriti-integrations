@@ -50,7 +50,7 @@ const sourceFields = {
 const account = { title: 'Demo account', icon: 'user' };
 
 const pendingFields = {
-  title: 'Unassigned fields',
+  title: 'Field issues',
   selectable: true,
   icon: 'file-lines',
   rows: [
@@ -71,7 +71,7 @@ const reviewList = {
   ],
 } as const;
 
-const unassigned = { title: 'Unassigned assets', icon: 'layer-group', selectable: true };
+const unassigned = { title: 'Assets without a plan', icon: 'layer-group', selectable: true };
 const draftPlan = { title: 'Your organisation', icon: 'folder-open', group: 'Demo plan' };
 const assets = [
   { label: 'Demo account', icon: 'user' },
@@ -113,7 +113,7 @@ export const guideContent: Record<
             left: reviewList,
             right: {
               ...account,
-              summary: '1 unassigned field · Needs review',
+              summary: '1 field issue',
               rows: sourceFields.rows.slice(0, 1).map((row) => ({ ...row, tone: 'success' })),
             },
           },
@@ -123,7 +123,7 @@ export const guideContent: Record<
         title: 'Create assets from pending fields',
         gesture: 'create',
         caption:
-          'In **Needs review** or **Source field details**, select Unassigned fields, choose **Create assets**, review the suggestions, then **Confirm**.',
+          'Before continuing, resolve fields that have no destination. In **Issues** or **Fields with issues**, select the fields and choose **Create assets**, **Map fields**, or **Exclude fields**. Review and confirm the changes.',
         frames: [
           {
             action: 'Select pending fields',
@@ -296,7 +296,7 @@ export const guideContent: Record<
           },
           {
             action: 'Name your new plan on the right',
-            left: { ...unassigned, rows: [demoNotes], summary: '1 asset still unassigned' },
+            left: { ...unassigned, rows: [demoNotes], summary: '1 asset without a plan' },
             right: {
               ...draftPlan,
               group: 'Access plan',
@@ -307,13 +307,13 @@ export const guideContent: Record<
         ],
       },
       {
-        title: 'Group unassigned assets',
+        title: 'Group remaining assets',
         gesture: 'group',
         caption:
-          '**Group unassigned assets** creates plans by source and, when enabled, source folder. Large groups are split to fit **plan capacity**. Here, all three assets share one source.',
+          '**Group remaining assets** creates plans by source and, when enabled, source folder. Large groups are split to fit **plan capacity**. Here, all three assets share one source.',
         frames: [
           {
-            action: 'Review unassigned assets',
+            action: 'Review assets without a plan',
             left: { ...unassigned, rows: assets },
             right: {
               title: 'Your organisation',
@@ -321,18 +321,18 @@ export const guideContent: Record<
               rows: [],
               summary: '0 of 3 assigned',
               progress: 0,
-              control: 'Group unassigned assets (3)',
+              control: 'Group remaining assets (3)',
             },
           },
           {
-            action: 'Group unassigned assets',
+            action: 'Group remaining assets',
             left: { ...unassigned, rows: assets.map((row) => ({ ...row, tone: 'selected' })) },
             right: {
               title: 'Your organisation',
               icon: 'file-shield',
               rows: [],
               summary: 'Creating a draft plan',
-              control: 'Group unassigned assets (3)',
+              control: 'Group remaining assets (3)',
             },
           },
           {
@@ -352,7 +352,7 @@ export const guideContent: Record<
         title: 'Add assets to an existing plan',
         gesture: 'assign',
         caption:
-          'Select assets in **Unassigned**, then **drag them onto a draft plan** in Your organisation. You can also use **Assign to plan**.',
+          'Select assets in **Assets without a plan**, then **drag them onto a draft plan** in Your organisation. You can also use **Assign to plan**.',
         frames: [
           {
             action: 'Find the destination plan',
@@ -386,10 +386,10 @@ export const guideContent: Record<
         ],
       },
       {
-        title: 'Unassign an asset and undo',
+        title: 'Remove an asset from a plan and undo',
         gesture: 'undo',
         caption:
-          'Open an assigned asset’s **⋮ menu** and choose **Unassign**. Use **Undo** at the bottom of Your organisation to restore the assignment.',
+          'Open an assigned asset’s **⋮ menu** and choose **Remove from plan**. Use **Undo** at the bottom of Your organisation to restore the assignment.',
         frames: [
           {
             action: 'Select an assigned asset',
@@ -402,7 +402,7 @@ export const guideContent: Record<
             },
           },
           {
-            action: 'Unassign',
+            action: 'Remove from plan',
             reverse: true,
             left: { ...unassigned, rows: [{ ...demoApiKey, tone: 'warning' }] },
             right: { ...draftPlan, rows: [demoAccount], control: 'Undo' },

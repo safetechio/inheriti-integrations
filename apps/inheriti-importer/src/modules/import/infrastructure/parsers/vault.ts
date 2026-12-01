@@ -24,7 +24,6 @@ type VaultBundle = {
   id?: string;
   title: string;
   group: string;
-  notes: string;
   secrets: Record<string, string>;
   extraFieldMetadata: ReadonlyMap<string, SourceFieldMetadata>;
 };
@@ -50,7 +49,6 @@ class VaultParser {
         id: bundle.id || `vault-${index + 1}`,
         title: bundle.title || `Secret ${index + 1}`,
         group: bundle.group,
-        notes: bundle.notes,
         extraFieldMetadata: bundle.extraFieldMetadata,
       }),
     );
@@ -95,7 +93,6 @@ class VaultParser {
       named.push({
         title: 'Vault secrets',
         group: '',
-        notes: '',
         secrets: flat,
         extraFieldMetadata: structuredFieldMetadata(fields),
       });
@@ -119,7 +116,6 @@ class VaultParser {
       id: asString(value.request_id) || undefined,
       title,
       group: path.includes('/') ? path.split('/').slice(0, -1).join('/') : '',
-      notes: path,
       secrets,
       extraFieldMetadata: structuredFieldMetadata(fields),
     };
@@ -141,7 +137,6 @@ class VaultParser {
           ...wrapped,
           title: wrapped.title || path.split('/').filter(Boolean).at(-1) || path,
           group: wrapped.group || path.split('/').slice(0, -1).join('/'),
-          notes: wrapped.notes || path,
         });
         continue;
       }
@@ -152,7 +147,6 @@ class VaultParser {
         bundles.push({
           title: path.split('/').filter(Boolean).at(-1) || path,
           group: path.includes('/') ? path.split('/').slice(0, -1).join('/') : '',
-          notes: path,
           secrets: map,
           extraFieldMetadata: structuredFieldMetadata(fields),
         });

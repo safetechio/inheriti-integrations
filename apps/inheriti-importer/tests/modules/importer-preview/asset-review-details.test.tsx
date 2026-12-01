@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createEmptyImportSession, SensitiveValue } from '@modules/import/domain/import-model';
 import { AssetReviewQueue, type ReviewAsset } from '@modules/importer-preview/AssetReviewQueue';
 import { AssetReviewDetails } from '@modules/importer-preview/AssetReviewQueue/components/AssetReviewDetails';
@@ -97,17 +97,16 @@ const coverage: SourceCoverage = {
 const dialogName = { name: 'Work account — Issues' };
 const detailsButton = { name: 'View asset issues' };
 
-it('explains when an asset needs review without specific issues', () => {
+it('shows a noninteractive status when an asset has no issues or field actions', () => {
   render(
     <AssetReviewQueue
       assets={[{ ...account, schemaFields: [], unmapped: [], note: undefined }]}
       selectedId={account.id}
     />,
   );
-  fireEvent.click(screen.getByRole('button', detailsButton));
-  expect(
-    within(screen.getByRole('dialog', dialogName)).getByText('No issues found. Ready for review.'),
-  ).toBeTruthy();
+  expect(screen.getByText('Ready')).toBeTruthy();
+  expect(screen.queryByRole('button', detailsButton)).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('counts the scoped issues before opening and updates the badge as they are resolved', () => {
@@ -136,19 +135,21 @@ it('counts the scoped issues before opening and updates the badge as they are re
   );
   const view = render(details(asset, overlappingCoverage));
   const badge = () => screen.getByRole('button', detailsButton);
-  expect(badge().textContent).toContain('Needs review (4)');
+  expect(badge().textContent).toContain('Issues (4)');
   expect(screen.queryByRole('dialog', dialogName)).toBeNull();
+  fireEvent.click(badge());
   view.rerender(details({ ...asset, status: 'excluded' }, overlappingCoverage));
-  expect(badge().textContent).toContain('Excluded');
-  expect(badge().textContent).not.toMatch(/\(\d+\)/);
+  expect(screen.getByText('Excluded')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
   view.rerender(
     details(
       { ...asset, schemaFields: [], unmapped: [], note: undefined },
       { ...coverage, fields: [], diagnostics: [] },
     ),
   );
-  expect(badge().textContent).toContain('Suggested');
-  expect(badge().textContent).not.toMatch(/\(\d+\)/);
+  expect(screen.getByText('Ready')).toBeTruthy();
+  expect(screen.queryByRole('button', detailsButton)).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('shows only scoped issues without repeating valid fields or resolving values', () => {
@@ -168,17 +169,20 @@ it('shows only scoped issues without repeating valid fields or resolving values'
   for (const label of [
     'Password — Required field is missing.',
     'Email — Invalid email',
-    'Choose a destination for the imported notes. They remain protected while you decide.',
+    'Choose a destination for the imported notes before you can continue.',
     'Recovery token',
     'Work email',
-    'No destination is assigned.',
+    'No destination. Open Fields with issues to map or exclude this field.',
+    'Missing field',
+    'Invalid mapping',
+    'Notes destination needed',
+    'Unassigned field',
   ])
     expect(dialog.getByText(label)).toBeTruthy();
 
   for (const label of [
     'Work.1pux · Work vault · Accounts',
     account.rationale,
-    'Needs review',
     'Login name',
     'Old token',
     'Other source field',
@@ -190,16 +194,9 @@ it('shows only scoped issues without repeating valid fields or resolving values'
   ])
     expect(dialog.queryByText(label)).toBeNull();
 
+  expect(dialog.queryByRole('button', { name: 'Issues' })).toBeNull();
+  expect(dialog.queryByRole('button', { name: /Warnings/ })).toBeNull();
   expect(dialog.queryByText('Entry attachment was skipped.')).toBeNull();
-  fireEvent.click(dialog.getByRole('button', { name: /Warnings/ }));
-  expect(dialog.getAllByText('Entry attachment was skipped.')).toHaveLength(1);
-  expect(dialog.getByText('Unsupported · 3')).toBeTruthy();
-  fireEvent.click(dialog.getByRole('button', { name: 'View details (3)' }));
-  expect(dialog.getAllByRole('listitem')).toHaveLength(2);
-  expect(dialog.getByText('items › 0 › attachments')).toBeTruthy();
-  expect(dialog.getByText('2 occurrences')).toBeTruthy();
-  expect(dialog.queryByText('Recovery token')).toBeNull();
-  expect(dialog.queryByText('Other entry warning.')).toBeNull();
   expect(resolveSourceValue).not.toHaveBeenCalled();
   fireEvent.click(dialog.getByRole('button', { name: 'Close Work account — Issues' }));
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -223,9 +220,9 @@ it('opens from the keyboard-accessible Issues button and isolates review shortcu
   const selected = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select Work account' });
   fireEvent.click(selected);
   expect(selected.checked).toBe(true);
-  expect(screen.queryByRole('button', { name: 'Needs review' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Issues' })).toBeNull();
   const badge = screen.getByRole('button', detailsButton);
-  expect(badge.textContent).toContain('Needs review');
+  expect(badge.textContent).toContain('Issues');
   expect(screen.getAllByRole('button', detailsButton)).toHaveLength(1);
   expect(badge.tabIndex).toBe(0);
   badge.focus();
@@ -348,12 +345,8 @@ it('closes when switching assets and uses only direct destinations for an asset 
 
   rerender(<AssetReviewQueue {...props} selectedId={other.id} />);
   expect(screen.queryByRole('dialog')).toBeNull();
-  fireEvent.click(screen.getByRole('button', detailsButton));
-  const dialog = within(screen.getByRole('dialog', { name: 'Other account — Issues' }));
-  expect(dialog.queryByText('Other asset memo')).toBeNull();
-  expect(dialog.getByText('No field issues found for this asset.')).toBeTruthy();
-  expect(dialog.queryByText('Login name')).toBeNull();
-  expect(dialog.queryByText('File-wide warning.')).toBeNull();
+  expect(screen.queryByRole('button', detailsButton)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'View included fields' })).toBeNull();
 });
 
 it('explains an absent protected mapping even without required field flags', () => {
@@ -401,9 +394,7 @@ it('explains an absent protected mapping even without required field flags', () 
       ]}
     />,
   );
-  expect(details().queryByText(mappingReason)).toBeNull();
-  expect(details().queryByText(/Required field is missing/)).toBeNull();
-  expect(details().queryByText(/Choose a destination/)).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('distinguishes an invalid destination from valid companion coverage for the same field', () => {
@@ -450,27 +441,27 @@ it('distinguishes an invalid destination from valid companion coverage for the s
 });
 
 
-it('opens parser-only warnings directly and restores Fields when actionable issues return', () => {
-  const openIssuesRef = { current: undefined as (() => void) | undefined };
-  const resolved = { ...account, schemaFields: [], unmapped: [], note: undefined };
+it('keeps a fallback asset ready for review when it only has parser warnings', () => {
+  const resolved = {
+    ...account,
+    status: 'fallback' as const,
+    schemaFields: [],
+    unmapped: [],
+    note: undefined,
+  };
   const report = { ...coverage, fields: [] };
   const details = (asset: ReviewAsset) => (
-    <AssetReviewDetails asset={asset} coverage={report} sourceFields={[]}
-      siblings={[]} openIssuesRef={openIssuesRef} />
+    <AssetReviewDetails asset={asset} coverage={report} sourceFields={[]} siblings={[]} />
   );
   const view = render(details(resolved));
-  expect(screen.getByRole('button', detailsButton).textContent).toContain('Warnings (1)');
-  expect(screen.queryByText('Needs review')).toBeNull();
-  fireEvent.click(screen.getByRole('button', detailsButton));
-  let dialog = within(screen.getByRole('dialog', { name: 'Work account — Warnings' }));
-  expect(dialog.getByText('Entry attachment was skipped.')).toBeTruthy();
-  expect(dialog.queryByText('Fields to resolve')).toBeNull();
-  expect(dialog.queryByText('No issues found. Ready for review.')).toBeNull();
-  fireEvent.click(dialog.getByRole('button', { name: 'Close Work account — Warnings' }));
+  expect(screen.getByText('Ready')).toBeTruthy();
+  expect(screen.queryByText('Issues')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'View import warnings' })).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
   view.rerender(details(account));
-  expect(screen.getByRole('button', detailsButton).textContent).toContain('Needs review');
-  act(() => openIssuesRef.current?.());
-  dialog = within(screen.getByRole('dialog', dialogName));
+  expect(screen.getByRole('button', detailsButton).textContent).toContain('Issues');
+  fireEvent.click(screen.getByRole('button', detailsButton));
+  const dialog = within(screen.getByRole('dialog', dialogName));
   expect(dialog.getByText('Password — Required field is missing.')).toBeTruthy();
   expect(dialog.queryByText('Entry attachment was skipped.')).toBeNull();
 });

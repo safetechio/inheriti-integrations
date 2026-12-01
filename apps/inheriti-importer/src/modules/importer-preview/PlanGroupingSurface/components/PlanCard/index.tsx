@@ -88,7 +88,7 @@ export function PlanCard({
                 tone={overCapacity ? 'danger' : plan.valid ? 'success' : 'warning'}
                 icon={overCapacity || !plan.valid ? 'circle-exclamation' : 'circle-check'}
               >
-                {overCapacity ? 'Over capacity' : plan.valid ? 'Valid draft' : 'Needs review'}
+                {overCapacity ? 'Over capacity' : plan.valid ? 'Valid draft' : 'Issues'}
               </Badge>
             ) : null}
           </Box>

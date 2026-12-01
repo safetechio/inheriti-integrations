@@ -32,9 +32,19 @@ function illustration() {
 }
 
 describe('Importer Quick guide', () => {
-  it.each(['sources', 'staging'] as const)('is absent from the %s stage', (initialStage) => {
-    render(<ImporterFlow {...flow} initialStage={initialStage} />);
+  it.each(['sources', 'assets', 'plans', 'staging'] as const)(
+    'keeps the guide hidden by default in the %s stage',
+    (initialStage) => {
+      render(<ImporterFlow {...flow} initialStage={initialStage} />);
+      expect(screen.queryByRole('button', { name: 'Quick guide' })).toBeNull();
+      expect(screen.queryByRole('dialog', { name: /Quick guide/ })).toBeNull();
+    },
+  );
+
+  it.each(['sources', 'staging'] as const)('is unavailable in the %s stage', (initialStage) => {
+    render(<ImporterFlow {...flow} initialStage={initialStage} quickGuide="auto" />);
     expect(screen.queryByRole('button', { name: 'Quick guide' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /Quick guide/ })).toBeNull();
   });
 
   it('opens on demand before Cancel import and returns focus after Done', async () => {
@@ -45,6 +55,7 @@ describe('Importer Quick guide', () => {
       <ImporterFlow
         {...flow}
         initialStage="assets"
+        quickGuide="manual"
         callbacks={{ onCancel, onReviewAsset, onAcceptAllEligible }}
         assets={[
           {
@@ -104,7 +115,7 @@ describe('Importer Quick guide', () => {
   });
 
   it('keeps paused state across cards, replays and closes with Escape or Close', async () => {
-    render(<ImporterFlow {...flow} initialStage="plans" />);
+    render(<ImporterFlow {...flow} initialStage="plans" quickGuide="manual" />);
     const opener = button('Quick guide');
     const dialog = openGuide();
     expect(dialog.getAttribute('aria-label')).toBe('Quick guide · Create plans');
@@ -130,9 +141,9 @@ describe('Importer Quick guide', () => {
     expect(illustration()?.classList.contains('is-paused')).toBe(true);
     fireEvent.click(button('Play'));
     expect(illustration()?.classList.contains('is-paused')).toBe(false);
-    fireEvent.click(button('Show scene 5: Unassign an asset and undo'));
+    fireEvent.click(button('Show scene 5: Remove an asset from a plan and undo'));
     expect(
-      within(dialog).getByRole('heading', { name: 'Unassign an asset and undo' }),
+      within(dialog).getByRole('heading', { name: 'Remove an asset from a plan and undo' }),
     ).toBeTruthy();
 
     const original = illustration();
@@ -153,7 +164,7 @@ describe('Importer Quick guide', () => {
   it.each(['assets', 'plans'] as const)(
     'demonstrates gestures without adding fake controls to the tab order in %s',
     (initialStage) => {
-      render(<ImporterFlow {...flow} initialStage={initialStage} />);
+      render(<ImporterFlow {...flow} initialStage={initialStage} quickGuide="manual" />);
       const dialog = openGuide();
       const count = initialStage === 'plans' ? 5 : 3;
       for (let index = 0; index < count; index += 1) {
@@ -180,11 +191,11 @@ describe('Importer Quick guide', () => {
       />,
     );
     expect(screen.getByText('1 draft plan · All assets assigned')).toBeTruthy();
-    expect(screen.queryByText(/0 assets still unassigned/)).toBeNull();
+    expect(screen.queryByText(/0 assets without a plan/)).toBeNull();
   });
 
   it('shows selection, New plan and inline naming without a confirmation modal', () => {
-    render(<ImporterFlow {...flow} initialStage="plans" />);
+    render(<ImporterFlow {...flow} initialStage="plans" quickGuide="manual" />);
     openGuide();
     fireEvent.click(button('Show scene 2: Create a plan from selected assets'));
     const art = illustration()!;
@@ -195,7 +206,7 @@ describe('Importer Quick guide', () => {
     expect(
       art.querySelector('.quick-guide-frame:nth-child(3) .quick-guide-pane:first-child')
         ?.textContent,
-    ).toContain('1 asset still unassigned');
+    ).toContain('1 asset without a plan');
     expect(
       art.querySelectorAll(
         '.quick-guide-frame:nth-child(3) .quick-guide-pane:last-child .quick-guide-row',
@@ -207,7 +218,7 @@ describe('Importer Quick guide', () => {
 
   it('opens once per step, remembers Skip, fades out and remains available manually', async () => {
     const first = render(
-      <ImporterFlow {...flow} initialStage="assets" showQuickGuideOnFirstVisit />,
+      <ImporterFlow {...flow} initialStage="assets" quickGuide="auto" />,
     );
     expect(screen.getByRole('dialog')).toBeTruthy();
     fireEvent.click(button('Skip'));
@@ -216,13 +227,13 @@ describe('Importer Quick guide', () => {
     expect(localStorage.getItem('importer.quick-guide.dismissed.assets.v1')).toBe('1');
     first.unmount();
     const returning = render(
-      <ImporterFlow {...flow} initialStage="assets" showQuickGuideOnFirstVisit />,
+      <ImporterFlow {...flow} initialStage="assets" quickGuide="auto" />,
     );
     expect(screen.queryByRole('dialog')).toBeNull();
     openGuide();
     expect(screen.getByRole('dialog')).toBeTruthy();
     returning.unmount();
-    render(<ImporterFlow {...flow} initialStage="plans" showQuickGuideOnFirstVisit />);
+    render(<ImporterFlow {...flow} initialStage="plans" quickGuide="auto" />);
     expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe(
       'Quick guide · Create plans',
     );
@@ -230,7 +241,7 @@ describe('Importer Quick guide', () => {
   });
 
   it('resets the guide when the flow changes stage', () => {
-    render(<ImporterFlow {...flow} initialStage="plans" />);
+    render(<ImporterFlow {...flow} initialStage="plans" quickGuide="manual" />);
     openGuide();
     fireEvent.click(button('Next'));
     fireEvent.click(button('Back'));
@@ -243,7 +254,7 @@ describe('Importer Quick guide', () => {
     const media = Object.assign(new EventTarget(), { matches: true });
     const unsubscribe = vi.spyOn(media, 'removeEventListener');
     vi.stubGlobal('matchMedia', () => media);
-    render(<ImporterFlow {...flow} initialStage="assets" />);
+    render(<ImporterFlow {...flow} initialStage="assets" quickGuide="manual" />);
     openGuide();
     const close = button('Close Quick guide · Review assets');
     await waitFor(() => expect(document.activeElement).toBe(close));

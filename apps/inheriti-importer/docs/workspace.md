@@ -38,7 +38,7 @@ Moving an assigned asset preserves its existing draft and field bindings.
 ## Review and history
 
 Step 2 accepts all pending eligible assets across sources and filters with
-**Accept all eligible** or **Ctrl/Cmd+Shift+A**. Excluded, accepted, and invalid
+**Ctrl/Cmd+Shift+A**. Excluded, accepted, and invalid
 assets keep their status. Undo restores the latest batch, preserving subsequent
 individual review or mapping changes.
 
@@ -54,8 +54,8 @@ of plan organization.
 
 ## Source grouping
 
-**Group unassigned assets** creates plans only for accepted, valid assets that
-are still unassigned. It groups by source ID and, when selected, exact source
+**Group remaining assets** creates plans only for accepted, valid assets that
+still need a plan. It groups by source ID and, when selected, exact source
 folder segments, splitting each group at the current plan capacity. Existing
 plans, assignments, names and descriptions are preserved. Only the untouched
 automatically created empty placeholder is replaced. One grouping action is

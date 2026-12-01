@@ -35,12 +35,37 @@ describe('parseCloud', () => {
 
     expect(result.kind).toBe('cloud');
     expect(result.entries[0]).toMatchObject({
+      id: 'arn:aws:secretsmanager:eu-west-1:123:secret:prod/db-Ab12',
       title: 'prod/db',
       username: 'ada',
       password: 's3cret',
       group: 'eu-west-1',
+      notes: '',
       sourceHints: { provider: 'aws' },
       fieldMetadata: { username: { sourceKey: 'user_id' }, password: { sourceKey: 'passwd' } },
+    });
+  });
+
+  it('preserves genuine AWS payload notes separately from the source ARN', () => {
+    const result = parseCloud(
+      buffer(
+        JSON.stringify({
+          ARN: 'arn:aws:secretsmanager:eu-west-1:123:secret:prod/db-Ab12',
+          Name: 'prod/db',
+          SecretString: JSON.stringify({
+            username: 'example',
+            password: 'synthetic-secret',
+            notes: 'Synthetic deployment note',
+          }),
+        }),
+      ),
+    );
+
+    expect(result.entries[0]).toMatchObject({
+      id: 'arn:aws:secretsmanager:eu-west-1:123:secret:prod/db-Ab12',
+      notes: 'Synthetic deployment note',
+      extraFields: [],
+      fieldMetadata: { notes: { sourceKey: 'notes' } },
     });
   });
 

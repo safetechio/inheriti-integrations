@@ -62,7 +62,7 @@ export const reviewAssets: ReviewAsset[] = [
     name: 'Partner integration',
     type: 'API-KEY',
     status: 'needs-review',
-    confidence: 'Needs review',
+    confidence: 'Issues',
     rationale: 'A token-like field was found, but no provider label was detected.',
     mapped: ['apiKey'],
     unmapped: ['endpoint'],

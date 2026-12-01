@@ -1,0 +1,26 @@
+{
+  "resources": [
+    {
+      "name": "Lab login with an extra field",
+      "username": "lab-reader",
+      "secret": "synthetic-lab-passphrase",
+      "recovery_hint": "Synthetic recovery hint"
+    },
+    {
+      "name": "Lab login with invalid username",
+      "username": "synthetic-lab-username-with-more-than-sixty-four-characters-for-validation",
+      "secret": "synthetic-lab-passphrase"
+    },
+    {
+      "name": "Lab login with imported notes",
+      "username": "lab-notes",
+      "secret": "synthetic-lab-passphrase",
+      "description": "Synthetic login notes. Choose where to store them during review."
+    },
+    {
+      "name": "Lab asset with a missing field",
+      "username": "lab-missing",
+      "secret": "synthetic-lab-passphrase"
+    }
+  ]
+}

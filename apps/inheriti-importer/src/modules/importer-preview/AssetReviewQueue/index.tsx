@@ -1,8 +1,8 @@
 import {
   Box,
   Button,
-  Icon,
   FilterChip,
+  Icon,
   NoItemsPlaceholder,
   Stack,
   Text,
@@ -21,14 +21,11 @@ import { useMarqueeSelection } from '@modules/_shared/ui/hooks/use-marquee-selec
 import { AssetRow } from './components/AssetRow';
 import { Inspector } from './components/Inspector';
 import { ReviewGroupRow } from './components/ReviewGroupRow';
-import { ReviewPatterns } from './components/ReviewPatterns';
 import { ReviewSelectionCard, type ReviewResult } from './components/ReviewSelectionCard';
 import { ReviewSourceToolbar } from './components/ReviewSourceToolbar';
-import { ReviewSelectionHelp } from './components/ReviewSelectionHelp';
 import { exceptionFilters, isPending, statusFilters, useReviewList } from './hooks/use-review-list';
 import { useReviewSelection } from './hooks/use-review-selection';
 import { flattenReviewTree, indexReviewTree, type ReviewRow } from './review-tree';
-import { compatibleMappingUpdates } from './review-mapping';
 import {
   canReviewAsset,
   type AssetReviewQueueProps,
@@ -54,6 +51,7 @@ export type {
 } from './types';
 
 const pageSize = 100;
+const batchFeedbackDurationMs = 6000;
 const editable =
   'input:not([type="checkbox"]), textarea, select, [contenteditable="true"], [role="textbox"]';
 
@@ -69,9 +67,7 @@ export function AssetReviewQueue({
   onReviewAssets,
   onUndoReviewBatch,
   canUndoReviewBatch,
-  onApplyMappings,
   autoAdvance = true,
-  showKeyboardHints = true,
   resolveSourceValue,
   onMapField,
   onEditPlainText,
@@ -88,13 +84,19 @@ export function AssetReviewQueue({
     setException,
     sources,
     counts,
-    eligibleCount,
     canShowTree,
     visible,
-    issues,
-    issueCount,
     exceptionCounts,
+    issueAssetIds,
   } = useReviewList(assets, sourceFiles, preservation?.coverage);
+  const assetListTitle =
+    exception === 'issues'
+      ? 'Assets with issues'
+      : (exceptionFilters.find(([value]) => value === exception)?.[1] ?? 'Assets');
+  const reviewComplete = filter === 'review' && counts.review === 0 && counts.accepted > 0;
+  const availableExceptionFilters = exceptionFilters.filter(
+    ([value]) => exceptionCounts[value] > 0,
+  );
   const coverage = preservation?.coverage;
   const allNoteSources = preservation?.noteSources;
   const setSourceNoteDestination = preservation?.onSetSourceNoteDestination;
@@ -176,19 +178,31 @@ export function AssetReviewQueue({
   );
   const openCoverage = useRef<(status: 'pending' | 'invalid') => void>(null);
   const openNotes = useRef<() => void>(null);
-  const openIssues = useRef<() => void>(null);
   const [openGlobalNotes, setOpenGlobalNotes] = useState(false);
-  const [issueAssetId, setIssueAssetId] = useState<string>();
   const [view, setView] = useState<'list' | 'tree'>('list');
   const [page, setPage] = useState(0);
   const [openFolders, setOpenFolders] = useState<Set<string>>(() => new Set());
   const [localInspectedId, setLocalInspectedId] = useState<string>();
   const [revealId, setRevealId] = useState<string>();
   const [batchAccepted, setBatchAccepted] = useState<number | null>(null);
-  const [batchResult, setBatchResult] = useState<ReviewResult>();
+  const [batchFeedback, setBatchFeedback] = useState<{ result: ReviewResult; dismissed?: true }>();
+  const [showBatchFeedback, setShowBatchFeedback] = useState(true);
+  const batchResult = batchFeedback?.result;
+  const canUndoBatch = Boolean(
+    onUndoReviewBatch && (canUndoReviewBatch ?? batchResult?.changedIds.length),
+  );
+  useEffect(() => {
+    setShowBatchFeedback(true);
+    if (!batchResult && !canUndoBatch) return;
+    const timer = window.setTimeout(() => setShowBatchFeedback(false), batchFeedbackDurationMs);
+    return () => window.clearTimeout(timer);
+  }, [batchResult, canUndoBatch]);
   const [fieldResult, setFieldResult] = useState<string>();
-  const [pendingInspectIds, setPendingInspectIds] = useState<string[]>([]);
-  const [focusRevealedRow, setFocusRevealedRow] = useState(false);
+  const [pendingInspection, setPendingInspection] = useState<{
+    ids: string[];
+    focus?: 'selection';
+  }>();
+  const [focusRevealedRow, setFocusRevealedRow] = useState<'inspect' | 'selection'>();
 
   const treeActive = view === 'tree' && canShowTree;
   const tree = useMemo(
@@ -228,13 +242,17 @@ export function AssetReviewQueue({
     setOpenGlobalNotes(false);
     if (source === 'all') openNotes.current?.();
   }, [openGlobalNotes, source]);
-  useLayoutEffect(() => {
-    if (!issueAssetId) return;
-    setIssueAssetId(undefined);
-    if (selected?.id === issueAssetId) openIssues.current?.();
-  }, [issueAssetId, selected]);
   useImperativeHandle(recoveryRef, () => ({
-    resolve() {
+    showExcluded() {
+      changeFilter(() => {
+        setFilter('excluded');
+        setSource('all');
+        setSearch('');
+        setException(undefined);
+      });
+      marquee.containerRef.current?.focus({ preventScroll: true });
+    },
+    resolve(selectAllPending = false) {
       const blockers = getReviewBlockers(assets, preservation?.coverage);
       if (
         blockers.pendingNoteCount &&
@@ -244,14 +262,33 @@ export function AssetReviewQueue({
         setSource('all');
         setOpenGlobalNotes(true);
       } else if (blockers.undecidedCount) {
+        const withIssues = assets.find(({ id }) => issueAssetIds.has(id));
+        if (withIssues) {
+          changeFilter(() => {
+            setSearch('');
+            setFilter('all');
+            setException('issues');
+            setSource('all');
+          });
+          setPendingInspection({ ids: [withIssues.id] });
+          return;
+        }
+        if (blockers.invalidFieldCount || blockers.pendingFieldCount) {
+          openCoverage.current?.(blockers.invalidFieldCount ? 'invalid' : 'pending');
+          return;
+        }
         const next = assets.find(isPending);
         if (!next) return;
         setSearch('');
-        if (filter !== 'review') selection.replace([]);
+        if (selectAllPending && bulkEnabled) {
+          selection.replace(assets.filter(isPending).map(({ id }) => id));
+        } else if (filter !== 'review') {
+          selection.replace([]);
+        }
         setFilter('review');
         setException(undefined);
         setSource('all');
-        setPendingInspectIds([next.id]);
+        setPendingInspection({ ids: [next.id], focus: bulkEnabled ? 'selection' : undefined });
       } else if (blockers.invalidFieldCount || blockers.pendingFieldCount) {
         openCoverage.current?.(blockers.invalidFieldCount ? 'invalid' : 'pending');
       }
@@ -268,17 +305,6 @@ export function AssetReviewQueue({
   };
   const allMatchingSelected = selectedAssets.length === navigableAssets.length;
   const selectAll = () => selection.replace(navigableAssets.map(({ id }) => id));
-  const compatibleCount = useMemo(
-    () =>
-      !onApplyMappings || !selected
-        ? 0
-        : selectedAssets.reduce(
-            (count, target) =>
-              count + Number(compatibleMappingUpdates(selected, target).length > 0),
-            0,
-          ),
-    [onApplyMappings, selected, selectedAssets],
-  );
   const marquee = useMarqueeSelection({
     selectedIds: selection.selectedIds,
     onSelect: bulkEnabled ? selection.replace : () => {},
@@ -328,21 +354,26 @@ export function AssetReviewQueue({
       const item = row.getBoundingClientRect();
       if (item.top < viewport.top) list.scrollTop += item.top - viewport.top;
       else if (item.bottom > viewport.bottom) list.scrollTop += item.bottom - viewport.bottom;
-      if (focusRevealedRow)
-        row
-          .querySelector<HTMLElement>('[data-marquee-row-control]')
-          ?.focus({ preventScroll: true });
+      if (focusRevealedRow) {
+        const checkbox =
+          focusRevealedRow === 'selection'
+            ? row.querySelector<HTMLInputElement>('input[type="checkbox"]')
+            : null;
+        (checkbox ?? row.querySelector<HTMLElement>('[data-marquee-row-control]'))?.focus({
+          preventScroll: true,
+        });
+      }
     }
-    setFocusRevealedRow(false);
+    setFocusRevealedRow(undefined);
     setRevealId(undefined);
   }, [revealId, rows, currentPage, marquee.containerRef, focusRevealedRow]);
 
   useLayoutEffect(() => {
-    if (!pendingInspectIds.length) return;
-    const readyId = pendingInspectIds.find((id) => assetNames.has(id));
+    if (!pendingInspection) return;
+    const readyId = pendingInspection.ids.find((id) => assetNames.has(id));
     const asset = assets.find(({ id }) => id === readyId);
     if (!asset) {
-      setPendingInspectIds([]);
+      setPendingInspection(undefined);
       return;
     }
     if (!visible.some(({ id }) => id === asset.id)) {
@@ -353,26 +384,19 @@ export function AssetReviewQueue({
       if (source !== asset.sourceId) setSource('all');
       return;
     }
-    setPendingInspectIds([]);
-    setFocusRevealedRow(true);
+    setPendingInspection(undefined);
+    setFocusRevealedRow(pendingInspection.focus ?? 'inspect');
     inspect(asset);
   });
 
   const handleFieldResult = useCallback((result: FieldOperationResult) => {
-    const skipped = result.skippedNodeIds?.length;
     if (result.success && result.removedAssetIds?.length) selection.replace([]);
-    setFieldResult(
-      skipped
-        ? `${result.message} ${skipped} ${skipped === 1 ? 'entry skipped' : 'entries skipped'}.`
-        : result.message.startsWith('Fields organized.')
-          ? undefined
-          : result.message,
-    );
+    setFieldResult(result.message.startsWith('Fields organized.') ? undefined : result.message);
     if (result.success)
-      setPendingInspectIds([...result.createdAssetIds, ...result.changedAssetIds]);
+      setPendingInspection({ ids: [...result.createdAssetIds, ...result.changedAssetIds] });
   }, []);
   const inspectRelatedAsset = useCallback(
-    (asset: ReviewAsset) => setPendingInspectIds([asset.id]),
+    (asset: ReviewAsset) => setPendingInspection({ ids: [asset.id] }),
     [],
   );
   const clearSelection = () => {
@@ -391,7 +415,6 @@ export function AssetReviewQueue({
   const changeFilter = (change: () => void) => {
     change();
     setOpenGlobalNotes(false);
-    setIssueAssetId(undefined);
     selection.replace([]);
     changePage(0);
   };
@@ -426,16 +449,18 @@ export function AssetReviewQueue({
     const accepted = onAcceptAllEligible?.() ?? 0;
     if (!accepted) return;
     setBatchAccepted(accepted);
-    setBatchResult(undefined);
+    setBatchFeedback(undefined);
     selection.replace([]);
   };
   const reviewSelected = (action: ReviewBatchAction) => {
     if (!onReviewAssets || !selectedReviewActions[action]) return;
     const result = onReviewAssets(action, selectedAssets);
-    setBatchResult({
-      ...result,
-      label:
-        action === 'restore' ? 'restored to review' : action === 'accept' ? 'accepted' : 'excluded',
+    setBatchFeedback({
+      result: {
+        ...result,
+        label:
+          action === 'restore' ? 'restored to review' : action === 'accept' ? 'accepted' : 'excluded',
+      },
     });
     if (result.changedIds.length) setBatchAccepted(null);
     selection.replace([]);
@@ -444,26 +469,6 @@ export function AssetReviewQueue({
       nextPending(selected.id, changed);
   };
 
-  const applyMappings = () => {
-    if (!onApplyMappings || !selected || !compatibleCount) return;
-    const result = onApplyMappings(selected, selectedAssets);
-    setBatchResult({ ...result, label: 'updated' });
-    if (result.changedIds.length) setBatchAccepted(null);
-    selection.replace([]);
-  };
-  const focusNextIssue = () => {
-    const index = navigableAssets.findIndex((asset) => asset.id === selected?.id);
-    const next =
-      navigableAssets.find((asset, position) => position > index && issues.has(asset.id)) ??
-      navigableAssets.find((asset) => issues.has(asset.id));
-    if (!next) return;
-    inspect(next);
-    setIssueAssetId(next.id);
-  };
-  const issueHint = issueCount
-    ? `Open the next asset with issues. ${issueCount} ${issueCount === 1 ? 'issue' : 'issues'} across ${issues.size} ${issues.size === 1 ? 'asset' : 'assets'} in this view.`
-    : 'No asset issues in this view';
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"]'))
@@ -471,7 +476,7 @@ export function AssetReviewQueue({
       const target = event.target instanceof Element ? event.target : null;
       if (
         target?.closest(
-          '.importer-coverage-card, .importer-review-note-control, .asset-source-fields-controls, .asset-review-pattern-popover, .asset-review-actions-menu, [role="dialog"]',
+          '.importer-field-issues, .importer-review-note-control, .importer-review-preservation, .asset-review-actions-menu, [role="dialog"]',
         )
       )
         return;
@@ -525,106 +530,70 @@ export function AssetReviewQueue({
   return (
     <Stack gap="m" className="asset-review-surface" style={{ gap: 12 }}>
       <Box flexDirection="row" alignItems="center" gap="s" flexWrap="wrap">
-        <Box flexDirection="row" gap="s" flexWrap="wrap">
-          {statusFilters.map(([value, label]) => (
-            <FilterChip
-              key={value}
-              variant="tab"
-              count={counts[value]}
-              selected={filter === value}
-              onPress={() => changeFilter(() => setFilter(value))}
-            >
-              {label}
-            </FilterChip>
+        <Box flexDirection="row" gap="s" flexWrap="wrap" maxWidth="100%">
+          {statusFilters.map(([value, label, description]) => (
+            <Tooltip key={value} content={description}>
+              <FilterChip
+                variant="tab"
+                count={counts[value]}
+                selected={filter === value}
+                onPress={() =>
+                  changeFilter(() => {
+                    if (filter !== value) {
+                      setBatchFeedback((feedback) => feedback && { ...feedback, dismissed: true });
+                    }
+                    setFilter(value);
+                  })
+                }
+              >
+                {label}
+              </FilterChip>
+            </Tooltip>
           ))}
         </Box>
-        {onAcceptAllEligible ? (
-          <Box
-            ref={(element) =>
-              element?.setAttribute(
-                'title',
-                'Accept all pending eligible assets across sources and filters (Ctrl/Cmd+Shift+A)',
-              )
-            }
-          >
-            <Button
-              title={`Accept all eligible (${eligibleCount})`}
-              accessibilityLabel={`Accept all eligible (${eligibleCount}) across all sources and filters. Shortcut: Ctrl or Command Shift A`}
-              size="sm"
-              variant="outlined"
-              disabled={!eligibleCount}
-              onPress={acceptAll}
-            />
-          </Box>
-        ) : null}
-        {showKeyboardHints ? (
-          <Box
-            className="asset-review-shortcuts"
-            flexDirection="row"
-            alignItems="center"
-            gap="xs"
-            flexWrap="wrap"
-          >
-            {onAcceptAllEligible ? (
-              <>
-                <Text className="asset-review-shortcut">Ctrl/Cmd+Shift+A</Text>
-                <Text variant="bodySmall" color="gray">
-                  accept all
-                </Text>
-              </>
+        {preservation ? (
+          <Box className="importer-review-preservation">
+            {noteCount && setSourceNoteDestination ? (
+              <NotesDestination
+                key={source}
+                recoveryRef={openNotes}
+                scope={source === 'all' ? 'All sources' : (noteSources[0]?.sourceName ?? 'Source')}
+                count={noteCount}
+                destination={noteDestination}
+                effectiveDestination={effectiveNoteDestination}
+                hasUnchosen={needsNoteDestination}
+                hasMixedDestinations={hasMixedDestinations}
+                onChange={(destination) =>
+                  setSourceNoteDestination(source === 'all' ? null : source, destination)
+                }
+              />
             ) : null}
-            <Box
-              className="asset-review-secondary-shortcuts"
-              flexDirection="row"
-              gap="xs"
-              alignItems="center"
-            >
-              <Text className="asset-review-shortcut">A</Text>
-              <Text variant="bodySmall" color="gray">
-                accept
+            {fieldResult ? (
+              <Text variant="bodySmall" role="status">
+                {fieldResult}
               </Text>
-              <Text className="asset-review-shortcut">X</Text>
-              <Text variant="bodySmall" color="gray">
-                exclude
-              </Text>
-              <Text className="asset-review-shortcut">↑↓</Text>
-              <Text variant="bodySmall" color="gray">
-                move
-              </Text>
-            </Box>
-            <ReviewSelectionHelp />
+            ) : null}
+            {preservation.fieldOperations?.canUndo ? (
+              <Button
+                title="Undo field changes"
+                variant="plain"
+                size="sm"
+                onPress={() => handleFieldResult(preservation.fieldOperations!.undo())}
+              />
+            ) : null}
+            <ImportCoverage
+              coverage={preservation.coverage}
+              recoveryRef={openCoverage}
+              sourceNames={sources}
+              assetNames={assetNames}
+              reviewAssets={assets}
+              onReviewMapping={inspectRelatedAsset}
+              fieldOperations={preservation.fieldOperations}
+              onExcludeFields={preservation.onExcludeFields}
+            />
           </Box>
         ) : null}
       </Box>
-      {preservation ? (
-        <Box className="importer-review-preservation">
-          <ImportCoverage
-            coverage={preservation.coverage}
-            recoveryRef={openCoverage}
-            sourceNames={sources}
-            assetNames={assetNames}
-            reviewAssets={assets}
-            onReviewMapping={inspectRelatedAsset}
-            fieldOperations={preservation.fieldOperations}
-            onExcludeFields={preservation.onExcludeFields}
-          />
-          {noteCount && setSourceNoteDestination ? (
-            <NotesDestination
-              key={source}
-              recoveryRef={openNotes}
-              scope={source === 'all' ? 'All sources' : (noteSources[0]?.sourceName ?? 'Source')}
-              count={noteCount}
-              destination={noteDestination}
-              effectiveDestination={effectiveNoteDestination}
-              hasUnchosen={needsNoteDestination}
-              hasMixedDestinations={hasMixedDestinations}
-              onChange={(destination) =>
-                setSourceNoteDestination(source === 'all' ? null : source, destination)
-              }
-            />
-          ) : null}
-        </Box>
-      ) : null}
       {batchAccepted !== null ? (
         <Box flexDirection="row" alignItems="center" gap="s" role="status">
           <Text>
@@ -643,28 +612,11 @@ export function AssetReviewQueue({
           ) : null}
         </Box>
       ) : null}
-      {fieldResult || preservation?.fieldOperations?.canUndo ? (
-        <Box
-          role="status"
-          className="asset-source-fields-controls"
-          flexDirection="row"
-          alignItems="center"
-          gap="s"
-          flexWrap="wrap"
-        >
-          {fieldResult ? <Text variant="bodySmall">{fieldResult}</Text> : null}
-          {preservation?.fieldOperations?.canUndo ? (
-            <Button
-              title="Undo"
-              accessibilityLabel="Undo field changes"
-              variant="plain"
-              size="sm"
-              onPress={() => handleFieldResult(preservation.fieldOperations!.undo())}
-            />
-          ) : null}
-        </Box>
-      ) : null}
-      <Box flexDirection="row" gap="m" className="asset-review-columns">
+      <Box
+        flexDirection="row"
+        gap="m"
+        className={`asset-review-columns${reviewComplete ? ' is-review-complete' : ''}`}
+      >
         <Box className="asset-review-list-pane">
           <ReviewSourceToolbar
             source={source}
@@ -689,41 +641,30 @@ export function AssetReviewQueue({
                 }}
               />
             ) : null}
-            <Box
-              className="asset-review-exception-chips"
-              flexDirection="row"
-              gap="s"
-              flexWrap="wrap"
-            >
-              {exceptionFilters.map(([value, label]) => (
-                <FilterChip
-                  key={value}
-                  count={exceptionCounts[value]}
-                  selected={exception === value}
-                  onPress={() =>
-                    changeFilter(() => setException(exception === value ? undefined : value))
-                  }
-                >
-                  {label}
-                </FilterChip>
-              ))}
-            </Box>
-            <select
-              className="asset-review-exception-select"
-              aria-label="Filter by exception"
-              value={exception ?? ''}
-              onChange={(event) => {
-                const choice = exceptionFilters.find(([value]) => value === event.target.value);
-                changeFilter(() => setException(choice?.[0]));
-              }}
-            >
-              <option value="">Issues</option>
-              {exceptionFilters.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label} ({exceptionCounts[value]})
-                </option>
-              ))}
-            </select>
+            {exception || availableExceptionFilters.length ? (
+              <select
+                className="asset-review-filter"
+                aria-label="Filter assets"
+                data-active={exception !== undefined || undefined}
+                value={exception ?? ''}
+                onChange={(event) => {
+                  const next = exceptionFilters.find(([value]) => value === event.target.value);
+                  changeFilter(() => setException(next?.[0]));
+                }}
+              >
+                <option value="">All assets</option>
+                {exception && !exceptionCounts[exception] ? (
+                  <option value={exception} hidden>
+                    {assetListTitle} (0)
+                  </option>
+                ) : null}
+                {availableExceptionFilters.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label} ({exceptionCounts[value]})
+                  </option>
+                ))}
+              </select>
+            ) : null}
           </Box>
           <Box
             className="asset-review-list-heading"
@@ -734,60 +675,19 @@ export function AssetReviewQueue({
             gap="xs"
           >
             <Text variant="bodySmall" semibold accessibilityRole="heading">
-              Assets ({visible.length})
+              {assetListTitle} ({visible.length})
             </Text>
-            <Box flexDirection="row" alignItems="center" gap="xs" flexWrap="wrap">
-              {bulkEnabled ? (
-                <Button
-                  title={
-                    navigableAssets.length && allMatchingSelected ? 'Deselect all' : 'Select all'
-                  }
-                  size="sm"
-                  variant="plain"
-                  disabled={!navigableAssets.length}
-                  onPress={() => (allMatchingSelected ? selection.replace([]) : selectAll())}
-                />
-              ) : null}
-              {bulkEnabled ? (
-                <ReviewPatterns
-                  key={JSON.stringify([source, search, filter, exception])}
-                  assets={visible}
-                  issues={issues}
-                  onSelect={({ assetIds, representative }) => {
-                    selection.replace(assetIds);
-                    setFocusRevealedRow(true);
-                    inspect(representative);
-                  }}
-                />
-              ) : null}
-              <Tooltip content={issueHint}>
-                <Button
-                  title={
-                    <Text
-                      className="asset-review-next-issue-label"
-                      variant="buttonSmall"
-                      color={issueCount ? 'primary120' : 'gray'}
-                    >
-                      Next issue
-                    </Text>
-                  }
-                  endIcon={
-                    <Icon
-                      name="arrow-down"
-                      size={12}
-                      color={issueCount ? 'primary120' : 'gray'}
-                      label=""
-                    />
-                  }
-                  accessibilityLabel="Focus next issue"
-                  size="sm"
-                  minHeight={32}
-                  variant="plain"
-                  disabled={!issueCount}
-                  onPress={focusNextIssue}
-                />
-              </Tooltip>
-            </Box>
+            {bulkEnabled ? (
+              <Button
+                title={
+                  navigableAssets.length && allMatchingSelected ? 'Deselect all' : 'Select all'
+                }
+                size="sm"
+                variant="plain"
+                disabled={!navigableAssets.length}
+                onPress={() => (allMatchingSelected ? selection.replace([]) : selectAll())}
+              />
+            ) : null}
           </Box>
           <Stack
             gap="s"
@@ -797,14 +697,57 @@ export function AssetReviewQueue({
             role="region"
             aria-label="Asset review list"
           >
-            {!assets.length ? (
+            {reviewComplete ? (
+              <Box className="asset-review-complete">
+                <NoItemsPlaceholder
+                  iconName="circle-check"
+                  title="Asset review complete"
+                  description={`${counts.accepted} ${counts.accepted === 1 ? 'asset' : 'assets'} accepted for import.`}
+                  action={
+                    <Button
+                      title="View accepted"
+                      variant="plain"
+                      size="sm"
+                      endIcon={<Icon name="arrow-right" size={12} label="" />}
+                      onPress={() => {
+                        changeFilter(() => {
+                          setFilter('accepted');
+                          setException(undefined);
+                          setSource('all');
+                          setSearch('');
+                        });
+                        marquee.containerRef.current?.focus({ preventScroll: true });
+                      }}
+                    />
+                  }
+                />
+              </Box>
+            ) : !assets.length ? (
               <NoItemsPlaceholder description="No Assets were detected. Add another source containing value-bearing entries." />
             ) : !visible.length ? (
               <NoItemsPlaceholder
                 description={
                   filter === 'review' && counts.review === 0
-                    ? 'All Assets have been reviewed. Switch to All to see them.'
+                    ? 'All Assets have been reviewed.'
                     : 'No Assets match this filter.'
+                }
+                action={
+                  <Button
+                    title={
+                      <Text style={{ textDecorationLine: 'underline' }}>Show all assets</Text>
+                    }
+                    size="sm"
+                    variant="plain"
+                    onPress={() => {
+                      changeFilter(() => {
+                        setFilter('all');
+                        setException(undefined);
+                        setSource('all');
+                        setSearch('');
+                      });
+                      marquee.containerRef.current?.focus({ preventScroll: true });
+                    }}
+                  />
                 }
               />
             ) : null}
@@ -813,6 +756,7 @@ export function AssetReviewQueue({
                 <AssetRow
                   key={row.key}
                   asset={row.asset}
+                  hasIssues={issueAssetIds.has(row.asset.id)}
                   depth={row.depth}
                   inspected={row.asset.id === selected?.id}
                   selected={selection.selectedIdsSet.has(row.asset.id)}
@@ -864,7 +808,7 @@ export function AssetReviewQueue({
           <ReviewSelectionCard
             count={selectedAssets.length}
             reviewActions={selectedReviewActions}
-            result={batchResult}
+            result={showBatchFeedback && !batchFeedback?.dismissed ? batchResult : undefined}
             removal={
               selectedReviewActions.exclude &&
               preservation?.fieldOperations?.remove &&
@@ -878,24 +822,16 @@ export function AssetReviewQueue({
                   }
                 : undefined
             }
-            mapping={
-              onApplyMappings && selected && selectedAssets.length
-                ? {
-                    template: selected.name,
-                    templateId: selected.id,
-                    compatibleCount,
-                    onApply: applyMappings,
-                  }
-                : undefined
-            }
             onReview={reviewSelected}
             onClear={clearSelection}
             onUndo={
-              (canUndoReviewBatch ?? Boolean(batchResult?.changedIds.length)) && onUndoReviewBatch
+              showBatchFeedback && canUndoBatch && onUndoReviewBatch
                 ? () => {
                     const result = onUndoReviewBatch();
-                    setBatchResult(
-                      result?.skippedIds.length ? { ...result, label: 'restored' } : undefined,
+                    setBatchFeedback(
+                      result?.skippedIds.length
+                        ? { result: { ...result, label: 'restored' } }
+                        : undefined,
                     );
                   }
                 : undefined
@@ -905,7 +841,6 @@ export function AssetReviewQueue({
         <Box className="asset-review-inspector">
           <Inspector
             asset={selected}
-            openIssuesRef={openIssues}
             assets={assets}
             onInspect={inspectRelatedAsset}
             fieldOperations={preservation?.fieldOperations}

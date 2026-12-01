@@ -23,7 +23,7 @@ export function FlowOverview({ stage, files, assets, plans, unassigned }: FlowOv
       <OverviewRow label="Source files" value={String(files.length)} />
       <OverviewRow label="Detected Assets" value={String(assets.length)} />
       <OverviewRow label="Plan drafts" value={String(plans.length)} />
-      <OverviewRow label="Unassigned Assets" value={String(unassigned.length)} />
+      <OverviewRow label="Assets without a plan" value={String(unassigned.length)} />
       <Box className="importer-flow-overview-note">
         <Text variant="bodySmall" color="gray">
           Secrets remain local and masked until encrypted staging.

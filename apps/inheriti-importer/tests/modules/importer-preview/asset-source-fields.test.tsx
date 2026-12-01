@@ -86,7 +86,7 @@ it('shows unresolved source fields first and preserves exact scoped IDs beyond t
   expect(fields.queryByText('Mapped · This asset · Username')).toBeNull();
   fireEvent.click(fields.getByRole('button', includeRecovery));
   expect(onPreserveFields).toHaveBeenLastCalledWith(['local-0']);
-  const includeAll = fields.getByRole('button', { name: 'Include all unmapped fields' });
+  const includeAll = fields.getByRole('button', { name: 'Include all fields without a destination' });
   expect(
     includeAll.compareDocumentPosition(fields.getByText('Recovery code')) &
       Node.DOCUMENT_POSITION_FOLLOWING,
@@ -141,7 +141,7 @@ it('reflects protected and invalid destinations independently and hides actions 
   expect(region().queryByRole('button', includeRecovery)).toBeNull();
   rerender(<AssetReviewQueue {...props} assets={[{ ...account, status: 'excluded' }]} />);
   expect(region().queryByRole('button', includeRecovery)).toBeNull();
-  expect(region().queryByRole('button', { name: 'Include all unmapped fields' })).toBeNull();
+  expect(region().queryByRole('button', { name: 'Include all fields without a destination' })).toBeNull();
 });
 
 it('uses direct destinations for legacy assets without a source node', () => {
@@ -179,5 +179,5 @@ it('requires explicit unmapped IDs when legacy data has duplicate labels in one 
   );
   expect(region().getAllByText('Recovery code')).toHaveLength(2);
   expect(region().queryByRole('button', includeRecovery)).toBeNull();
-  expect(region().queryByRole('button', { name: 'Include all unmapped fields' })).toBeNull();
+  expect(region().queryByRole('button', { name: 'Include all fields without a destination' })).toBeNull();
 });

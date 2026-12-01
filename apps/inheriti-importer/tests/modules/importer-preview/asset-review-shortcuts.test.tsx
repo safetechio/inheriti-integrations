@@ -45,32 +45,6 @@ describe('AssetReviewQueue keyboard shortcuts', () => {
     expect(onUndoAcceptAll).toHaveBeenCalledTimes(1);
   });
 
-  it('counts only pending valid assets across statuses and sources', () => {
-    const onAcceptAllEligible = vi.fn(() => 1);
-    render(
-      <AssetReviewQueue
-        assets={[
-          asset,
-          { ...asset, id: 'excluded', status: 'excluded' },
-          { ...asset, id: 'accepted', status: 'accepted' },
-          {
-            ...asset,
-            id: 'invalid',
-            source: 'other.env',
-            schemaFields: [
-              { key: 'secret.password', label: 'Password', validationError: 'Required' },
-            ],
-          },
-        ]}
-        onAcceptAllEligible={onAcceptAllEligible}
-      />,
-    );
-    fireEvent.click(
-      screen.getByRole('button', { name: /Accept all eligible \(1\) across all sources/ }),
-    );
-    expect(onAcceptAllEligible).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('status').textContent).toContain('1 accepted · 2 require review');
-  });
   it('keeps Source, search, and list/tree controls usable alongside bulk acceptance', () => {
     const onAcceptAllEligible = vi.fn(() => 2);
     const onSelect = vi.fn();
@@ -86,8 +60,8 @@ describe('AssetReviewQueue keyboard shortcuts', () => {
       />,
     );
     expect(
-      screen.getByRole('button', { name: /Accept all eligible \(3\) across all sources/ }),
-    ).toBeTruthy();
+      screen.queryByRole('button', { name: /^Accept all eligible/ }),
+    ).toBeNull();
     fireEvent.change(screen.getByLabelText('Filter by source'), { target: { value: 'prod.kdbx' } });
     fireEvent.click(screen.getByRole('button', { name: 'Tree' }));
     expect(screen.getByRole('button', { name: 'Infrastructure (2)' })).toBeTruthy();
@@ -97,9 +71,7 @@ describe('AssetReviewQueue keyboard shortcuts', () => {
     expect(screen.getAllByText('Production database').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Search assets' }));
     expect(screen.getByLabelText('Search assets')).toBeTruthy();
-    fireEvent.click(
-      screen.getByRole('button', { name: /Accept all eligible \(3\) across all sources/ }),
-    );
+    fireEvent.keyDown(window, { key: 'A', ctrlKey: true, shiftKey: true });
     expect(onAcceptAllEligible).toHaveBeenCalledOnce();
   });
   it('keeps status tabs above both panes and source controls above the scrolling list', () => {

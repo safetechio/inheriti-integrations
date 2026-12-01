@@ -152,7 +152,7 @@ export const AssetReviewSuggested = () => (
     {...assetActions}
   />
 );
-export const AssetReviewNeedsReview = () => (
+export const AssetReviewIssues = () => (
   <AssetReviewQueue
     assets={reviewAssets.filter((asset) => asset.status === 'needs-review')}
     {...assetActions}
@@ -177,9 +177,6 @@ export const AssetReviewAcceptedAndExcluded = () => (
       .map((asset, index) => ({ ...asset, status: index === 0 ? 'accepted' : 'excluded' }))}
     {...assetActions}
   />
-);
-export const AssetReviewKeyboardHintsHidden = () => (
-  <AssetReviewQueue assets={reviewAssets} showKeyboardHints={false} {...assetActions} />
 );
 
 export const PlanGrouping = () => (
@@ -385,17 +382,6 @@ export const WholeImporterFlowAssetsManualAdvance = () => (
     checklist={checklist}
   />
 );
-export const WholeImporterFlowAssetsKeyboardHintsHidden = () => (
-  <ImporterFlow
-    initialStage="assets"
-    showKeyboardHints={false}
-    files={sourceFiles}
-    assets={reviewAssets}
-    unassigned={unassigned}
-    plans={plans}
-    checklist={checklist}
-  />
-);
 export const WholeImporterFlowPlans = () => (
   <ImporterFlow
     initialStage="plans"
@@ -456,7 +442,7 @@ export const WholeImporterFlowFailedSource = () => (
     checklist={checklist}
   />
 );
-export const WholeImporterFlowAssetsNeedsReview = () => (
+export const WholeImporterFlowAssetsWithIssues = () => (
   <ImporterFlow
     initialStage="staging"
     files={sourceFiles.filter((file) => file.status === 'imported')}

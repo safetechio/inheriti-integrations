@@ -181,17 +181,15 @@ try {
   step = 'general multi-source actions and atomic undo';
   await page.reload();
   await button('View source field details').click();
-  const coverage = page.getByRole('dialog', { name: 'Source field details', exact: true });
+  const coverage = page.getByRole('dialog', { name: 'Fields with issues', exact: true });
   const assetCount = await page.locator('.asset-review-row').count();
-  await coverage.getByRole('button', { name: 'Show All fields', exact: true }).click();
-  for (const name of ['Create assets', 'Assign to asset', 'Exclude fields']) {
+  for (const name of ['Create assets', 'Map fields', 'Exclude fields']) {
     assert.equal(await coverage.getByRole('button', { name, exact: true }).isDisabled(), true);
   }
   await coverage
     .locator('[data-coverage-field-id="vault-database:extra:region"]')
     .getByRole('checkbox')
     .click();
-  await coverage.getByRole('button', { name: 'More fields', exact: true }).click();
   await coverage
     .locator('[data-coverage-field-id="env-key:extra:description"]')
     .getByRole('checkbox')
@@ -207,12 +205,10 @@ try {
   assert.equal(await page.getByRole('dialog').count(), 0, 'Cancelling reopened Details');
   await button('View source field details').click();
   await coverage.getByText('0 selected', { exact: true }).waitFor();
-  await coverage.getByRole('button', { name: 'Show All fields', exact: true }).click();
   await coverage
     .locator('[data-coverage-field-id="vault-database:extra:region"]')
     .getByRole('checkbox')
     .click();
-  await coverage.getByRole('button', { name: 'More fields', exact: true }).click();
   await coverage
     .locator('[data-coverage-field-id="env-key:extra:description"]')
     .getByRole('checkbox')
@@ -220,19 +216,20 @@ try {
   await coverage.getByRole('button', { name: 'Create assets', exact: true }).click();
   await batch.getByRole('button', { name: 'Create 2 assets', exact: true }).click();
   assert.equal(await page.getByRole('dialog').count(), 0, 'Confirm reopened Details');
-  await button('View source field details').click();
-  await coverage.getByRole('button', { name: 'Undo field changes', exact: true }).waitFor();
+  const hasRemainingIssues = await button('View source field details').isVisible();
+  if (hasRemainingIssues) {
+    await button('View source field details').click();
+  }
+  const undo = (hasRemainingIssues ? coverage : page).getByRole('button', {
+    name: 'Undo field changes',
+    exact: true,
+  });
+  await undo.waitFor();
   assert.equal(await page.locator('.asset-review-row').count(), assetCount + 2);
-  await coverage.getByRole('button', { name: 'Undo field changes', exact: true }).click();
+  await undo.click();
   assert.equal(await page.locator('.asset-review-row').count(), assetCount);
-  await coverage.getByRole('button', { name: 'synthetic-vault.1pux', exact: true }).click();
-  assert.equal(
-    await coverage
-      .getByRole('button', { name: 'synthetic-vault.1pux', exact: true })
-      .getAttribute('aria-pressed'),
-    'true',
-  );
-  assert.equal(await coverage.locator('[data-coverage-field-id^="env-"]').count(), 0);
+  if (!(await coverage.isVisible())) await button('View source field details').click();
+  assert.equal(await coverage.getByRole('group', { name: 'Filter source fields' }).count(), 0);
   metrics.actions += 7;
   metrics.viewport = { width: 1024, height: 800 };
   metrics.elapsedMs = Date.now() - metrics.startedAt;

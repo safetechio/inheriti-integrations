@@ -11,9 +11,9 @@ const actions = [
   },
   {
     action: 'move',
-    label: 'Assign to asset',
-    icon: 'arrow-right-arrow-left',
-    hint: 'Assign selected fields to an existing asset in the same entry',
+    label: 'Map fields',
+    icon: 'diagram-project',
+    hint: 'Map selected fields to available fields in this asset',
   },
 ] as const;
 
@@ -23,7 +23,7 @@ export function FieldSelectionActions({
   canOrganize = true,
   organizeUnavailable,
   canExclude,
-  moveUnavailable = 'No compatible asset from this entry',
+  moveUnavailable = 'This asset has no available fields to map',
   onClear,
   onStart,
   onExclude,

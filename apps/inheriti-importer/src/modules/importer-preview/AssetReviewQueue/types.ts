@@ -99,7 +99,8 @@ export interface ReviewAssetField {
 }
 
 export interface ReviewRecoveryHandle {
-  resolve(): void;
+  resolve(selectAllPending?: boolean): void;
+  showExcluded(): void;
 }
 
 export interface AssetReviewQueueProps {
@@ -115,8 +116,6 @@ export interface AssetReviewQueueProps {
   onReviewAssets?: (action: ReviewBatchAction, assets: ReviewAsset[]) => ReviewBatchResult;
   onUndoReviewBatch?: () => ReviewBatchResult | void;
   canUndoReviewBatch?: boolean;
-  onApplyMappings?: (template: ReviewAsset, assets: ReviewAsset[]) => ReviewBatchResult;
-  showKeyboardHints?: boolean;
   autoAdvance?: boolean;
   resolveSourceValue?: (sourceFieldId: string) => SensitiveValue | undefined;
   onMapField?: (asset: ReviewAsset, targetField: string, sourceFieldId?: string) => void;

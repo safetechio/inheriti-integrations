@@ -27,10 +27,14 @@ const props: ImporterFlowProps = {
   autoAdvance: false,
 };
 
-export const ReviewAssets = () => <ImporterFlow {...props} initialStage="assets" />;
+export const ReviewAssets = () => (
+  <ImporterFlow {...props} initialStage="assets" quickGuide="manual" />
+);
 
-export const CreatePlans = () => <ImporterFlow {...props} initialStage="plans" />;
+export const CreatePlans = () => (
+  <ImporterFlow {...props} initialStage="plans" quickGuide="manual" />
+);
 
 export const FirstVisit = () => (
-  <ImporterFlow {...props} initialStage="assets" showQuickGuideOnFirstVisit />
+  <ImporterFlow {...props} initialStage="assets" quickGuide="auto" />
 );

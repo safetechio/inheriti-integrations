@@ -578,6 +578,8 @@ describe('source field operations', () => {
       fieldIds: [a, b],
     });
     const group = initial.groups[0];
+    expect(initial).toMatchObject({ canConfirm: false, errors: [] });
+    expect(group.fieldBindings).toEqual({});
     const invalid = result.current.importer.fieldOperations.preview({
       ...initial.request,
       groups: [{ ...group, fieldBindings: { 'secret.apiKey': a } }],
@@ -1057,6 +1059,8 @@ describe('explicit field operation batches', () => {
       }).errors[0],
     ).toContain('Entry 1');
     const targeted = fieldOperations.preview({ ...missing.request, entries });
+    expect(targeted).toMatchObject({ canConfirm: false, errors: [] });
+    expect(targeted.groups.map(({ fieldBindings }) => fieldBindings)).toEqual([{}, {}]);
     const groups = targeted.groups.map((group, i) => ({
       ...group,
       fieldBindings: { 'secret.app': entries[i].fieldIds[0] },
@@ -1221,7 +1225,7 @@ describe('generated draft removal', () => {
     act(() =>
       expect(current().fieldOperations.remove!([group.id])).toMatchObject({
         success: true,
-        message: '1 draft removed · 1 field returned to Unassigned.',
+        message: '1 draft removed. 1 field needs a destination. Resolve all field issues before continuing.',
         removedAssetIds: [group.id],
         changedAssetIds: [original.id],
       }),
@@ -1348,7 +1352,7 @@ describe('generated draft removal', () => {
     act(() =>
       expect(current().fieldOperations.remove!([source.id, ...ids])).toMatchObject({
         success: true,
-        message: '2 drafts removed · 2 fields returned to Unassigned. 1 selected asset skipped.',
+        message: '2 drafts removed. 2 fields need a destination. Resolve all field issues before continuing. 1 selected asset skipped.',
         removedAssetIds: ids,
       }),
     );

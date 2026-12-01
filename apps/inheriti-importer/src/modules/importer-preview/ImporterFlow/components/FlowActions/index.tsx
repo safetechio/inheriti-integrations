@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Box, Button, Icon, Pressable, Text } from '@main-components';
 import { keyboardActivation } from '@modules/_shared/ui/keyboard-activation';
 import { useTheme } from '@modules/_shared/ui/theme/AppTheme';
@@ -10,8 +11,8 @@ type FlowActionsProps = {
   onNext: () => void;
   showComplete: boolean;
   nextLabel: string;
-  summary?: string;
-  recovery?: { label: string; onPress: () => void };
+  summary?: ReactNode;
+  recovery?: { label: string; highlight?: boolean; onPress: () => void };
 };
 
 export function FlowActions({
@@ -55,7 +56,7 @@ export function FlowActions({
       />
       {summary && recovery ? (
         <Box
-          className="importer-flow-recovery"
+          className={`importer-flow-recovery${recovery.highlight ? ' is-highlighted' : ''}`}
           flexDirection="row"
           flexWrap="wrap"
           alignItems="center"
@@ -74,12 +75,15 @@ export function FlowActions({
             <Box flexDirection="row" alignItems="center" gap="xxs">
               <Text
                 variant="buttonSmall"
+                semibold={recovery.highlight}
                 color="primary"
                 style={{ textDecorationLine: 'underline' }}
               >
                 {recovery.label}
               </Text>
-              <Icon name="arrow-right" size={11} color={theme.colors.primary} label="" />
+              <Box key={recovery.label} className="importer-flow-recovery-arrow">
+                <Icon name="arrow-right" size={11} color={theme.colors.primary} label="" />
+              </Box>
             </Box>
           </Pressable>
         </Box>

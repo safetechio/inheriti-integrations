@@ -45,13 +45,13 @@ it('opens Create Plans with a flat asset list and lets the user switch to the so
   const list = picker.getByRole('button', { name: 'List' });
   const tree = picker.getByRole('button', { name: 'Tree' });
   expect(list.getAttribute('aria-pressed')).toBe('true');
-  expect(screen.getByLabelText('Unassigned assets list')).toBeTruthy();
+  expect(screen.getByLabelText('Assets without a plan list')).toBeTruthy();
   expect(screen.getByText('Credential')).toBeTruthy();
   expect(screen.queryByText('Payments')).toBeNull();
 
   fireEvent.click(tree);
   expect(tree.getAttribute('aria-pressed')).toBe('true');
-  expect(screen.getByLabelText('Unassigned assets tree')).toBeTruthy();
+  expect(screen.getByLabelText('Assets without a plan tree')).toBeTruthy();
   expect(screen.getByText('Payments')).toBeTruthy();
 
   fireEvent.click(list);
