@@ -16,6 +16,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent,
 } from 'react';
 import { Snackbar } from '@modules/_shared/ui/components/Base/Snackbar';
 import { useNotify } from '@modules/_shared/ui/hooks/use-notify';
@@ -37,7 +38,7 @@ import {
 } from './types';
 import { ImportCoverage } from './components/ImportCoverage';
 import { NotesDestination } from './components/NotesDestination';
-import type { FieldOperationResult } from './field-operations';
+import type { FieldOperationResult, MappedFieldFocus } from './field-operations';
 import type { ImportReviewControls } from './import-review-controls';
 import { getReviewBlockers, isNoteDestinationPending } from './review-blockers';
 import { AssetViewPicker } from '../AssetViewPicker';
@@ -56,6 +57,8 @@ export type {
 const pageSize = 100;
 const editable =
   'input:not([type="checkbox"]), textarea, select, [contenteditable="true"], [role="textbox"]';
+const inspectorControls =
+  'a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="menu"], [contenteditable], .asset-schema-field-row, .asset-metadata-section';
 
 function reviewMessage(count: number, label: string, skipped = 0) {
   const changed = count ? `${count} asset${count === 1 ? '' : 's'} ${label}` : '';
@@ -193,10 +196,11 @@ export function AssetReviewQueue({
   const [revealId, setRevealId] = useState<string>();
   const { notification, notify, dismiss, pause, resume } = useNotify();
   const [fieldError, setFieldError] = useState<string>();
+  const [noticeAssetId, setNoticeAssetId] = useState<string>();
   const fieldOperations = preservation?.fieldOperations;
-  const undoCommands = useRef({ fieldOperations, onUndoReviewBatch, onUndoAcceptAll });
+  const undoCommands = useRef({ fieldOperations, onUndoReviewBatch, onUndoAcceptAll, exception });
   useLayoutEffect(() => {
-    undoCommands.current = { fieldOperations, onUndoReviewBatch, onUndoAcceptAll };
+    undoCommands.current = { fieldOperations, onUndoReviewBatch, onUndoAcceptAll, exception };
   });
   const hasBatchUndo = useRef(Boolean(canUndoReviewBatch));
   const undoReviewBatch = useCallback(() => {
@@ -218,8 +222,13 @@ export function AssetReviewQueue({
   const [pendingInspection, setPendingInspection] = useState<{
     ids: string[];
     focus?: 'selection';
+    preserveFilters?: boolean;
+    fromFieldNotice?: boolean;
+    mappedFields?: MappedFieldFocus[];
   }>();
   const [focusRevealedRow, setFocusRevealedRow] = useState<'inspect' | 'selection'>();
+  const [mappedFieldFocus, setMappedFieldFocus] = useState<MappedFieldFocus>();
+  const clearMappedFieldFocus = useCallback(() => setMappedFieldFocus(undefined), []);
 
   const treeActive = view === 'tree' && canShowTree;
   const tree = useMemo(
@@ -342,15 +351,38 @@ export function AssetReviewQueue({
     setLocalInspectedId(assetId);
     onSelect?.(asset);
   }, []);
+  const revealAsset = useCallback(
+    (assetId: string) => {
+      const path = tree?.paths.get(assetId);
+      if (path?.length) {
+        setOpenFolders((current) =>
+          path.every((key) => current.has(key)) ? current : new Set([...current, ...path]),
+        );
+      }
+      setRevealId(assetId);
+    },
+    [tree],
+  );
+  const inspectedId = selected?.id;
+  const revealFromInspector = (event: MouseEvent<HTMLElement>) => {
+    const target = event.target;
+    if (
+      !inspectedId ||
+      event.defaultPrevented ||
+      !(target instanceof Element) ||
+      !event.currentTarget.contains(target) ||
+      target.closest(inspectorControls) ||
+      window.getSelection()?.isCollapsed === false
+    )
+      return;
+    revealAsset(inspectedId);
+  };
+  useLayoutEffect(() => {
+    if (tree && inspectedId) revealAsset(inspectedId);
+  }, [tree, inspectedId, revealAsset]);
   const inspect = (asset: ReviewAsset) => {
     inspectRow(asset.id);
-    if (tree) {
-      const path = tree.paths.get(asset.id) ?? [];
-      setOpenFolders((current) =>
-        path.every((key) => current.has(key)) ? current : new Set([...current, ...path]),
-      );
-    }
-    setRevealId(asset.id);
+    revealAsset(asset.id);
   };
   useLayoutEffect(() => {
     if (!revealId) return;
@@ -387,23 +419,36 @@ export function AssetReviewQueue({
 
   useLayoutEffect(() => {
     if (!pendingInspection) return;
-    const readyId = pendingInspection.ids.find((id) => assetNames.has(id));
-    const asset = assets.find(({ id }) => id === readyId);
+    const { ids, preserveFilters, mappedFields } = pendingInspection;
+    // Let the issue filter clear first after the final issue is resolved.
+    if (preserveFilters && exception === 'issues' && !issueAssetIds.size) return;
+    const byId = preserveFilters ? new Map(visible.map((asset) => [asset.id, asset])) : assetsById;
+    const currentMappedId =
+      mappedFields && selected && ids.includes(selected.id) ? selected.id : undefined;
+    const readyId = currentMappedId ?? ids.find((id) => byId.has(id));
+    const asset =
+      (readyId ? byId.get(readyId) : undefined) ?? (preserveFilters ? selected : undefined);
     if (!asset) {
       setPendingInspection(undefined);
       return;
     }
     if (!visible.some(({ id }) => id === asset.id)) {
       setSearch('');
-      if (filter !== 'all') selection.replace([]);
-      setFilter('all');
+      const assetTab = isPending(asset) ? 'review' : asset.status;
+      if (filter !== 'all' && (!pendingInspection.fromFieldNotice || filter !== assetTab)) {
+        selection.replace([]);
+        setFilter('all');
+      }
       setException(undefined);
       if (source !== asset.sourceId) setSource('all');
       return;
     }
     setPendingInspection(undefined);
-    setFocusRevealedRow(pendingInspection.focus ?? 'inspect');
-    inspect(asset);
+    const fieldFocus = mappedFields?.find(({ assetId }) => assetId === asset.id);
+    setMappedFieldFocus(fieldFocus);
+    setFocusRevealedRow(fieldFocus ? undefined : (pendingInspection.focus ?? 'inspect'));
+    if (fieldFocus && asset.id === selected?.id) revealAsset(asset.id);
+    else inspect(asset);
   });
 
   const undoField = useCallback(() => {
@@ -413,7 +458,10 @@ export function AssetReviewQueue({
     setFieldError(outcome.success ? undefined : outcome.message);
     if (outcome.success) {
       notify({ message: outcome.message });
-      setPendingInspection({ ids: [...outcome.createdAssetIds, ...outcome.changedAssetIds] });
+      setPendingInspection({
+        ids: [...outcome.createdAssetIds, ...outcome.changedAssetIds],
+        preserveFilters: undoCommands.current.exception === 'issues',
+      });
     }
   }, [notify]);
   const notifyFieldResult = useCallback(
@@ -422,6 +470,9 @@ export function AssetReviewQueue({
       if (!result.success || !result.message) return;
       const removed = result.removedAssetIds?.length ?? 0;
       const created = result.createdAssetIds.length;
+      const targetAssetId = result.createdAssetIds[0] ?? result.mappedFields?.[0]?.assetId;
+      const offerViewAsset = targetAssetId && undoCommands.current.exception === 'issues';
+      if (offerViewAsset) setNoticeAssetId(targetAssetId);
       const message = removed
         ? `${removed} draft${removed === 1 ? '' : 's'} removed`
         : created
@@ -435,20 +486,51 @@ export function AssetReviewQueue({
         action: undoCommands.current.fieldOperations
           ? { label: 'Undo field changes', onPress: undoField }
           : undefined,
+        secondaryAction:
+          offerViewAsset
+            ? {
+                label: result.mappedFields?.length
+                  ? 'View mapped fields'
+                  : created === 1
+                    ? 'View asset'
+                    : 'View first asset',
+                onPress: () => {
+                  setException(undefined);
+                  selection.replace([]);
+                  setPendingInspection({
+                    ids: [targetAssetId],
+                    fromFieldNotice: true,
+                    mappedFields: result.mappedFields,
+                  });
+                },
+              }
+            : undefined,
       });
     },
-    [notify, undoField],
+    [notify, undoField, setException, selection.replace],
   );
   const handleFieldResult = useCallback(
     (result: FieldOperationResult) => {
       if (result.success) {
         if (result.removedAssetIds?.length) selection.replace([]);
-        setPendingInspection({ ids: [...result.createdAssetIds, ...result.changedAssetIds] });
+        setPendingInspection({
+          ids: result.mappedFields?.map(({ assetId }) => assetId) ?? [
+            ...result.createdAssetIds,
+            ...result.changedAssetIds,
+          ],
+          mappedFields: result.mappedFields,
+          preserveFilters: undoCommands.current.exception === 'issues',
+        });
       }
       notifyFieldResult(result);
     },
     [notifyFieldResult, selection.replace],
   );
+  const handleCoverageFieldResult = (result: FieldOperationResult) => {
+    if (result.mappedFields?.length || (result.createdAssetIds.length && exception === 'issues'))
+      handleFieldResult(result);
+    else notifyFieldResult(result);
+  };
   const inspectRelatedAsset = useCallback(
     (asset: ReviewAsset) => setPendingInspection({ ids: [asset.id] }),
     [],
@@ -490,8 +572,8 @@ export function AssetReviewQueue({
             ? 'Asset excluded'
             : action === 'restore'
               ? 'Asset restored to review'
-              : 'Asset type updated';
-      notify({ message });
+              : undefined;
+      if (message) notify({ message });
     }
     if (autoAdvance && (action === 'accept' || action === 'exclude'))
       nextPending(asset.id, new Set([asset.id]));
@@ -662,7 +744,7 @@ export function AssetReviewQueue({
               assetNames={assetNames}
               reviewAssets={assets}
               onReviewMapping={inspectRelatedAsset}
-              onFieldResult={notifyFieldResult}
+              onFieldResult={handleCoverageFieldResult}
               fieldOperations={preservation.fieldOperations}
               onExcludeFields={preservation.onExcludeFields}
             />
@@ -822,7 +904,14 @@ export function AssetReviewQueue({
                 <ReviewGroupRow
                   key={row.key}
                   row={row}
-                  expanded={openFolders.has(row.key)}
+                  openFolders={openFolders}
+                  onToggleBranch={(keys, expand) =>
+                    setOpenFolders((current) =>
+                      expand
+                        ? new Set([...current, ...keys])
+                        : new Set([...current].filter((key) => !keys.has(key))),
+                    )
+                  }
                   selection={selection.selectedIdsSet}
                   onExpand={() =>
                     setOpenFolders((current) => {
@@ -880,10 +969,14 @@ export function AssetReviewQueue({
             onClear={clearSelection}
           />
         </Box>
-        <Box className="asset-review-inspector">
+        <Box className="asset-review-inspector" onClick={revealFromInspector}>
           <Inspector
             asset={selected}
             assets={assets}
+            mappedFieldKeys={
+              mappedFieldFocus?.assetId === selected?.id ? mappedFieldFocus?.fieldKeys : undefined
+            }
+            onMappedFieldsFocused={clearMappedFieldFocus}
             onInspect={inspectRelatedAsset}
             fieldOperations={preservation?.fieldOperations}
             onFieldResult={handleFieldResult}
@@ -892,8 +985,8 @@ export function AssetReviewQueue({
             onMapField={
               onMapField &&
               ((asset, field, sourceId) => {
-                if (onMapField(asset, field, sourceId))
-                  notify({ message: sourceId ? 'Source field updated' : 'Field mapping removed' });
+                if (onMapField(asset, field, sourceId) && !sourceId)
+                  notify({ message: 'Field mapping removed' });
               })
             }
             onEditPlainText={
@@ -926,11 +1019,20 @@ export function AssetReviewQueue({
       </Box>
       <Snackbar
         notification={
-          notification?.action &&
-          ((notification.action.onPress === undoField && !fieldOperations?.canUndo) ||
-            (notification.action.onPress === undoReviewBatch && canUndoReviewBatch === false))
-            ? { message: notification.message }
-            : notification
+          notification && {
+            ...notification,
+            action:
+              (notification.action?.onPress === undoField && !fieldOperations?.canUndo) ||
+              (notification.action?.onPress === undoReviewBatch && canUndoReviewBatch === false)
+                ? undefined
+                : notification.action,
+            secondaryAction:
+              noticeAssetId &&
+              assetsById.has(noticeAssetId) &&
+              !visible.some(({ id }) => id === noticeAssetId)
+                ? notification.secondaryAction
+                : undefined,
+          }
         }
         onDismiss={dismiss}
         onPause={pause}

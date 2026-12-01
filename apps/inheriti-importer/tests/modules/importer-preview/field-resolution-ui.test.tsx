@@ -793,6 +793,98 @@ it('bounds large field lists, expands selected chips, and confirms the edited se
   );
 });
 
+it('keeps the next issue in view and can open or undo a newly created Tree asset', () => {
+  const fieldOperations = controls();
+  const first = { ...origin, folderPath: ['First folder'] };
+  const other = {
+    ...origin,
+    id: 'other',
+    name: 'Other account',
+    folderPath: ['Other folder'],
+    sourceNodeId: 'other-entry',
+    unmapped: ['Recovery'],
+    unmappedSourceFieldIds: ['foreign'],
+  };
+  const resolved = {
+    ...first,
+    schemaFields: [{ key: 'secret.username', label: 'Username', sourceFieldId: 'user' }],
+    unmapped: [],
+    unmappedSourceFieldIds: [],
+  };
+  const draft = {
+    ...created,
+    folderPath: first.folderPath,
+    schemaFields: [{ key: 'secret.text', label: 'Plain text', sourceFieldId: 'device' }],
+    unmapped: [],
+    unmappedSourceFieldIds: [],
+  };
+  const preparedCoverage = {
+    ...coverage,
+    fields: coverage.fields.map((field) =>
+      field.id === 'foreign' ? { ...field, sourceId: 'file', nodeId: 'other-entry' } : field,
+    ),
+  };
+
+  function Workspace() {
+    const [committed, setCommitted] = useState(false);
+    return (
+      <AssetReviewQueue
+        assets={committed ? [resolved, draft, other] : [first, other]}
+        preservation={{
+          coverage: preparedCoverage,
+          noteSources: [],
+          fieldOperations: {
+            ...fieldOperations,
+            canUndo: committed,
+            commit: (preview) => {
+              setCommitted(true);
+              return fieldOperations.commit(preview);
+            },
+            undo: () => {
+              setCommitted(false);
+              return fieldOperations.undo();
+            },
+          },
+        }}
+      />
+    );
+  }
+
+  render(<Workspace />);
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('Tree');
+  const filter = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Filter assets' });
+  fireEvent.change(filter, { target: { value: 'issues' } });
+  expect(screen.getByRole('heading', { name: 'Assets with issues (2)' })).toBeTruthy();
+  const fields = openFields();
+  fireEvent.click(fields.getByRole('checkbox', { name: 'Select Device' }));
+  fireEvent.click(fields.getByRole('button', { name: 'Create assets' }));
+  click('Confirm');
+
+  expect(filter.value).toBe('issues');
+  expect(screen.getByRole('heading', { name: 'Assets with issues (1)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'To review 3' }).getAttribute('aria-pressed')).toBe(
+    'true',
+  );
+  expect(screen.queryByRole('button', { name: 'Inspect New protected asset' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Inspect Other account' }));
+
+  click('View asset');
+  expect(filter.value).toBe('');
+  expect(screen.getByRole('button', { name: 'To review 3' }).getAttribute('aria-pressed')).toBe(
+    'true',
+  );
+  expect(document.activeElement).toBe(
+    screen.getByRole('button', { name: 'Inspect New protected asset' }),
+  );
+  expect(screen.queryByRole('button', { name: 'View asset', exact: true })).toBeNull();
+
+  click('Undo field changes');
+  expect(fieldOperations.undo).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: 'Inspect New protected asset' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Inspect Primary account' })).toBeTruthy();
+});
+
 it('offers whole-value copy only for edited Plain Text and restores the selected row after undo', () => {
   const fieldOperations = controls();
   const resolveSourceValue = vi.fn();
@@ -803,7 +895,14 @@ it('offers whole-value copy only for edited Plain Text and restores the selected
     return (
       <AssetReviewQueue
         assets={[
-          { ...origin, type: 'PLAIN-TEXT', plainTextValue: sensitive },
+          {
+            ...origin,
+            type: 'PLAIN-TEXT',
+            plainTextValue: sensitive,
+            schemaFields: [],
+            unmapped: [],
+            unmappedSourceFieldIds: [],
+          },
           ...(committed ? [created] : []),
         ]}
         onSelect={onSelect}
@@ -1029,6 +1128,12 @@ it('keeps structured group identity stable through type, name, and source edits'
 it('maps fields within the current asset without overriding existing mappings', () => {
   const sibling = { ...origin, id: 'sibling', name: 'Same-entry account' };
   const fieldOperations = controls();
+  const mapped = {
+    ...updated,
+    createdAssetIds: [],
+    mappedFields: [{ assetId: origin.id, fieldKeys: ['secret.password'] }],
+  };
+  fieldOperations.commit.mockReturnValue(mapped);
   fieldOperations.preview.mockImplementation((request) =>
     makePreview({
       ...request,
@@ -1075,25 +1180,36 @@ it('maps fields within the current asset without overriding existing mappings', 
   expect(dialog.getByRole('button', { name: 'Change Password source field' })).toBeTruthy();
   fireEvent.click(dialog.getByRole('button', { name: 'Save mappings' }));
   expect(fieldOperations.commit).toHaveBeenCalledOnce();
+  const password = screen.getByText('Password *').closest<HTMLElement>('[data-review-field]')!;
+  expect(password.classList.contains('asset-review-field-highlight')).toBe(true);
+  expect(document.activeElement).toBe(password);
 });
 
-it('disables mapping for a Plain Text origin even when a sibling has available fields', () => {
+it('keeps included Plain Text fields out of Issues and Select all', () => {
+  const fieldOperations = controls();
   const source = {
     ...created,
     name: 'Protected source',
     schemaFields: [],
+    unmappedSourceFieldIds: ['r1', 'r2'],
     plainTextSources: [{ id: 'device', name: 'Device' }],
   };
   render(
     <AssetReviewQueue
       assets={[source, origin]}
-      preservation={{ coverage, noteSources: [], fieldOperations: controls() }}
+      preservation={{ coverage, noteSources: [], fieldOperations }}
     />,
   );
   const issues = openFields();
-  fireEvent.click(issues.getByRole('checkbox', { name: 'Select Device' }));
+  expect(issues.queryByRole('checkbox', { name: 'Select Device' })).toBeNull();
+  expect(issues.getAllByText('Unassigned field')).toHaveLength(2);
+  fireEvent.click(issues.getByRole('checkbox', { name: 'Select all 2 fields' }));
   expect((issues.getByRole('button', { name: 'Map fields' }) as HTMLButtonElement).disabled).toBe(
     true,
+  );
+  fireEvent.click(issues.getByRole('button', { name: 'Create assets' }));
+  expect(fieldOperations.preview).toHaveBeenLastCalledWith(
+    expect.objectContaining({ fieldIds: ['r1', 'r2'] }),
   );
 });
 

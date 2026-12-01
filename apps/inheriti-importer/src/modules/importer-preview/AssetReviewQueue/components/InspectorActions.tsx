@@ -113,8 +113,11 @@ function getAcceptanceIssue(asset: ReviewAsset): { message: string; fieldKey?: s
     (field) =>
       isMissingSource(field) && field.candidates?.some((candidate) => candidate.length !== 0),
   );
+  if (!available) {
+    return { message: 'No source fields are available to map for this asset.' };
+  }
   return {
     message: 'Choose a source for at least one secret field before accepting this asset.',
-    fieldKey: available?.key ?? fields.find(isMissingSource)?.key,
+    fieldKey: available.key,
   };
 }

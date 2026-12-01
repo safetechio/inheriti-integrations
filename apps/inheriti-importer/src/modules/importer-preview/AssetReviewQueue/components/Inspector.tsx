@@ -1,4 +1,4 @@
-import { memo, useRef } from 'react';
+import { memo, useCallback, useEffect, useRef } from 'react';
 import { Box, Card, Notice, Stack, Text } from '@main-components';
 import { getAssetTypeDisplayName } from '@modules/_shared/domain/asset-type-display-name';
 import { InspectorActions } from './InspectorActions';
@@ -16,6 +16,8 @@ import type { ImportReviewControls } from '../import-review-controls';
 type InspectorProps = {
   coverage?: SourceCoverage;
   assets?: ReviewAsset[];
+  mappedFieldKeys?: string[];
+  onMappedFieldsFocused?: () => void;
   onInspect?: (asset: ReviewAsset) => void;
   fieldOperations?: ImportReviewControls['fieldOperations'];
   onFieldResult?: (result: FieldOperationResult) => void;
@@ -34,6 +36,8 @@ type InspectorProps = {
 export const Inspector = memo(function Inspector({
   asset,
   assets = [],
+  mappedFieldKeys,
+  onMappedFieldsFocused,
   onInspect,
   fieldOperations,
   onFieldResult,
@@ -48,6 +52,37 @@ export const Inspector = memo(function Inspector({
   onRenameAsset,
 }: InspectorProps) {
   const inspector = useRef<HTMLElement>(null);
+  const clearFieldHighlight = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => clearFieldHighlight.current?.(), [asset?.id]);
+  const goToFields = useCallback((fieldKeys: string[]) => {
+    const targets = new Set(fieldKeys);
+    const fields = Array.from(
+      inspector.current?.querySelectorAll<HTMLElement>('[data-review-field]') ?? [],
+    ).filter(({ dataset }) => targets.has(dataset.reviewField ?? ''));
+    const [first] = fields;
+    if (!first) return;
+    clearFieldHighlight.current?.();
+    const highlightClass = 'asset-review-field-highlight';
+    for (const field of fields) field.classList.add(highlightClass);
+    const removeHighlight = () => fields.forEach((field) => field.classList.remove(highlightClass));
+    const timeout = window.setTimeout(removeHighlight, 2400);
+    clearFieldHighlight.current = () => {
+      window.clearTimeout(timeout);
+      removeHighlight();
+    };
+    const control =
+      first.querySelector<HTMLElement>('[data-review-source-toggle] [role="button"]') ??
+      first.querySelector<HTMLElement>(
+        'textarea:not([readonly]), input[type="radio"]:not([disabled])',
+      );
+    first.scrollIntoView?.({ block: 'nearest' });
+    (control ?? first).focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (!mappedFieldKeys?.length) return;
+    goToFields(mappedFieldKeys);
+    onMappedFieldsFocused?.();
+  }, [mappedFieldKeys, goToFields, onMappedFieldsFocused]);
   if (!asset)
     return (
       <Card>
@@ -56,19 +91,6 @@ export const Inspector = memo(function Inspector({
         </Text>
       </Card>
     );
-  const goToField = (fieldKey: string) => {
-    const field = inspector.current?.querySelector<HTMLElement>(
-      `[data-review-field="${CSS.escape(fieldKey)}"]`,
-    );
-    if (!field) return;
-    const control =
-      field.querySelector<HTMLElement>('[data-review-source-toggle] [role="button"]') ??
-      field.querySelector<HTMLElement>(
-        'textarea:not([readonly]), input[type="radio"]:not([disabled])',
-      );
-    field.scrollIntoView?.({ block: 'nearest' });
-    (control ?? field).focus({ preventScroll: true });
-  };
   const { sourceFields, siblings } = getAssetIssueContext(asset, coverage?.fields, assets);
   return (
     <Card tone="default" className="asset-inspector-card">
@@ -176,7 +198,7 @@ export const Inspector = memo(function Inspector({
           onEditPlainText={onEditPlainText}
           onSetNoteDestination={onSetNoteDestination}
         />
-        <InspectorActions asset={asset} onAction={onAction} onGoToField={goToField} />
+        <InspectorActions asset={asset} onAction={onAction} onGoToField={(fieldKey) => goToFields([fieldKey])} />
       </Stack>
     </Card>
   );

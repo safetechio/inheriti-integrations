@@ -590,7 +590,12 @@ describe('source field operations', () => {
       groups: [{ ...group, fieldBindings: { 'secret.app': a } }],
     });
     expect(valid).toMatchObject({ canConfirm: true, remainingFieldCount: 1 });
-    act(() => expect(result.current.importer.fieldOperations.commit(valid).success).toBe(true));
+    act(() =>
+      expect(result.current.importer.fieldOperations.commit(valid)).toMatchObject({
+        success: true,
+        mappedFields: [{ assetId: typed.id, fieldKeys: ['secret.app'] }],
+      }),
+    );
     expect(result.current.importer.assets.find((asset) => asset.id === typed.id)?.unmapped).toEqual(
       ['beta'],
     );

@@ -46,10 +46,11 @@ export function AssetReviewDetails({
   onMapField?: (asset: ReviewAsset, targetField: string, sourceFieldId?: string) => void;
   onSetNoteDestination?: ImportReviewControls['onSetAssetNoteDestination'];
 }) {
-  const [open, setOpen] = useState(false);
-  const dismiss = () => setOpen(false);
+  const [openView, setOpenView] = useState<'issues' | 'included'>();
+  const dismiss = () => setOpenView(undefined);
   const { schema, bindingIssues, note, notesPending, unresolved, issueCount } =
     getAssetReviewIssues(asset, sourceFields, siblings, coverage?.diagnostics);
+  const mappingIssues = [...bindingIssues].filter(([key]) => key !== 'missing');
   const badgeStatus = getReviewStatusBadge(asset.status, issueCount > 0);
   const hasFieldActions = Boolean(
     operations &&
@@ -60,9 +61,11 @@ export function AssetReviewDetails({
         .length),
   );
   const canOpen = issueCount > 0 || hasFieldActions;
+  const view = issueCount ? 'issues' : 'included';
+  const open = canOpen && openView === view;
   useEffect(() => {
-    if (!canOpen) setOpen(false);
-  }, [canOpen]);
+    if (!open) setOpenView(undefined);
+  }, [open]);
   const title = `${asset.name} — ${issueCount ? 'Issues' : 'Included fields'}`;
   const acceptedWithIssues = asset.status === 'accepted' && issueCount > 0;
   const bodyHeader =
@@ -86,18 +89,22 @@ export function AssetReviewDetails({
     }
     return (
       <Box gap="m" className="asset-review-details-content">
-        {bindingIssues.size ? (
+        {bindingIssues.has('missing') && !unresolved.length ? (
+          <Text variant="bodySmall" color="gray">
+            Map a field to keep this asset, or exclude the asset.
+          </Text>
+        ) : null}
+        {mappingIssues.length ? (
           <Box gap="xs">
             <Text variant="bodySmall" semibold accessibilityRole="heading">
               Fix field mappings
             </Text>
-            {[...bindingIssues].map(([key, { message, sourceId }]) => {
+            {mappingIssues.map(([key, { message, sourceId }]) => {
               const source = sourceFields.find(({ id }) => id === sourceId);
               const field = schema.find(({ key: target }) => target === key);
               const missing =
                 !sourceId &&
-                (key === 'missing' ||
-                  field?.required ||
+                (field?.required ||
                   field?.validationError?.startsWith('Please fill in') ||
                   field?.validationError === 'Please select a file');
 
@@ -236,7 +243,7 @@ export function AssetReviewDetails({
           aria-label={issueCount ? 'View asset issues' : 'View included fields'}
           aria-haspopup="dialog"
           aria-expanded={open}
-          onClick={() => setOpen(true)}
+          onClick={() => setOpenView(view)}
         >
           {badge}
         </button>
@@ -249,6 +256,7 @@ export function AssetReviewDetails({
             siblings={siblings}
             operations={operations}
             title={title}
+            issueFieldIds={issueCount ? new Set(unresolved.map(({ id }) => id)) : undefined}
             onDismiss={dismiss}
             onExcludeFields={onExcludeFields}
             renderIssues={renderIssues}

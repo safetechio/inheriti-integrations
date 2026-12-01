@@ -216,9 +216,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.asset-review-group {
+  border-bottom: 1px solid var(--gray-10, #eaecf0);
+}
 .asset-review-folder {
   display: flex;
-  width: 100%;
+  flex: 1;
   min-width: 0;
   min-height: 38px;
   align-items: center;
@@ -228,7 +231,6 @@
   text-align: left;
   cursor: pointer;
   font-weight: 600;
-  border-bottom: 1px solid var(--gray-10, #eaecf0);
   color: var(--importer-color-text, #101828);
 }
 .asset-review-folder-chevron {
@@ -245,7 +247,7 @@
   white-space: nowrap;
 }
 .asset-review-folder-count {
-  margin-left: auto;
+  white-space: nowrap;
   flex: none;
   color: var(--gray-50, #a3b3bf);
   font-size: 12px;
@@ -336,6 +338,23 @@
 .asset-schema-fields {
   width: 100%;
 }
+.asset-review-field-highlight {
+  outline: 2px solid var(--primary-50);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .asset-review-field-highlight {
+    animation: asset-review-field-highlight 800ms ease-in-out 3;
+  }
+}
+
+@keyframes asset-review-field-highlight {
+  50% {
+    outline-color: var(--primary);
+  }
+}
+
 .asset-schema-field-row {
   padding: 12px;
   border: 1px solid var(--line);

@@ -349,10 +349,11 @@ it('closes when switching assets and uses only direct destinations for an asset 
   expect(screen.queryByRole('button', { name: 'View included fields' })).toBeNull();
 });
 
-it('explains an absent protected mapping even without required field flags', () => {
+it('guides assets with zero protected mappings without duplicating pending-field issues', () => {
   const unmappedAccount: ReviewAsset = {
     ...account,
     note: undefined,
+    unmapped: [],
     schemaFields: [
       { key: 'secret.username', label: 'Username' },
       { key: 'secret.password', label: 'Password' },
@@ -361,15 +362,23 @@ it('explains an absent protected mapping even without required field flags', () 
   const { rerender } = render(<AssetReviewQueue assets={[unmappedAccount]} />);
   fireEvent.click(screen.getByRole('button', { name: 'All 1' }));
   fireEvent.click(screen.getByRole('button', detailsButton));
-  const mappingReason = 'Map at least one protected field before accepting this asset.';
+  const mappingReason = 'Map a field to keep this asset, or exclude the asset.';
   const details = () => within(screen.getByRole('dialog', dialogName));
   expect(details().getByText(mappingReason)).toBeTruthy();
+  expect(details().queryByText('Asset fields')).toBeNull();
+  expect(details().queryByText('Missing field')).toBeNull();
+
+  const withPending = { ...unmappedAccount, unmapped: ['Recovery token'] };
+  rerender(<AssetReviewQueue assets={[withPending]} />);
+  expect(details().getByText('Recovery token')).toBeTruthy();
+  expect(details().queryByText(mappingReason)).toBeNull();
+  expect(details().queryByText('Fix field mappings')).toBeNull();
 
   rerender(
     <AssetReviewQueue
       assets={[
         {
-          ...unmappedAccount,
+          ...withPending,
           type: 'PLAIN-TEXT',
           status: 'fallback',
           schemaFields: [{ key: 'secret.text', label: 'Text', required: true }],

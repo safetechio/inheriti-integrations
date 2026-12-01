@@ -192,7 +192,7 @@ it.each(['suggested', 'accepted'] as const)(
   (status) => {
     const original = {
       ...account,
-      folderPath: ['Accounts'],
+      folderPath: ['Credentials'],
       note: { ...account.note!, explicit: true },
     };
     const destination: ReviewAsset = {
@@ -201,7 +201,7 @@ it.each(['suggested', 'accepted'] as const)(
       type: 'PLAIN-TEXT',
       name: 'Protected copy',
       status,
-      folderPath: ['Accounts'],
+      folderPath: ['Credentials'],
       note: undefined,
       plainTextSources: [{ id: 'native-note', name: 'Notes' }],
       schemaFields: [{ key: 'secret.text', label: 'Plain text' }],
