@@ -42,15 +42,15 @@ export type ImporterFlowCallbacks = {
   onViewWarnings?: (file: ImportFile) => void;
   onRemoveSource?: (file: ImportFile) => void;
   onSelectAsset?: (asset: ReviewAsset) => void;
-  onReviewAsset?: (action: string, asset: ReviewAsset) => void;
+  onReviewAsset?: (action: string, asset: ReviewAsset) => boolean | void;
   onReviewAssets?: (action: ReviewBatchAction, assets: ReviewAsset[]) => ReviewBatchResult;
   onUndoReviewBatch?: () => ReviewBatchResult | void;
   canUndoReviewBatch?: boolean;
   onAcceptAllEligible?: () => number;
-  onUndoAcceptAll?: () => void;
+  onUndoAcceptAll?: () => number | void;
   resolveSourceValue?: (sourceFieldId: string) => SensitiveValue | undefined;
-  onMapField?: (asset: ReviewAsset, targetField: string, sourceFieldId?: string) => void;
-  onEditPlainText?: (asset: ReviewAsset, value: string) => void;
+  onMapField?: (asset: ReviewAsset, targetField: string, sourceFieldId?: string) => boolean | void;
+  onEditPlainText?: (asset: ReviewAsset, value: string) => boolean | void;
   onAssignAsset?: (asset: GroupingAsset, plan: PlanDraft) => void;
   onUnassignAsset?: (asset: GroupingAsset, plan: PlanDraft) => void;
   onAssignAssets?: (assets: GroupingAsset[], plan: PlanDraft) => void;
@@ -172,8 +172,7 @@ export function useImporterFlow(initial: InitialState, controlled?: ControlledIm
     },
     reviewAsset: (action: string, asset: ReviewAsset) => {
       if (isControlled) {
-        controlled?.callbacks.onReviewAsset?.(action, asset);
-        return;
+        return controlled?.callbacks.onReviewAsset?.(action, asset);
       }
       stagingRevision.current += 1;
       dispatch({
@@ -182,6 +181,8 @@ export function useImporterFlow(initial: InitialState, controlled?: ControlledIm
         asset,
         autoAdvance: initial.autoAdvance ?? true,
       });
+      if (action === 'accept' || action === 'exclude' || action === 'restore')
+        return getReviewBatchResult(state.assets, action, [asset.id]).changedIds.length > 0;
     },
     reviewAssets: controlled
       ? controlled.callbacks.onReviewAssets
@@ -210,10 +211,10 @@ export function useImporterFlow(initial: InitialState, controlled?: ControlledIm
     reviewAutoAdvance: initial.autoAdvance ?? true,
     resolveSourceValue: controlled?.callbacks.resolveSourceValue,
     mapField: (asset: ReviewAsset, targetField: string, sourceFieldId?: string) => {
-      controlled?.callbacks.onMapField?.(asset, targetField, sourceFieldId);
+      return controlled?.callbacks.onMapField?.(asset, targetField, sourceFieldId);
     },
     editPlainText: (asset: ReviewAsset, value: string) => {
-      controlled?.callbacks.onEditPlainText?.(asset, value);
+      return controlled?.callbacks.onEditPlainText?.(asset, value);
     },
     assignAsset: (asset: GroupingAsset, plan: PlanDraft) => {
       if (isControlled) {

@@ -88,6 +88,7 @@ export function createMappingActions(context: ImporterWorkspaceContext) {
         nextPlainText,
       ),
     );
+    return true;
   }
 
   function editPlainText(asset: ReviewAsset, value: string) {
@@ -111,6 +112,7 @@ export function createMappingActions(context: ImporterWorkspaceContext) {
         nextPlainText,
       ),
     );
+    return true;
   }
 
   return { mapAssetField, editPlainText };

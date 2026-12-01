@@ -26,6 +26,8 @@ import { getAssetFieldDisplayName } from '@modules/_shared/domain/asset-field-di
 import type { ReviewAsset, ReviewBatchResult } from '../../types';
 import {
   canMapFields,
+  fieldExclusionResult,
+  type FieldOperationResult,
   type FieldOperationControls,
   type FieldOperationPreview,
   type FieldOperationRequest,
@@ -102,6 +104,7 @@ export function ImportCoverage({
   fieldOperations,
   onExcludeFields,
   onReviewMapping,
+  onFieldResult,
   recoveryRef,
 }: {
   coverage: Coverage;
@@ -109,6 +112,7 @@ export function ImportCoverage({
   sourceNames: ReadonlyMap<string, string>;
   assetNames: ReadonlyMap<string, string>;
   reviewAssets?: ReviewAsset[];
+  onFieldResult?: (result: FieldOperationResult) => void;
   onReviewMapping?: (asset: ReviewAsset) => void;
   fieldOperations?: FieldOperationControls;
   onExcludeFields?: (ids: string[]) => ReviewBatchResult;
@@ -138,7 +142,6 @@ export function ImportCoverage({
     },
     [hasAssetContext, openIssues],
   );
-  const [result, setResult] = useState<string>();
   const sources = useMemo(() => {
     const names = new Map(sourceNames);
     for (const { sourceId } of coverage.fields) {
@@ -246,7 +249,6 @@ export function ImportCoverage({
     if (!source || sources.has(source)) return;
     setSource('');
     setPage(0);
-    setResult(undefined);
     setOperationError(undefined);
     replaceSelection([]);
   }, [source, sources, replaceSelection]);
@@ -324,7 +326,9 @@ export function ImportCoverage({
                 reason: [
                   pendingNotes.get(field.id),
                   'Choose a destination for the imported notes or exclude the field.',
-                ].filter(Boolean).join(' '),
+                ]
+                  .filter(Boolean)
+                  .join(' '),
               }
             : unassignedFieldIssue,
       tone: hasAssetContext ? ('danger' as const) : fieldTones[displayStatus(field.status)],
@@ -408,7 +412,6 @@ export function ImportCoverage({
     )
       return;
     setOperationError(undefined);
-    setResult(undefined);
     const entries = [];
     for (const { fields, origin } of selectedEntries) {
       if (!origin) {
@@ -446,41 +449,32 @@ export function ImportCoverage({
   };
   const confirmExclusion = () => {
     if (!onExcludeFields) return;
-    const { changedIds } = onExcludeFields(exclude);
-    setResult(undefined);
-    if (changedIds.length) dismissDetails();
-    else {
+    const result = fieldExclusionResult(onExcludeFields(exclude));
+    if (result.success) {
+      dismissDetails();
+      onFieldResult?.(result);
+    } else {
       setExclude([]);
-      setOperationError('The selected fields could not be excluded.');
+      setOperationError(result.message);
     }
   };
 
   const fieldIssueCount = eligible.length;
   if (hasAssetContext) {
-    if (!fieldIssueCount && !result && !operationError && !expanded && !preview) return null;
+    if (!fieldIssueCount && !operationError && !expanded && !preview) return null;
   } else if (!coverage.fields.length && !coverage.diagnostics.length) {
     return null;
   }
-  const invalidIssueCount = eligible.filter(({ id, status }) =>
-    status === 'invalid' || invalidMappings.has(id),
+  const invalidIssueCount = eligible.filter(
+    ({ id, status }) => status === 'invalid' || invalidMappings.has(id),
   ).length;
   const issueExplanation = eligible.some(({ id }) => pendingNotes.has(id))
     ? 'Use each field’s badge to see what happened and how to resolve it before you continue.'
     : invalidIssueCount
-    ? invalidIssueCount === fieldIssueCount
-      ? 'These fields have invalid mappings. Fix the mappings or exclude the fields before you can continue.'
-      : 'Map fields within their assets or create assets for them, and fix invalid mappings. You can also exclude fields before you continue.'
-    : unassignedFieldsExplanation;
-  const undoFieldChanges = () => {
-    if (!fieldOperations) return;
-    const outcome = fieldOperations.undo();
-    if (outcome.success) {
-      setResult(outcome.message);
-      setOperationError(undefined);
-    } else {
-      setOperationError(outcome.message);
-    }
-  };
+      ? invalidIssueCount === fieldIssueCount
+        ? 'These fields have invalid mappings. Fix the mappings or exclude the fields before you can continue.'
+        : 'Map fields within their assets or create assets for them, and fix invalid mappings. You can also exclude fields before you continue.'
+      : unassignedFieldsExplanation;
   const summary = [
     ...(Object.keys(counts) as (keyof typeof fieldStatuses)[])
       .filter(
@@ -570,19 +564,10 @@ export function ImportCoverage({
           </Box>
         </Box>
       )}
-      {(result || (hasAssetContext && operationError)) && !expanded ? (
-        <Box role="status" flexDirection="row" alignItems="center" flexWrap="wrap" gap="xs">
-          {result ? (
-            <Text variant="bodySmall" className="importer-coverage-feedback">
-              {result}
-            </Text>
-          ) : null}
-          {hasAssetContext && operationError ? (
-            <Text variant="bodySmall" color="danger120" role="alert">
-              {operationError}
-            </Text>
-          ) : null}
-        </Box>
+      {hasAssetContext && operationError && !expanded ? (
+        <Text variant="bodySmall" color="danger120" role="alert">
+          {operationError}
+        </Text>
       ) : null}
       {preview && fieldOperations ? (
         <FieldOperationModal
@@ -597,11 +582,11 @@ export function ImportCoverage({
             setPage(0);
             selection.replace([]);
           }}
-          onResult={({ message }) => {
+          onResult={(result) => {
             setPreview(undefined);
             setSource('');
             setPage(0);
-            setResult(message.startsWith('Fields organized.') ? undefined : message);
+            onFieldResult?.(result);
             selection.replace([]);
           }}
         />
@@ -619,7 +604,7 @@ export function ImportCoverage({
           footer={
             exclude.length ? (
               <Box flexDirection="row" gap="s">
-                <Button title="Cancel" variant="plain" onPress={() => setExclude([])} />
+                <Button title="Cancel" color="gray" variant="plain" onPress={() => setExclude([])} />
                 <Button title="Confirm exclusion" color="danger" onPress={confirmExclusion} />
               </Box>
             ) : reviewing ? (
@@ -662,7 +647,6 @@ export function ImportCoverage({
                     onChange={(value) => {
                       setSource(value);
                       setPage(0);
-                      setResult(undefined);
                       setOperationError(undefined);
                       marquee.cancel();
                       selection.replace([]);
@@ -716,23 +700,6 @@ export function ImportCoverage({
                 <Text variant="bodySmall" color="danger120" role="alert">
                   {operationError}
                 </Text>
-              ) : null}
-              {result || fieldOperations?.canUndo ? (
-                <Box flexDirection="row" alignItems="center" flexWrap="wrap" gap="xs">
-                  {result ? (
-                    <Text variant="bodySmall" role="status">
-                      {result}
-                    </Text>
-                  ) : null}
-                  {fieldOperations?.canUndo ? (
-                    <Button
-                      title="Undo field changes"
-                      size="sm"
-                      variant="plain"
-                      onPress={undoFieldChanges}
-                    />
-                  ) : null}
-                </Box>
               ) : null}
               <Box
                 ref={marquee.setContainerRef}

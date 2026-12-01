@@ -5,13 +5,6 @@
   align-content: center;
 }
 
-.importer-coverage-feedback {
-  flex: 1;
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 .mw-panel-body:has(> .importer-coverage-body) {
   padding-top: 12px;
 }

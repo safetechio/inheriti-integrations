@@ -393,7 +393,7 @@ try {
     await button('Save mappings', mapping).click();
     await mapping.waitFor({ state: 'hidden' });
     await button('Undo field changes').click();
-    await page.getByText('Field operation undone.', { exact: false }).waitFor();
+    await page.locator('.importer-snackbar').getByText('Field operation undone.', { exact: true }).waitFor();
     await button(`Inspect ${dispatch}`).click();
     await button('View asset issues', inspector()).click();
     await field.waitFor();
@@ -440,13 +440,15 @@ try {
     await button('Close Fields with issues', coverage).click();
   });
 
-  await check('exclude and undo a source field while preserving Accept All undo', async () => {
+  await check('undo Accept All and source field exclusion from the snackbar', async () => {
     await sourceFilter().selectOption('all');
     const originalAccepted = await reviewTab('Accepted').textContent();
     await acceptAllEligible();
-    const banner = page.getByRole('status').filter({ hasText: /accepted · \d+ require review/ });
+    const banner = page.locator('.importer-snackbar').filter({ hasText: /assets? accepted/ });
     await banner.waitFor();
     assert.ok((await reviewTab('Accepted').textContent()) !== originalAccepted);
+    await button('Undo', banner).click();
+    assert.equal(await reviewTab('Accepted').textContent(), originalAccepted);
     const coverage = await openCoverage();
     const row = coverage.locator('[data-coverage-field-id]').first();
     const fieldId = await row.getAttribute('data-coverage-field-id');
@@ -457,17 +459,15 @@ try {
     await button('Confirm exclusion', confirmation).click();
     await confirmation.waitFor({ state: 'hidden' });
     await coverage.waitFor({ state: 'hidden' });
-    await page.getByRole('status').filter({ hasText: /^1 excluded/ }).waitFor();
+    await page.getByRole('status').filter({ hasText: /^1 field excluded/ }).waitFor();
     await openCoverage();
     assert.equal(await fieldRow.count(), 0);
     await button('Close Fields with issues', coverage).click();
     await button('Undo field changes').click();
-    await page.getByText('Field operation undone.', { exact: false }).waitFor();
+    await page.locator('.importer-snackbar').getByText('Field operation undone.', { exact: true }).waitFor();
     await openCoverage();
     await fieldRow.waitFor();
     await button('Close Fields with issues', coverage).click();
-    await button('Undo', banner).click();
-    assert.equal(await reviewTab('Accepted').textContent(), originalAccepted);
   });
 
   await check('Continue clears only after review and field blockers are resolved', async () => {

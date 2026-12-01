@@ -209,7 +209,7 @@ it('confirms field exclusions without a summary and reports a failed exclusion i
   fireEvent.click(confirm().getByRole('button', { name: 'Confirm exclusion' }));
   expect(onExcludeFields).toHaveBeenNthCalledWith(2, ['r1', 'r2']);
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.queryByText('1 excluded · 1 skipped')).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe('1 field excluded · 1 skipped');
   const reopened = openFields();
   expect(reopened.getByText('0 selected')).toBeTruthy();
   expect(reopened.getByRole('button', { name: 'Exclude fields' }).hasAttribute('disabled')).toBe(
@@ -456,9 +456,10 @@ it('shares the review footer and organizes exactly selected entries from general
   expect(details().getByText('0 selected')).toBeTruthy();
   expect(details().queryByText(updated.message)).toBeNull();
   expect(onSelect).not.toHaveBeenCalled();
-  fireEvent.click(details().getByRole('button', { name: 'Undo field changes' }));
+  fireEvent.click(details().getByRole('button', { name: 'Close Fields with issues' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Undo field changes' }));
   expect(fieldOperations.undo).toHaveBeenCalledOnce();
-  expect(details().getByText(restored.message)).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe(restored.message);
 });
 
 it('disables organization before opening a preview for an unavailable source asset', () => {
@@ -588,11 +589,13 @@ it('renames inline with an explicit save and preserves the existing name on Esca
   fireEvent.change(first, { target: { value: 'Discard this' } });
   fireEvent.keyDown(first, { key: 'Escape' });
   expect(rename).not.toHaveBeenCalled();
+  expect(screen.getByRole('status').textContent).toBe('');
   expect(screen.getByRole('button', { name: 'Inspect Primary account' })).toBeTruthy();
   const second = edit();
   fireEvent.change(second, { target: { value: '  Service account  ' } });
   fireEvent.keyDown(second, { key: 'Enter' });
   expect(rename).toHaveBeenCalledWith(origin, 'Service account');
+  expect(screen.getByRole('status').textContent).toBe('Asset renamed');
   expect(screen.getByRole('button', { name: 'Inspect Service account' })).toBeTruthy();
 
   const third = edit();
@@ -851,7 +854,7 @@ it('offers whole-value copy only for edited Plain Text and restores the selected
   expect(document.activeElement).toBe(
     screen.getByRole('button', { name: 'Inspect Primary account' }),
   );
-  expect(screen.getByText('Fields restored.')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('Fields restored.');
 });
 
 it('only shows pending fields when typed siblings cover the other source fields', () => {
@@ -950,7 +953,7 @@ it('only shows pending fields when typed siblings cover the other source fields'
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByText('1 excluded · 0 skipped')).toBeNull();
   const undo = screen.getByRole('button', { name: 'Undo field changes' });
-  expect(undo.closest('.importer-review-preservation')).toBeTruthy();
+  expect(undo.closest('.importer-snackbar')).toBeTruthy();
   expect(screen.getAllByRole('button', { name: 'Inspect Integration' })).toHaveLength(3);
   expect(screen.queryByRole('button', { name: 'View source field details' })).toBeNull();
   fireEvent.click(undo);

@@ -141,7 +141,7 @@ try {
 
   step = 'undo field organization';
   await page.getByRole('button', { name: 'Undo field changes' }).click();
-  await page.getByText('Field operation undone.', { exact: false }).waitFor();
+  await page.locator('.importer-snackbar').getByText('Field operation undone.', { exact: true }).waitFor();
   await popover.waitFor({ state: 'hidden' });
 
   step = 'create grouped preview and cancel';
@@ -216,11 +216,7 @@ try {
   await coverage.getByRole('button', { name: 'Create assets', exact: true }).click();
   await batch.getByRole('button', { name: 'Create 2 assets', exact: true }).click();
   assert.equal(await page.getByRole('dialog').count(), 0, 'Confirm reopened Details');
-  const hasRemainingIssues = await button('View source field details').isVisible();
-  if (hasRemainingIssues) {
-    await button('View source field details').click();
-  }
-  const undo = (hasRemainingIssues ? coverage : page).getByRole('button', {
+  const undo = page.getByRole('button', {
     name: 'Undo field changes',
     exact: true,
   });

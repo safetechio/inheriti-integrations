@@ -474,8 +474,9 @@ export function useImporterWorkspace(
         if (suggestion)
           discardSelectedEntries((_id, entry) => entry.nodeId === suggestion.fromNodeId);
       }
-      reviewActions.reviewAsset(action, asset);
+      const changed = reviewActions.reviewAsset(action, asset);
       notifyReviewChange();
+      return changed;
     },
     mapAssetField: (...args: Parameters<typeof mappingActions.mapAssetField>) => {
       invalidateBatchAsset(args[0].id, args[1]);
@@ -484,13 +485,15 @@ export function useImporterWorkspace(
         discardSelectedEntries(
           (id, entry) => id !== args[0].id && entry.nodeId === suggestion.fromNodeId,
         );
-      mappingActions.mapAssetField(...args);
+      const changed = mappingActions.mapAssetField(...args);
       notifyReviewChange();
+      return changed;
     },
     editPlainText: (...args: Parameters<typeof mappingActions.editPlainText>) => {
       invalidateBatchAsset(args[0].id);
-      mappingActions.editPlainText(...args);
+      const changed = mappingActions.editPlainText(...args);
       notifyReviewChange();
+      return changed;
     },
     resetReview: () => {
       lastBatch.current = null;
@@ -549,8 +552,10 @@ export function useImporterWorkspace(
     },
     undoAcceptAll: () => {
       const previous = lastBatch.current;
-      if (!previous) return;
+      if (!previous) return 0;
       lastBatch.current = null;
+      const restored = Object.keys(previous).filter((id) => decisions[id] === 'accepted');
+      if (!restored.length) return 0;
       discardSelectedEntries((id) => Object.hasOwn(previous, id));
       setDecisions((current) => {
         const next = { ...current };
@@ -562,6 +567,7 @@ export function useImporterWorkspace(
         return next;
       });
       notifyReviewChange();
+      return restored.length;
     },
     resolveSourceValue: (sourceFieldId: string) => resolveSourceValue(session, sourceFieldId),
   };

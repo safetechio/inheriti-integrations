@@ -17,11 +17,13 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Snackbar } from '@modules/_shared/ui/components/Base/Snackbar';
+import { useNotify } from '@modules/_shared/ui/hooks/use-notify';
 import { useMarqueeSelection } from '@modules/_shared/ui/hooks/use-marquee-selection';
 import { AssetRow } from './components/AssetRow';
 import { Inspector } from './components/Inspector';
 import { ReviewGroupRow } from './components/ReviewGroupRow';
-import { ReviewSelectionCard, type ReviewResult } from './components/ReviewSelectionCard';
+import { ReviewSelectionCard } from './components/ReviewSelectionCard';
 import { ReviewSourceToolbar } from './components/ReviewSourceToolbar';
 import { exceptionFilters, isPending, statusFilters, useReviewList } from './hooks/use-review-list';
 import { useReviewSelection } from './hooks/use-review-selection';
@@ -31,6 +33,7 @@ import {
   type AssetReviewQueueProps,
   type ReviewAsset,
   type ReviewBatchAction,
+  type ReviewBatchResult,
 } from './types';
 import { ImportCoverage } from './components/ImportCoverage';
 import { NotesDestination } from './components/NotesDestination';
@@ -51,9 +54,13 @@ export type {
 } from './types';
 
 const pageSize = 100;
-const batchFeedbackDurationMs = 6000;
 const editable =
   'input:not([type="checkbox"]), textarea, select, [contenteditable="true"], [role="textbox"]';
+
+function reviewMessage(count: number, label: string, skipped = 0) {
+  const changed = count ? `${count} asset${count === 1 ? '' : 's'} ${label}` : '';
+  return [changed, skipped ? `${skipped} skipped` : ''].filter(Boolean).join(' · ');
+}
 
 export function AssetReviewQueue({
   assets,
@@ -184,20 +191,30 @@ export function AssetReviewQueue({
   const [openFolders, setOpenFolders] = useState<Set<string>>(() => new Set());
   const [localInspectedId, setLocalInspectedId] = useState<string>();
   const [revealId, setRevealId] = useState<string>();
-  const [batchAccepted, setBatchAccepted] = useState<number | null>(null);
-  const [batchFeedback, setBatchFeedback] = useState<{ result: ReviewResult; dismissed?: true }>();
-  const [showBatchFeedback, setShowBatchFeedback] = useState(true);
-  const batchResult = batchFeedback?.result;
-  const canUndoBatch = Boolean(
-    onUndoReviewBatch && (canUndoReviewBatch ?? batchResult?.changedIds.length),
-  );
+  const { notification, notify, dismiss, pause, resume } = useNotify();
+  const [fieldError, setFieldError] = useState<string>();
+  const fieldOperations = preservation?.fieldOperations;
+  const undoCommands = useRef({ fieldOperations, onUndoReviewBatch, onUndoAcceptAll });
+  useLayoutEffect(() => {
+    undoCommands.current = { fieldOperations, onUndoReviewBatch, onUndoAcceptAll };
+  });
+  const hasBatchUndo = useRef(Boolean(canUndoReviewBatch));
+  const undoReviewBatch = useCallback(() => {
+    const result: ReviewBatchResult | void = undoCommands.current.onUndoReviewBatch?.();
+    hasBatchUndo.current = false;
+    const message = result
+      ? reviewMessage(result.changedIds.length, 'restored', result.skippedIds.length)
+      : 'Review changes undone.';
+    notify({ message: message || 'No review changes to undo.' });
+  }, [notify]);
   useEffect(() => {
-    setShowBatchFeedback(true);
-    if (!batchResult && !canUndoBatch) return;
-    const timer = window.setTimeout(() => setShowBatchFeedback(false), batchFeedbackDurationMs);
-    return () => window.clearTimeout(timer);
-  }, [batchResult, canUndoBatch]);
-  const [fieldResult, setFieldResult] = useState<string>();
+    if (hasBatchUndo.current && undoCommands.current.onUndoReviewBatch) {
+      notify({
+        message: 'You can undo your last review batch.',
+        action: { label: 'Undo last batch', onPress: undoReviewBatch },
+      });
+    }
+  }, [notify, undoReviewBatch]);
   const [pendingInspection, setPendingInspection] = useState<{
     ids: string[];
     focus?: 'selection';
@@ -389,12 +406,49 @@ export function AssetReviewQueue({
     inspect(asset);
   });
 
-  const handleFieldResult = useCallback((result: FieldOperationResult) => {
-    if (result.success && result.removedAssetIds?.length) selection.replace([]);
-    setFieldResult(result.message.startsWith('Fields organized.') ? undefined : result.message);
-    if (result.success)
-      setPendingInspection({ ids: [...result.createdAssetIds, ...result.changedAssetIds] });
-  }, []);
+  const undoField = useCallback(() => {
+    const operations = undoCommands.current.fieldOperations;
+    if (!operations?.canUndo) return;
+    const outcome = operations.undo();
+    setFieldError(outcome.success ? undefined : outcome.message);
+    if (outcome.success) {
+      notify({ message: outcome.message });
+      setPendingInspection({ ids: [...outcome.createdAssetIds, ...outcome.changedAssetIds] });
+    }
+  }, [notify]);
+  const notifyFieldResult = useCallback(
+    (result: FieldOperationResult) => {
+      setFieldError(result.success ? undefined : result.message);
+      if (!result.success || !result.message) return;
+      const removed = result.removedAssetIds?.length ?? 0;
+      const created = result.createdAssetIds.length;
+      const message = removed
+        ? `${removed} draft${removed === 1 ? '' : 's'} removed`
+        : created
+          ? reviewMessage(created, 'created')
+          : result.message.startsWith('Fields organized.')
+            ? 'Fields mapped'
+            : result.message;
+      const skipped = result.skippedNodeIds?.length ?? 0;
+      notify({
+        message: skipped ? `${message} · ${skipped} entries skipped` : message,
+        action: undoCommands.current.fieldOperations
+          ? { label: 'Undo field changes', onPress: undoField }
+          : undefined,
+      });
+    },
+    [notify, undoField],
+  );
+  const handleFieldResult = useCallback(
+    (result: FieldOperationResult) => {
+      if (result.success) {
+        if (result.removedAssetIds?.length) selection.replace([]);
+        setPendingInspection({ ids: [...result.createdAssetIds, ...result.changedAssetIds] });
+      }
+      notifyFieldResult(result);
+    },
+    [notifyFieldResult, selection.replace],
+  );
   const inspectRelatedAsset = useCallback(
     (asset: ReviewAsset) => setPendingInspection({ ids: [asset.id] }),
     [],
@@ -428,7 +482,17 @@ export function AssetReviewQueue({
     if (next) inspect(next);
   };
   const singleReview = (action: string, asset: ReviewAsset) => {
-    onAction?.(action, asset);
+    if (onAction?.(action, asset)) {
+      const message =
+        action === 'accept'
+          ? 'Asset accepted'
+          : action === 'exclude'
+            ? 'Asset excluded'
+            : action === 'restore'
+              ? 'Asset restored to review'
+              : 'Asset type updated';
+      notify({ message });
+    }
     if (autoAdvance && (action === 'accept' || action === 'exclude'))
       nextPending(asset.id, new Set([asset.id]));
   };
@@ -448,21 +512,41 @@ export function AssetReviewQueue({
   const acceptAll = () => {
     const accepted = onAcceptAllEligible?.() ?? 0;
     if (!accepted) return;
-    setBatchAccepted(accepted);
-    setBatchFeedback(undefined);
+    hasBatchUndo.current = false;
+    notify({
+      message: reviewMessage(accepted, 'accepted'),
+      action: onUndoAcceptAll
+        ? {
+            label: 'Undo',
+            onPress: () => {
+              const count = undoCommands.current.onUndoAcceptAll?.();
+              if (count !== undefined)
+                notify({
+                  message: reviewMessage(count, 'restored') || 'No review changes to undo.',
+                });
+            },
+          }
+        : undefined,
+    });
     selection.replace([]);
   };
   const reviewSelected = (action: ReviewBatchAction) => {
     if (!onReviewAssets || !selectedReviewActions[action]) return;
     const result = onReviewAssets(action, selectedAssets);
-    setBatchFeedback({
-      result: {
-        ...result,
-        label:
-          action === 'restore' ? 'restored to review' : action === 'accept' ? 'accepted' : 'excluded',
-      },
-    });
-    if (result.changedIds.length) setBatchAccepted(null);
+    if (result.changedIds.length) hasBatchUndo.current = true;
+    const label =
+      action === 'restore' ? 'restored to review' : action === 'accept' ? 'accepted' : 'excluded';
+    const message = reviewMessage(result.changedIds.length, label, result.skippedIds.length);
+    if (message) {
+      notify({
+        message,
+        action:
+          onUndoReviewBatch &&
+          (result.changedIds.length || (canUndoReviewBatch ?? hasBatchUndo.current))
+            ? { label: 'Undo', onPress: undoReviewBatch }
+            : undefined,
+      });
+    }
     selection.replace([]);
     const changed = new Set(result.changedIds);
     if (action !== 'restore' && autoAdvance && selected && changed.has(selected.id))
@@ -476,7 +560,7 @@ export function AssetReviewQueue({
       const target = event.target instanceof Element ? event.target : null;
       if (
         target?.closest(
-          '.importer-field-issues, .importer-review-note-control, .importer-review-preservation, .asset-review-actions-menu, [role="dialog"]',
+          '.importer-field-issues, .importer-review-note-control, .importer-review-preservation, .asset-review-actions-menu, .importer-snackbar, [role="dialog"]',
         )
       )
         return;
@@ -537,14 +621,7 @@ export function AssetReviewQueue({
                 variant="tab"
                 count={counts[value]}
                 selected={filter === value}
-                onPress={() =>
-                  changeFilter(() => {
-                    if (filter !== value) {
-                      setBatchFeedback((feedback) => feedback && { ...feedback, dismissed: true });
-                    }
-                    setFilter(value);
-                  })
-                }
+                onPress={() => changeFilter(() => setFilter(value))}
               >
                 {label}
               </FilterChip>
@@ -563,23 +640,20 @@ export function AssetReviewQueue({
                 effectiveDestination={effectiveNoteDestination}
                 hasUnchosen={needsNoteDestination}
                 hasMixedDestinations={hasMixedDestinations}
-                onChange={(destination) =>
-                  setSourceNoteDestination(source === 'all' ? null : source, destination)
-                }
+                onChange={(destination) => {
+                  const result = setSourceNoteDestination(
+                    source === 'all' ? null : source,
+                    destination,
+                  );
+                  if (result.changedIds.length) notify({ message: 'Notes destination updated' });
+                  return result;
+                }}
               />
             ) : null}
-            {fieldResult ? (
-              <Text variant="bodySmall" role="status">
-                {fieldResult}
+            {fieldError ? (
+              <Text variant="bodySmall" color="danger120" role="alert">
+                {fieldError}
               </Text>
-            ) : null}
-            {preservation.fieldOperations?.canUndo ? (
-              <Button
-                title="Undo field changes"
-                variant="plain"
-                size="sm"
-                onPress={() => handleFieldResult(preservation.fieldOperations!.undo())}
-              />
             ) : null}
             <ImportCoverage
               coverage={preservation.coverage}
@@ -588,30 +662,13 @@ export function AssetReviewQueue({
               assetNames={assetNames}
               reviewAssets={assets}
               onReviewMapping={inspectRelatedAsset}
+              onFieldResult={notifyFieldResult}
               fieldOperations={preservation.fieldOperations}
               onExcludeFields={preservation.onExcludeFields}
             />
           </Box>
         ) : null}
       </Box>
-      {batchAccepted !== null ? (
-        <Box flexDirection="row" alignItems="center" gap="s" role="status">
-          <Text>
-            {batchAccepted} accepted · {counts.review} require review
-          </Text>
-          {onUndoAcceptAll ? (
-            <Button
-              title="Undo"
-              size="sm"
-              variant="outlined"
-              onPress={() => {
-                onUndoAcceptAll();
-                setBatchAccepted(null);
-              }}
-            />
-          ) : null}
-        </Box>
-      ) : null}
       <Box
         flexDirection="row"
         gap="m"
@@ -733,9 +790,7 @@ export function AssetReviewQueue({
                 }
                 action={
                   <Button
-                    title={
-                      <Text style={{ textDecorationLine: 'underline' }}>Show all assets</Text>
-                    }
+                    title={<Text style={{ textDecorationLine: 'underline' }}>Show all assets</Text>}
                     size="sm"
                     variant="plain"
                     onPress={() => {
@@ -808,7 +863,6 @@ export function AssetReviewQueue({
           <ReviewSelectionCard
             count={selectedAssets.length}
             reviewActions={selectedReviewActions}
-            result={showBatchFeedback && !batchFeedback?.dismissed ? batchResult : undefined}
             removal={
               selectedReviewActions.exclude &&
               preservation?.fieldOperations?.remove &&
@@ -824,18 +878,6 @@ export function AssetReviewQueue({
             }
             onReview={reviewSelected}
             onClear={clearSelection}
-            onUndo={
-              showBatchFeedback && canUndoBatch && onUndoReviewBatch
-                ? () => {
-                    const result = onUndoReviewBatch();
-                    setBatchFeedback(
-                      result?.skippedIds.length
-                        ? { result: { ...result, label: 'restored' } }
-                        : undefined,
-                    );
-                  }
-                : undefined
-            }
           />
         </Box>
         <Box className="asset-review-inspector">
@@ -847,16 +889,53 @@ export function AssetReviewQueue({
             onFieldResult={handleFieldResult}
             onAction={onAction ? reviewInspected : undefined}
             resolveSourceValue={resolveSourceValue}
-            onMapField={onMapField}
-            onEditPlainText={onEditPlainText}
-            onRenameAsset={preservation?.onRenameAsset}
-            onSetNoteDestination={preservation?.onSetAssetNoteDestination}
+            onMapField={
+              onMapField &&
+              ((asset, field, sourceId) => {
+                if (onMapField(asset, field, sourceId))
+                  notify({ message: sourceId ? 'Source field updated' : 'Field mapping removed' });
+              })
+            }
+            onEditPlainText={
+              onEditPlainText &&
+              ((asset, value) => {
+                if (onEditPlainText(asset, value)) notify({ message: 'Plain Text updated' });
+              })
+            }
+            onRenameAsset={
+              preservation?.onRenameAsset &&
+              ((asset, name) => {
+                const renamed = preservation.onRenameAsset!(asset, name);
+                if (renamed && name.trim() !== asset.name) notify({ message: 'Asset renamed' });
+                return renamed;
+              })
+            }
+            onSetNoteDestination={
+              preservation?.onSetAssetNoteDestination &&
+              ((asset, destination) => {
+                const result = preservation.onSetAssetNoteDestination!(asset, destination);
+                if (result.changedIds.length) notify({ message: 'Notes destination updated' });
+                return result;
+              })
+            }
             coverage={preservation?.coverage}
             onPreserveFields={preservation?.onPreserveFields}
             onExcludeFields={preservation?.onExcludeFields}
           />
         </Box>
       </Box>
+      <Snackbar
+        notification={
+          notification?.action &&
+          ((notification.action.onPress === undoField && !fieldOperations?.canUndo) ||
+            (notification.action.onPress === undoReviewBatch && canUndoReviewBatch === false))
+            ? { message: notification.message }
+            : notification
+        }
+        onDismiss={dismiss}
+        onPause={pause}
+        onResume={resume}
+      />
     </Stack>
   );
 }

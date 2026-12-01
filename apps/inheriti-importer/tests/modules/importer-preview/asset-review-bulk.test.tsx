@@ -43,7 +43,7 @@ it('keeps workspace batch undo available after leaving and remounting review', (
   expect(onUndoReviewBatch).toHaveBeenCalledOnce();
 });
 
-it('dismisses restore feedback on tab change and keeps batch undo available', () => {
+it('keeps restore feedback and undo briefly across tab changes', () => {
   vi.useFakeTimers();
   const excluded = asset('Alpha', { status: 'excluded' });
   const pending = asset('Alpha');
@@ -60,14 +60,25 @@ it('dismisses restore feedback on tab change and keeps batch undo available', ()
   click('Excluded 1');
   fireEvent.click(check('Select Alpha'));
   click('Restore selected');
-  expect(screen.getByText('1 restored to review · 0 skipped')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('1 asset restored to review');
+  expect(document.querySelector('.asset-review-selection')).toBeNull();
   view.rerender(review(pending));
   act(() => vi.advanceTimersByTime(4000));
   click('To review 1');
-  expect(screen.queryByText(/restored to review/)).toBeNull();
-  expect(screen.getByRole('button', { name: 'Undo last batch' })).toBeTruthy();
-  act(() => vi.advanceTimersByTime(2000));
-  expect(screen.queryByRole('button', { name: 'Undo last batch' })).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe('1 asset restored to review');
+  expect(screen.getByRole('button', { name: 'Undo', exact: true }).closest('.importer-snackbar')).toBeTruthy();
+  act(() => vi.advanceTimersByTime(4000));
+  expect(screen.queryByRole('button', { name: 'Undo', exact: true })).toBeNull();
+});
+
+it('announces an individual review action only after it succeeds', () => {
+  const onAction = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  render(<AssetReviewQueue assets={[asset('Alpha')]} onAction={onAction} />);
+  click('Accept');
+  expect(screen.getByRole('status').textContent).toBe('');
+  click('Accept');
+  expect(screen.getByRole('status').textContent).toBe('Asset accepted');
+  expect(screen.queryByRole('button', { name: 'Undo', exact: true })).toBeNull();
 });
 
 it('clears selection with Escape in an editor without moving focus or reviewing typed shortcuts', () => {
@@ -303,6 +314,36 @@ it('filters exceptions with counts, clears selected assets on query and tab chan
   expect(screen.queryByRole('combobox', { name: 'Filter assets' })).toBeNull();
 });
 
+it('clears With issues after the last issue is resolved and keeps the current view', () => {
+  const pending = asset('Account Alpha', { unmapped: ['token'] });
+  const resolved = { ...pending, unmapped: [] };
+  const ready = asset('Account Bravo');
+  const other = asset('Account Other', { source: 'other.csv', sourceId: 'other' });
+  const view = render(<AssetReviewQueue assets={[pending, ready, other]} />);
+  const source = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Filter by source' });
+  fireEvent.change(source, { target: { value: 'accounts' } });
+  click('Search assets');
+  const search = screen.getByRole<HTMLInputElement>('textbox', { name: 'Search assets' });
+  fireEvent.change(search, { target: { value: 'Account' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter assets' }), {
+    target: { value: 'issues' },
+  });
+  expect(screen.getByRole('heading', { name: 'Assets with issues (1)' })).toBeTruthy();
+
+  view.rerender(<AssetReviewQueue assets={[resolved, ready, other]} />);
+  expect(screen.getByRole('heading', { name: 'Assets (2)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'To review 3' }).getAttribute('aria-pressed')).toBe(
+    'true',
+  );
+  expect(source.value).toBe('accounts');
+  expect(search.value).toBe('Account');
+  expect(screen.queryByRole('combobox', { name: 'Filter assets' })).toBeNull();
+
+  view.rerender(<AssetReviewQueue assets={[pending, ready, other]} />);
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Filter assets' }).value).toBe('');
+  expect(screen.getByRole('button', { name: 'Inspect Account Bravo' })).toBeTruthy();
+});
+
 it('shows mixed subtree selection, scopes to filtered members, and uses expansion independently', () => {
   const onReviewAssets = vi.fn(() => stayed);
   const alpha = asset('Alpha', { folderPath: ['Team'] });
@@ -360,11 +401,11 @@ it('uses batch shortcuts and retains Undo after a subsequent skipped action', ()
   expect(onReviewAssets).not.toHaveBeenCalled();
   fireEvent.keyDown(list(), { key: 'a' });
   expect(onReviewAssets).toHaveBeenLastCalledWith('accept', [alpha, invalid]);
-  expect(screen.getByText('1 accepted · 1 skipped')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('1 asset accepted · 1 skipped');
   fireEvent.click(check('Select Invalid'));
   fireEvent.keyDown(check('Select Invalid'), { key: 'x' });
   expect(onReviewAssets).toHaveBeenLastCalledWith('exclude', [invalid]);
-  expect(screen.getByText('0 excluded · 1 skipped')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('1 skipped');
   click('Undo');
   expect(onUndo).toHaveBeenCalledOnce();
 });

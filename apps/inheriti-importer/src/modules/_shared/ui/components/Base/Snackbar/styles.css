@@ -1,0 +1,80 @@
+.importer-snackbar-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.importer-snackbar {
+  position: fixed;
+  z-index: 100;
+  left: 50%;
+  bottom: calc(
+    var(--importer-footer-primary-height) + 2 * var(--importer-footer-padding-block) +
+      var(--importer-content-gap)
+  );
+  transform: translateX(-50%);
+  width: calc(100% - 2 * var(--importer-content-gap));
+  max-width: 520px;
+  box-shadow: var(--importer-shadow-card);
+  animation: importer-snackbar-enter 160ms ease-out;
+}
+
+.importer-snackbar-message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.importer-snackbar-action,
+.importer-snackbar-dismiss {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  min-height: var(--importer-control-height-sm);
+  border: 0;
+  border-radius: var(--importer-radius-control);
+  cursor: pointer;
+}
+
+.importer-snackbar-action {
+  padding: 0 var(--importer-compact-padding-inline);
+  background: var(--primary-120);
+  color: white;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.importer-snackbar-action:hover {
+  background: var(--primary);
+}
+
+.importer-snackbar-dismiss {
+  width: var(--importer-control-height-sm);
+  background: transparent;
+}
+
+.importer-snackbar-dismiss:hover {
+  background: var(--primary-120);
+}
+
+.importer-snackbar-action:focus-visible,
+.importer-snackbar-dismiss:focus-visible {
+  outline: 2px solid var(--primary-50);
+  outline-offset: 2px;
+}
+
+@keyframes importer-snackbar-enter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .importer-snackbar {
+    animation: none;
+  }
+}

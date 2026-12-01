@@ -77,13 +77,7 @@ async function openBatch(action = 'Create assets') {
 
 async function undoToOriginal() {
   assert.equal(await page.getByRole('dialog').count(), 0, 'Operation reopened its source modal');
-  const trigger = page.getByRole('button', { name: 'View source field details', exact: true });
-  if (await trigger.isVisible()) {
-    await trigger.click();
-    await details().getByRole('button', { name: 'Undo field changes', exact: true }).click();
-  } else {
-    await page.getByRole('button', { name: 'Undo field changes', exact: true }).click();
-  }
+  await page.getByRole('button', { name: 'Undo field changes', exact: true }).click();
   await assetCount(initialAssets);
   if (await details().isVisible()) {
     await details().getByRole('button', { name: 'Close Fields with issues', exact: true }).click();
@@ -186,7 +180,7 @@ try {
   await page.screenshot({ path: join(evidence, 'draft-actions.png') });
   await actions.getByRole('menuitem', { name: 'Remove draft asset', exact: true }).click();
   await assetCount(initialAssets + defaultCreated - 1);
-  await page.getByText(/1 draft removed/).waitFor();
+  await page.locator('.importer-snackbar').getByText('1 draft removed', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Undo field changes', exact: true }).click();
   await assetCount(initialAssets + defaultCreated);
   const draftCheckboxes = page.getByRole('checkbox', { name: /^Select .*Additional/ });
@@ -194,7 +188,7 @@ try {
   await draftCheckboxes.nth(1).click();
   await page.getByRole('button', { name: 'Remove draft assets', exact: true }).click();
   await assetCount(initialAssets + defaultCreated - 2);
-  await page.getByText(/2 drafts removed/).waitFor();
+  await page.locator('.importer-snackbar').getByText('2 drafts removed', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Undo field changes', exact: true }).click();
   await assetCount(initialAssets + defaultCreated);
   await page.reload();

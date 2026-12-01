@@ -63,7 +63,7 @@ const draft: ReviewAsset = {
   canRemoveDraft: true,
 };
 
-it('keeps removal feedback and Undo reachable even when removal leaves no matching assets', () => {
+it('keeps Undo reachable without a removal message when no assets remain', () => {
   const remove = vi.fn();
   const undo = vi.fn();
   function Queue() {
@@ -115,7 +115,8 @@ it('keeps removal feedback and Undo reachable even when removal leaves no matchi
   fireEvent.click(screen.getByRole('menuitem', { name: 'Remove draft asset' }));
   expect(remove).toHaveBeenCalledWith([draft.id]);
   expect(screen.queryByRole('button', { name: 'Inspect Created draft' })).toBeNull();
-  expect(screen.getByText(/1 draft removed/)).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('1 draft removed');
+  expect(document.querySelector('.importer-review-preservation')?.textContent).not.toContain('draft removed');
   fireEvent.click(screen.getByRole('button', { name: 'Undo field changes' }));
   expect(undo).toHaveBeenCalledOnce();
   expect(screen.getByRole('button', { name: 'Inspect Created draft' })).toBeTruthy();

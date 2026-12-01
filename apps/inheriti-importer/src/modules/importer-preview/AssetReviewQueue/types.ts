@@ -110,16 +110,16 @@ export interface AssetReviewQueueProps {
   description?: string;
   selectedId?: string;
   onSelect?: (asset: ReviewAsset) => void;
-  onAction?: (action: string, asset: ReviewAsset) => void;
+  onAction?: (action: string, asset: ReviewAsset) => boolean | void;
   onAcceptAllEligible?: () => number;
-  onUndoAcceptAll?: () => void;
+  onUndoAcceptAll?: () => number | void;
   onReviewAssets?: (action: ReviewBatchAction, assets: ReviewAsset[]) => ReviewBatchResult;
   onUndoReviewBatch?: () => ReviewBatchResult | void;
   canUndoReviewBatch?: boolean;
   autoAdvance?: boolean;
   resolveSourceValue?: (sourceFieldId: string) => SensitiveValue | undefined;
-  onMapField?: (asset: ReviewAsset, targetField: string, sourceFieldId?: string) => void;
-  onEditPlainText?: (asset: ReviewAsset, value: string) => void;
+  onMapField?: (asset: ReviewAsset, targetField: string, sourceFieldId?: string) => boolean | void;
+  onEditPlainText?: (asset: ReviewAsset, value: string) => boolean | void;
 }
 
 export function hasIncludedSchemaField(asset: ReviewAsset): boolean {
