@@ -176,7 +176,7 @@ function AuthenticatedImporter() {
 
   function reviewAsset(action: string, asset: ReviewAsset) {
     if (isSupportedReviewAction(action)) {
-      workspace.reviewAsset(action, asset);
+      return workspace.reviewAsset(action, asset);
     }
   }
 

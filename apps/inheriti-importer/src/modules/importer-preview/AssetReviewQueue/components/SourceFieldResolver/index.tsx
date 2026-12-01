@@ -1,14 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import {
-  BaseModal,
-  Box,
-  Button,
-  Checkbox,
-  Icon,
-  Text,
-  Tooltip,
-  theme,
-} from '@main-components';
+import { BaseModal, Box, Button, Checkbox, Icon, Text, Tooltip, theme } from '@main-components';
 import { useMarqueeSelection } from '@modules/_shared/ui/hooks/use-marquee-selection';
 import type { SourceCoverageField } from '@modules/mapping/application/source-coverage';
 import type { ReviewAsset } from '../../types';
@@ -19,6 +10,7 @@ import {
   type FieldOperationPreview,
   type FieldOperationRequest,
   type FieldOperationResult,
+  fieldExclusionResult,
 } from '../../field-operations';
 import {
   assetSourceFieldRows,
@@ -79,17 +71,12 @@ export function SourceFieldResolver({
   const confirmExclusion = () => {
     if (!onExcludeFields) return;
     const eligible = exclude.filter((id) => excludableIds.has(id));
-    const changed = eligible.length && onExcludeFields(eligible).changedIds.length;
+    const result = eligible.length ? fieldExclusionResult(onExcludeFields(eligible)) : undefined;
     setExclude([]);
-    if (changed) {
+    if (result?.success) {
       marquee.cancel();
       selection.replace([]);
-      onResult({
-        success: true,
-        message: '',
-        createdAssetIds: [],
-        changedAssetIds: [],
-      });
+      onResult(result);
     } else {
       setExclusionFailed(true);
     }
@@ -152,7 +139,7 @@ export function SourceFieldResolver({
       footer={
         exclude.length ? (
           <Box flexDirection="row" gap="s">
-            <Button title="Cancel" variant="plain" onPress={() => setExclude([])} />
+            <Button title="Cancel" color="gray" variant="plain" onPress={() => setExclude([])} />
             <Button title="Confirm exclusion" color="danger" onPress={confirmExclusion} />
           </Box>
         ) : canOrganize ? (
@@ -274,9 +261,7 @@ export function SourceFieldResolver({
                     {sourceFieldDisplayName(row.field.name)}
                   </Text>
                 </Box>
-                {row.pending ? (
-                  <FieldIssueBadge {...unassignedFieldIssue} />
-                ) : null}
+                {row.pending ? <FieldIssueBadge {...unassignedFieldIssue} /> : null}
               </Box>
             ))}
           </Box>

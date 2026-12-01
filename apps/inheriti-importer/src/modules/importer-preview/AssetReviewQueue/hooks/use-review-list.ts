@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   hasIncludedSchemaField,
   type ReviewAsset,
@@ -72,6 +72,9 @@ export function useReviewList(
       new Set(entries.filter(({ exceptions }) => exceptions.issues).map(({ asset }) => asset.id)),
     [entries],
   );
+  useEffect(() => {
+    if (exception === 'issues' && issueAssetIds.size === 0) setException(undefined);
+  }, [exception, issueAssetIds.size]);
   const result = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     const exceptionCounts = { issues: 0, invalid: 0 };

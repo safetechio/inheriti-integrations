@@ -84,7 +84,7 @@ export function createReviewActions(context: ImporterWorkspaceContext) {
     });
   }
 
-  function reviewAsset(action: ImporterWorkspaceAction, asset: ReviewAsset) {
+  function reviewAsset(action: ImporterWorkspaceAction, asset: ReviewAsset): true | undefined {
     const suggestion = byId(asset.id);
     if (!suggestion) return;
     const original =
@@ -216,19 +216,19 @@ export function createReviewActions(context: ImporterWorkspaceContext) {
         }
         return syncCompanion(current);
       });
-      return;
+      return true;
     }
     if (action === 'restore-suggestion' && asset.convertedFromType) {
       if (originalId && original && suggestion.type !== original.type) {
-        reviewAsset(`alternate:${original.type}`, asset);
-        return;
+        return reviewAsset(`alternate:${original.type}`, asset);
       }
       restoreSuggestion(asset, suggestion.fromNodeId);
-      return;
+      return true;
     }
     if (action !== 'accept' && action !== 'exclude' && action !== 'restore') return;
     if (action === 'exclude') excludeAsset(suggestion);
     setDecisions((current) => ({ ...current, [asset.id]: reviewDecisionStatus[action] }));
+    return true;
   }
 
   return { reviewAsset };

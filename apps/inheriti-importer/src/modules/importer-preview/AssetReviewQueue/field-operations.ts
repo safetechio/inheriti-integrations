@@ -1,4 +1,4 @@
-import type { ReviewAsset, ReviewAssetField } from './types';
+import type { ReviewAsset, ReviewAssetField, ReviewBatchResult } from './types';
 
 export function canMapFields(asset: ReviewAsset): boolean {
   return (
@@ -71,4 +71,20 @@ export interface FieldOperationControls {
   remove?(assetIds: string[]): FieldOperationResult;
   undo(): FieldOperationResult;
   canUndo: boolean;
+}
+
+export function fieldExclusionResult({
+  changedIds,
+  skippedIds,
+}: ReviewBatchResult): FieldOperationResult {
+  const count = changedIds.length;
+  const skipped = skippedIds.length ? ` · ${skippedIds.length} skipped` : '';
+  return {
+    success: count > 0,
+    message: count
+      ? `${count} field${count === 1 ? '' : 's'} excluded${skipped}`
+      : 'The selected fields could not be excluded.',
+    changedAssetIds: [],
+    createdAssetIds: [],
+  };
 }
