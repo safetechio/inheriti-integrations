@@ -27,6 +27,7 @@ describe('automation context SDK compatibility', () => {
     const transport = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input));
       if (url.hostname === 'token.actions.githubusercontent.com') return Response.json({ value: 'proof' });
+      if (url.pathname.endsWith('/key-reference')) return Response.json({ ok: true, result: { planId: 'plan-1', custodyProvider: 'SAFEKEY_MOBILE' } });
       if (url.pathname.endsWith('/end')) return Response.json({ ok: true });
       return Response.json({ ok: true, result: { sessionToken: 'token', expiresAt: new Date(Date.now() + 120_000).toISOString() } });
     });
@@ -45,27 +46,38 @@ describe('automation context SDK compatibility', () => {
   });
 });
 
-it('requires the Agent-capable Client SDK before opening a service reveal', async () => {
+it.each([true, false])('selects SafeKey Agent from the grant with SDK support: %s', async (supported) => {
   const jobId = randomUUID();
-  const openReveal = vi.fn();
-  clientFactory.mockReturnValue({ getPlan: vi.fn(), openReveal });
-  const transport = vi.fn(async (input: RequestInfo | URL) => {
+  const close = vi.fn();
+  const openReveal = vi.fn().mockResolvedValue({ close });
+  clientFactory.mockReturnValue({ getPlan: vi.fn(), openReveal, supportsAgentMaterialSource: supported });
+  const transport = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     if (url.hostname === 'token.actions.githubusercontent.com') return Response.json({ value: 'proof' });
     if (url.pathname.endsWith('/end')) return Response.json({ ok: true });
+    if (url.pathname === '/automation/reveals/plans/plan-1/material/key-reference') {
+      expect(init?.headers).toEqual({ authorization: 'Bearer job-token' });
+      return Response.json({ ok: true, result: { planId: 'plan-1', custodyProvider: 'SAFEKEY_AGENT' } });
+    }
     return Response.json({ ok: true, result: {
       jobId, sessionToken: 'job-token', expiresAt: new Date(Date.now() + 120_000).toISOString(),
     } });
   });
-  const work = vi.fn();
-  await expect(withAutomationSecrets('https://business-api-dev.inheriti.com', {
-    ...environment, INHERITI_AUTOMATION_SAFEKEY_AGENT: '1',
-  }, work, transport, 'dev')).rejects.toThrow('automation_safekey_agent_sdk_update_required');
+  const work = vi.fn(async () => undefined);
+  const pending = withAutomationSecrets('https://business-api-dev.inheriti.com', environment,
+    context => context.core.withReveal('plan-1', {}, work), transport, 'dev');
+  if (supported) {
+    await pending;
+    expect(work).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledWith('COMPLETED');
+  } else {
+    await expect(pending).rejects.toThrow('automation_safekey_agent_sdk_update_required');
+    expect(work).not.toHaveBeenCalled();
+    expect(openReveal).not.toHaveBeenCalled();
+  }
   expect(clientFactory).toHaveBeenLastCalledWith(expect.objectContaining({
     agentMaterialSource: expect.objectContaining({ acquire: expect.any(Function) }),
   }));
-  expect(work).not.toHaveBeenCalled();
-  expect(openReveal).not.toHaveBeenCalled();
   expect(String(transport.mock.calls.at(-1)?.[0])).toContain('/automation/jobs/end');
 });
 
@@ -162,10 +174,12 @@ describe('GitHub automation secret session', () => {
   it('closes a failed reveal as ERROR before ending the job', async () => {
     const close = vi.fn(async () => undefined);
     clientFactory.mockReturnValue({ getPlan: vi.fn(), openReveal: vi.fn(async () => ({ close })) });
-    const transport = vi.fn(async (input: RequestInfo | URL) =>
-      new URL(String(input)).hostname === 'token.actions.githubusercontent.com'
-        ? Response.json({ value: 'proof' })
-        : Response.json({ ok: true, result: { sessionToken: 'bearer', expiresAt: new Date(Date.now() + 120_000).toISOString() } }));
+    const transport = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'token.actions.githubusercontent.com') return Response.json({ value: 'proof' });
+      if (url.pathname.endsWith('/key-reference')) return Response.json({ ok: true, result: { planId: 'plan-1' } });
+      return Response.json({ ok: true, result: { sessionToken: 'bearer', expiresAt: new Date(Date.now() + 120_000).toISOString() } });
+    });
     await expect(withAutomationSecrets('https://business.example/api', environment,
       (context) => context.core.withReveal('plan-1', {}, async () => { throw new Error('action denied'); }), transport)).rejects.toThrow('action denied');
     expect(close).toHaveBeenCalledWith('ERROR');

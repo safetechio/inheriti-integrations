@@ -1,0 +1,12 @@
+{
+  "name": "marketing-digest-firebase-dispatcher",
+  "private": true,
+  "type": "module",
+  "main": "index.mjs",
+  "engines": { "node": "22" },
+  "dependencies": {
+    "firebase-admin": "14.5.1",
+    "firebase-functions": "7.4.0",
+    "google-auth-library": "11.3.4"
+  }
+}

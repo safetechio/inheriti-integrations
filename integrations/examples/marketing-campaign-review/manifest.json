@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "marketing-campaign-review",
+  "title": "Marketing campaign review",
+  "description": "Create a Mailchimp draft, check its readiness, and present it for human review.",
+  "execution": "on-demand-job",
+  "custody": "safekey-agent",
+  "fields": ["MAILCHIMP_DRAFT_API_KEY", "MAILCHIMP_SEND_API_KEY"],
+  "targets": {
+    "portable-linux": {
+      "description": "Separate draft and human-approved release jobs on a paired Linux runner."
+    }
+  }
+}

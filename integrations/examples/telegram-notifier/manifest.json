@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "telegram-notifier",
+  "title": "Telegram notifier",
+  "description": "Send one Telegram test message with a protected bot token.",
+  "execution": "scheduled-job",
+  "custody": "safekey-agent",
+  "fields": [
+    "TELEGRAM_BOT_TOKEN"
+  ],
+  "targets": {
+    "portable-linux": {
+      "description": "A one-shot job on a paired Linux runner."
+    },
+    "gcp-cloud-run-job": {
+      "description": "A one-shot Cloud Run Job with its own Google service account."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "inheriti-firestore-lead-worker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@google-cloud/firestore": "^7.11.0"
+  }
+}

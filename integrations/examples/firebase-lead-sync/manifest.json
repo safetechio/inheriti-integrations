@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "firebase-lead-sync",
+  "title": "Firebase lead sync with a bounded Cloud Run worker",
+  "description": "Queue a Firestore lead event durably, dispatch a Firebase 2nd generation handler to a bounded Cloud Run Job, and deliver the lead to a CRM test endpoint.",
+  "execution": "firebase-firestore-handler-to-cloud-run-job",
+  "custody": "SafeKey Agent recommended; SafeKey Mobile supported",
+  "fields": ["CRM_API_KEY"],
+  "targets": {
+    "firebase-cloud-run": {
+      "description": "Deploy the Firestore-triggered 2nd generation handler and a bounded Cloud Run Job worker in one Google Cloud project."
+    },
+    "portable-linux": {
+      "description": "Run the same bounded worker locally against a fake CRM receiver before deploying to Firebase or Cloud Run."
+    }
+  }
+}

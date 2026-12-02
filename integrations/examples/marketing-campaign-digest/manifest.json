@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "marketing-campaign-digest",
+  "title": "Marketing campaign digest",
+  "description": "Summarize Mailchimp clicks, bounces, and unsubscribes for campaigns sent on a UTC date.",
+  "execution": "scheduled-job",
+  "custody": "safekey-agent",
+  "fields": [
+    "MAILCHIMP_API_KEY"
+  ],
+  "targets": {
+    "portable-linux": {
+      "description": "A one-shot job on a paired Linux runner."
+    },
+    "gcp-cloud-run-job": {
+      "description": "A one-shot Cloud Run Job with its own Google service account."
+    },
+    "vercel-cron": {
+      "description": "A Vercel Cron dispatcher that starts the separately configured Cloud Run Job."
+    },
+    "firebase-scheduled": {
+      "description": "A Firebase 2nd-gen scheduled dispatcher that starts the separately configured Cloud Run Job."
+    }
+  }
+}

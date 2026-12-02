@@ -7,6 +7,8 @@ description: Use the Inheriti® CLI to find, create, inspect, reveal, download, 
 
 Turn the user's requested outcome into the smallest supported CLI workflow. Check `inheriti version` and `inheriti help` for the installed build; commands vary by Business deployment and feature flags. Read only the reference for the task at hand. The CLI handles sign-in, governance, custody, and progress; the agent supplies non-secret context and interprets safe status.
 
+When the user asks to build or configure an automation, check the [automation example catalog](references/automation-examples.md) for a matching starter.
+
 Before creating or configuring an Automation, including a connection or grant, GitHub setup, or a guided prompt copied from Business, apply the [responsible member decision](references/automations.md#choose-the-responsible-member) first. For standalone Agent setup, enrollment, or release policy, use the [SafeKey Agent operator guide](references/safekey-agent.md).
 
 1. Identify the selected Organisation and resolve a plan name through safe metadata (`plans list`, then `plans show`). Disambiguate matches before an access or change. Ask only for missing non-secret facts.

@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: partner_export
+      POSTGRES_USER: partner_export
+      POSTGRES_PASSWORD: ${PARTNER_EXPORT_BOOTSTRAP_PASSWORD:?set a dedicated local test password}
+    ports:
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "partner_export", "-d", "partner_export"]
+      interval: 2s
+      timeout: 2s
+      retries: 15

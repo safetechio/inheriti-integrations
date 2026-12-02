@@ -1,0 +1,7 @@
+{
+  "title": "[TEST] Review campaign",
+  "subject": "Test campaign for review",
+  "fromName": "Example team",
+  "replyTo": "review@example.invalid",
+  "html": "<p>Test message for reviewers.</p><p><a href=\"*|UNSUB|*\">Unsubscribe</a></p>"
+}

@@ -1,0 +1,14 @@
+# Marketing campaign digest
+
+Summarize Mailchimp clicks, bounces, and unsubscribes for campaigns sent on a UTC date. Use a test account first. The starter needs Node.js 22 or newer and a compatible Inheriti® CLI for the Business deployment.
+
+For the Vercel or Firebase scheduler, configure the worker in a separate directory generated with `--target gcp-cloud-run-job`. Pair and grant access to that worker, then follow the scheduler's [target guide](TARGET.md). Each scheduler has its own identity for starting the Cloud Run Job.
+
+1. **Configure your SafeKey Agent.** Choose a ready Agent in your Business organisation or enroll one. Before sharing access, ask whether to create a Protection Plan or reuse an existing one. For a new plan, run `inheriti plans create --title 'Marketing campaign digest credentials'` after the operator chooses creation. The operator enters the MAILCHIMP_API_KEY value in the secure window. Use `inheriti plans show PLAN_ID --json` after creation to find the actual plan ID and field selector. Confirm that the Agent has direct access to the plan and has received the Organisation Key. [SafeKey Agent operator guide](https://github.com/safetechio/inheriti-integrations/blob/main/apps/inheriti-cli/skill/inheriti-cli/references/safekey-agent.md#configure-an-automation-with-safekey-agent)
+2. Open the generated [target guide](TARGET.md). Pair the runner with its own identity. Reuse a matching active grant or create one with `inheriti automations grant create --plan PLAN_ID --connection CONNECTION_ID --member AGENT_MEMBER_ID`, then run `inheriti automations grant activate --plan PLAN_ID --grant GRANT_ID`. Business and the plan still enforce their approvals.
+3. Set `MAILCHIMP_DATA_CENTER` to the account server prefix, such as `us1`. The job reports aggregate counts for campaigns sent on the previous UTC day. Set `MARKETING_REPORT_DATE` to a specific UTC date for a rerun. The counts are the current totals for those campaigns. The process emits one JSON summary for a local collector or a Cloud Logging dashboard. Keep the report date as a stable key when storing repeated results. The starter can process at most 100 campaigns on one date.
+4. Execute the job twice after initial custody setup. Check the application result and correlate each attempt with the [automation status and plan logs](https://github.com/safetechio/inheriti-integrations/blob/main/apps/inheriti-cli/docs/automation-setup.md#4-execute-and-check-the-result). If an approval is pending, let the required actor complete it before retrying.
+
+The CLI injects `MAILCHIMP_API_KEY` only into the child. Keep credentials out of source files, job configuration, command arguments, and logs. All job output is deliberately limited to the aggregate report or fixed error messages.
+
+Run `node --test digest.test.mjs` to verify behaviour with synthetic vendor responses.
