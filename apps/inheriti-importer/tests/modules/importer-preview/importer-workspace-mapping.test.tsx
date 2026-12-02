@@ -77,6 +77,38 @@ function importSession(): ImportSession {
   };
 }
 
+it('preserves a changed source when clearing another field in the same update', () => {
+  const session = importSession();
+  const initial = createPlan(createEmptyWorkspace(), { clientId: 'plan-1', name: 'Plan' });
+  const { result } = renderHook(() => {
+    const [workspace, setWorkspace] = useState(initial);
+    return { workspace, importer: useImporterWorkspace(session, workspace, setWorkspace) };
+  });
+  const asset = () => result.current.importer.assets[0]!;
+  act(() => result.current.importer.reviewAsset('alternate:USER-PSWD', asset()));
+  act(() => result.current.importer.mapAssetField(asset(), 'secret.username', 'field-token'));
+  act(() => result.current.importer.reviewAsset('accept', asset()));
+  act(() =>
+    result.current.importer.assignAsset(
+      result.current.importer.unassigned[0]!,
+      result.current.importer.plans[0]!,
+    ),
+  );
+
+  act(() => {
+    result.current.importer.mapAssetField(asset(), 'secret.password', 'field-other');
+    result.current.importer.mapAssetField(asset(), 'secret.username');
+  });
+
+  const password = asset().schemaFields?.find(({ key }) => key === 'secret.password');
+  const username = asset().schemaFields?.find(({ key }) => key === 'secret.username');
+  expect(password?.sourceFieldId).toBe('field-other');
+  expect(username?.sourceFieldId).toBeUndefined();
+  const { fieldBindings } = result.current.workspace.plansByClientId['plan-1'].assets[0]!;
+  expect(fieldBindings['secret.password']).toEqual({ kind: 'source', sourceFieldId: 'field-other' });
+  expect(fieldBindings['secret.username']).toBeUndefined();
+});
+
 function workspaceWithLegacyCompanion() {
   return createAsset(
     createPlan(createEmptyWorkspace(), { clientId: 'plan-1', name: 'Partner Plan' }),

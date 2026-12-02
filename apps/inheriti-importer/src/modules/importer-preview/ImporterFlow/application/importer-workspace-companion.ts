@@ -3,7 +3,6 @@ import { bindField, unbindField } from '@modules/plans/domain/workspace-commands
 import { listPlanDrafts } from '@modules/plans/domain/workspace-selectors';
 import type { WorkspaceState } from '@modules/plans/domain/workspace-model';
 import type { ImporterWorkspaceContext } from './use-importer-workspace';
-import type { MappingOverrides, PlainTextOverrides } from './importer-workspace-types';
 import {
   assetMatchesSuggestion,
   sourceSuggestions,
@@ -11,37 +10,47 @@ import {
 } from './importer-workspace-suggestions';
 import { projectSuggestions } from './importer-workspace-projection';
 
+type BindingEdits = Pick<
+  ImporterWorkspaceContext,
+  'mappingOverrides' | 'plainTextOverrides' | 'organization'
+>;
+
 export function reconcileEditedBindings(
   context: ImporterWorkspaceContext,
   workspace: WorkspaceState,
   nodeId: string,
   targetAssetId: string,
   targetField: string,
-  mappingOverrides: MappingOverrides,
-  plainTextOverrides: PlainTextOverrides,
+  edits: BindingEdits,
+  previousEdits: BindingEdits,
 ): WorkspaceState {
   const { session, projection, typeOverrides, plainTextAssetIds, preservation } = context;
-  const previous = projection.suggestions.filter((asset) => asset.fromNodeId === nodeId);
-  const projected = projectSuggestions(
-    session,
-    (context.sourceOriginals ?? sourceSuggestions(session)).filter(
-      (asset) => asset.fromNodeId === nodeId,
-    ),
-    mappingOverrides,
-    plainTextOverrides,
-    plainTextAssetIds,
-    typeOverrides,
-    preservation,
-    {
-      ...context.organization,
-      assets: Object.fromEntries(
-        Object.entries(context.organization.assets).filter(
-          ([, asset]) => asset.fromNodeId === nodeId,
-        ),
+  const project = ({ mappingOverrides, plainTextOverrides, organization }: BindingEdits) =>
+    projectSuggestions(
+      session,
+      (context.sourceOriginals ?? sourceSuggestions(session)).filter(
+        (asset) => asset.fromNodeId === nodeId,
       ),
-    },
-    workspace,
-  );
+      mappingOverrides,
+      plainTextOverrides,
+      plainTextAssetIds,
+      typeOverrides,
+      preservation,
+      {
+        ...organization,
+        assets: Object.fromEntries(
+          Object.entries(organization.assets).filter(([, asset]) => asset.fromNodeId === nodeId),
+        ),
+      },
+      workspace,
+    );
+  const previous =
+    context.mappingOverrides === previousEdits.mappingOverrides &&
+    context.plainTextOverrides === previousEdits.plainTextOverrides &&
+    context.organization === previousEdits.organization
+      ? projection.suggestions.filter((asset) => asset.fromNodeId === nodeId)
+      : project(previousEdits);
+  const projected = project(edits);
   const nextById = new Map(projected.map((asset) => [statusKey(asset), asset]));
   let next = workspace;
   for (const plan of listPlanDrafts(workspace)) {

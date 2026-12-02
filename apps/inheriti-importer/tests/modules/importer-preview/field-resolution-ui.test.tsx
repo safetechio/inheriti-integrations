@@ -870,6 +870,7 @@ it('keeps the next issue in view and can open or undo a newly created Tree asset
   );
   expect(screen.queryByRole('button', { name: 'Inspect New protected asset' })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Inspect Other account' }));
+  expect(screen.getByRole('status').textContent).toContain('All issues resolved for Primary account.');
 
   click('View asset');
   expect(filter.value).toBe('');

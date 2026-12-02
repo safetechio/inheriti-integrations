@@ -340,6 +340,26 @@ export function AssetReviewQueue({
     excludeSelector: bulkEnabled ? undefined : '*',
   });
   const assetsById = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);
+  const previousIssueInspection = useRef<{
+    assetId?: string;
+    notification: typeof notification;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const previous = previousIssueInspection.current;
+    previousIssueInspection.current = {
+      assetId: selected && issueAssetIds.has(selected.id) ? selected.id : undefined,
+      notification,
+    };
+    if (!previous?.assetId || issueAssetIds.has(previous.assetId)) return;
+    const resolved = assetsById.get(previous.assetId);
+    if (!resolved || resolved.status === 'excluded') return;
+    const recent = previous.notification !== notification ? notification : undefined;
+    const message = `All issues resolved for ${resolved.name}.`;
+    notify({
+      ...recent,
+      message: recent ? `${recent.message} · ${message}` : message,
+    });
+  }, [assetsById, issueAssetIds, notification, notify, selected]);
   const inspection = useRef({ assetsById, onSelect });
   useLayoutEffect(() => {
     inspection.current = { assetsById, onSelect };
