@@ -578,6 +578,119 @@ describe('FieldAliasSuggestionStrategy', () => {
     },
   );
 
+  describe('website selection when the native URL contains an IP address', () => {
+    function loginSession(url: string, extraFields: Record<string, string>) {
+      const session = sessionWith('Server login', {
+        username: 'operator',
+        password: 'synthetic-password',
+        url,
+        ...extraFields,
+      });
+      session.fieldsById.f0.metadata = { sourceRole: 'username' };
+      session.fieldsById.f1.metadata = { sourceRole: 'password' };
+      session.fieldsById.f2.metadata = { sourceRole: 'url' };
+      return session;
+    }
+
+    function loginBindings(session: ImportSession) {
+      return suggestWithFallback([strategy], {
+        session,
+        nodeIds: ['g1'],
+        knownAssetTypes: KNOWN,
+      }).find(({ type }) => type === 'USER-PSWD')?.fieldBindings;
+    }
+
+    it.each(['10.0.0.1', '2001:db8::1'])(
+      'suggests a KeePass custom URL as the website and %s as IP/source',
+      (ip) => {
+        const session = loginSession(ip, { 'extra:KP2A_URL': 'https://router.example.test/admin' });
+        expect(loginBindings(session)).toMatchObject({
+          'secret.appOrWebsite': { kind: 'source', sourceFieldId: 'f3' },
+          'secret.ipSource': { kind: 'source', sourceFieldId: 'f2' },
+          'secret.password': { kind: 'source', sourceFieldId: 'f1' },
+        });
+      },
+    );
+
+    it('keeps an explicitly supplied IP/source and leaves the bare URL IP available', () => {
+      const session = loginSession('10.0.0.1', {
+        'extra:website': 'https://router.example.test',
+        'IP/source': '192.0.2.12 / internal',
+      });
+      expect(loginBindings(session)).toMatchObject({
+        'secret.appOrWebsite': { kind: 'source', sourceFieldId: 'f3' },
+        'secret.ipSource': { kind: 'source', sourceFieldId: 'f4' },
+      });
+    });
+
+    it.each([
+      ['its only value', '10.0.0.1', {}],
+      ['a complete URL with an IP host', 'https://10.0.0.1/admin', {
+        'extra:KP2A_URL': 'https://router.example.test',
+      }],
+      ['two equally plausible URLs', '10.0.0.1', {
+        'extra:KP2A_URL': 'https://router.example.test',
+        'extra:website': 'https://admin.example.test',
+      }],
+      ['an invalid alternative', '10.0.0.1', {
+        'extra:KP2A_URL': 'https://',
+      }],
+      ['an alternative that exceeds the destination length limit', '10.0.0.1', {
+        'extra:KP2A_URL': `https://router.example.test/${'x'.repeat(101)}`,
+      }],
+      ['a URL for another credential group', '10.0.0.1', {
+        'extra:backup_url': 'https://backup.example.test',
+      }],
+    ] as const)('keeps the native mapping with %s', (_case, url, fields) => {
+      const bindings = loginBindings(loginSession(url, fields));
+      expect(bindings?.['secret.appOrWebsite']).toEqual({ kind: 'source', sourceFieldId: 'f2' });
+      expect(bindings?.['secret.ipSource']).toBeUndefined();
+    });
+
+    it('does not take KP2A_URL from a separately named login in the same entry', () => {
+      const session = loginSession('10.0.0.1', {
+        'extra:KP2A_password': 'synthetic-secondary-password',
+        'extra:KP2A_URL': 'https://secondary.example.test',
+      });
+      const [native, secondary] = suggestWithFallback([strategy], {
+        session,
+        nodeIds: ['g1'],
+        knownAssetTypes: KNOWN,
+      });
+      expect(native.fieldBindings['secret.appOrWebsite']).toMatchObject({ sourceFieldId: 'f2' });
+      expect(native.fieldBindings['secret.ipSource']).toBeUndefined();
+      expect(secondary.fieldBindings['secret.appOrWebsite']).toMatchObject({ sourceFieldId: 'f4' });
+    });
+
+    it('keeps manual mappings authoritative over the automatic website suggestion', () => {
+      const session = loginSession('10.0.0.1', { 'extra:KP2A_URL': 'https://router.example.test' });
+      const found = suggestWithFallback([strategy], { session, nodeIds: ['g1'], knownAssetTypes: KNOWN });
+      const login = found.find(({ type }) => type === 'USER-PSWD')!;
+      expect(login.fieldBindings['secret.appOrWebsite']).toMatchObject({ sourceFieldId: 'f3' });
+      const [reviewed] = projectSuggestions(
+        session,
+        found,
+        { [statusKey(login)]: { 'secret.appOrWebsite': 'f2', 'secret.ipSource': undefined } },
+        {},
+        new Set(),
+      );
+      expect(reviewed.fieldBindings['secret.appOrWebsite']).toMatchObject({ sourceFieldId: 'f2' });
+      expect(reviewed.fieldBindings['secret.ipSource']).toBeUndefined();
+    });
+
+    it('does not use a field reserved for manual mapping or a different source section', () => {
+      const session = loginSession('10.0.0.1', {
+        'extra:KP2A_URL': 'https://router.example.test',
+        'extra:website': 'https://admin.example.test',
+      });
+      session.fieldsById.f3.metadata = { sourceAutoMapping: 'manual-only' };
+      session.fieldsById.f4.metadata = { sourceSectionIdentity: 'separate-login' };
+      const bindings = loginBindings(session);
+      expect(bindings?.['secret.appOrWebsite']).toEqual({ kind: 'source', sourceFieldId: 'f2' });
+      expect(bindings?.['secret.ipSource']).toBeUndefined();
+    });
+  });
+
   it('maps an email-shaped username to email', () => {
     const session = sessionWith('Mail', { username: 'ada@example.com', password: 'secret' });
     session.sources = [

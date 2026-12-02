@@ -16,7 +16,13 @@ import type {
 import { getAssetTypeDisplayName } from '@modules/_shared/domain/asset-type-display-name';
 import type { ImportedField, ImportedNode } from '@modules/import/domain/import-model';
 import { escapeSourceIdPart } from '@modules/import/domain/vault';
-import { isValidUserPasswordEmail } from '@modules/plans/domain/asset-metadata';
+import {
+  getPlanAssetFormFields,
+  isValidUserPasswordEmail,
+  validateAssetEditorValues,
+} from '@modules/plans/domain/asset-metadata';
+
+type SourceBindings = Record<string, { kind: 'source'; sourceFieldId: string }>;
 
 interface AliasRule {
   type: string;
@@ -152,6 +158,20 @@ function fieldGroup(
   return JSON.stringify([section, sourceStructuredFieldIndex, sourceRecordPath, prefix]);
 }
 
+function isBareIpAddress(value: string): boolean {
+  const address = value.trim();
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(address))
+    return URL.canParse(`http://${address}`) && new URL(`http://${address}`).hostname === address;
+  return (
+    address.includes(':') && /^[\da-f:.]+$/i.test(address) && URL.canParse(`http://[${address}]`)
+  );
+}
+
+function isWebsiteUrl(value: string): boolean {
+  const url = value.trim();
+  return /^https?:\/\/[^/\\?#\s][^\\\s]*$/i.test(url) && URL.canParse(url);
+}
+
 function encodedAnchorId(id: string): string {
   // Imported labels can contain isolated UTF-16 surrogates.
   return /[\uD800-\uDFFF]/u.test(id) ? escapeSourceIdPart(id) : encodeURIComponent(id);
@@ -252,7 +272,7 @@ export class FieldAliasSuggestionStrategy implements SuggestionStrategy {
             (rule.isRecognizable && !rule.isRecognizable(anchor.value.reveal()))
           )
             continue;
-          const bindings: Record<string, { kind: 'source'; sourceFieldId: string }> = {};
+          const bindings: SourceBindings = {};
           let ambiguous = preferred.length > 1;
           let ambiguousEmail = false;
           for (const [target, names] of Object.entries(rule.fields)) {
@@ -276,6 +296,9 @@ export class FieldAliasSuggestionStrategy implements SuggestionStrategy {
             if (options.length === 1 && available.has(options[0].id)) {
               bindings[target] = { kind: 'source', sourceFieldId: options[0].id };
             }
+          }
+          if (rule.type === 'USER-PSWD') {
+            this.bindWebsiteAndIp(rule, entryFields, available, anchorsByGroup, group, bindings);
           }
           if (!ambiguousEmail) this.bindEmailUsername(rule, fields, bindings);
           const specific = !isApiKey || explicitKeys.length > 0;
@@ -313,11 +336,66 @@ export class FieldAliasSuggestionStrategy implements SuggestionStrategy {
     return candidates;
   }
 
+  private bindWebsiteAndIp(
+    rule: AliasRule,
+    entryFields: ImportedField[],
+    available: ReadonlySet<string>,
+    credentialGroups: ReadonlyMap<string, ImportedField[]>,
+    group: string,
+    bindings: SourceBindings,
+  ): void {
+    const websiteTarget = 'secret.appOrWebsite';
+    const ipTarget = 'secret.ipSource';
+    const website = bindings[websiteTarget];
+    if (!website) return;
+    const ip = entryFields.find((field) => field.id === website.sourceFieldId);
+    if (!ip) return;
+    const ipValue = ip.value.reveal();
+    if (!isBareIpAddress(ipValue)) return;
+
+    const allowed = getPlanAssetFormFields(rule.type);
+    if (!allowed.some((field) => field.source === websiteTarget)) return;
+
+    const websiteAliases = [...rule.fields[websiteTarget], 'kp2aurl'];
+    const boundIds = new Set(Object.values(bindings).map((binding) => binding.sourceFieldId));
+    const alternatives = new Set<string>();
+    for (const field of entryFields) {
+      if (boundIds.has(field.id)) continue;
+      const urlRole = nativeLoginRoles[websiteTarget];
+      const originalGroup = fieldGroup(field, rule.fields[websiteTarget], urlRole);
+      if (originalGroup !== group) {
+        // The custom alias cannot take a URL from a separate login with its own password.
+        if (originalGroup !== undefined && credentialGroups.has(originalGroup)) continue;
+        if (fieldGroup(field, websiteAliases, urlRole) !== group) continue;
+      }
+      const value = field.value.reveal();
+      const errors = validateAssetEditorValues(rule.type, {
+        meta: {},
+        secret: { appOrWebsite: value },
+      });
+      if (!errors[websiteTarget] && isWebsiteUrl(value)) alternatives.add(field.id);
+    }
+    const [alternative] = alternatives;
+    if (alternatives.size !== 1 || !available.has(alternative)) return;
+
+    bindings[websiteTarget] = { kind: 'source', sourceFieldId: alternative };
+    const ipSourceOccupied = entryFields.some(
+      (field) => fieldGroup(field, rule.fields[ipTarget]) === group,
+    );
+    if (
+      !ipSourceOccupied &&
+      allowed.some((field) => field.source === ipTarget) &&
+      !validateAssetEditorValues(rule.type, { meta: {}, secret: { ipSource: ipValue } })[ipTarget]
+    ) {
+      bindings[ipTarget] = website;
+    }
+  }
+
   /** Put an email-shaped username in the email field when no email was supplied. */
   private bindEmailUsername(
     rule: AliasRule,
     fields: ImportedField[],
-    bindings: Record<string, { kind: 'source'; sourceFieldId: string }>,
+    bindings: SourceBindings,
   ): void {
     if (rule.type !== 'USER-PSWD' || bindings['secret.email']) return;
     const username = bindings['secret.username'];
