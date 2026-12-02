@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "nestjs-partner-export",
+  "title": "NestJS and PostgreSQL partner export",
+  "description": "Run a bounded TypeORM read and write using PostgreSQL credentials from a Protection Plan.",
+  "execution": "job",
+  "custody": "SafeKey Mobile or SafeKey Agent",
+  "fields": ["PostgreSQL username", "PostgreSQL password"],
+  "targets": {
+    "portable-linux": {
+      "description": "Run the NestJS API and worker on Linux with a local PostgreSQL container or a test database."
+    }
+  }
+}

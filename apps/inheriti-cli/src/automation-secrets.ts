@@ -48,12 +48,6 @@ export async function withAutomationSecrets<T>(
   const identity = automationIdentity(environment.INHERITI_AUTOMATION_PROVIDER);
   identity.validate(connectionId, audience, environment);
   const automationApiUrl = `${new URL(apiUrl).origin}/`;
-  const useAgent = environment.INHERITI_AUTOMATION_SAFEKEY_AGENT === '1';
-  const agentSdk = useAgent ? await import('@safetech/safekey-agent-sdk') : undefined;
-  if (agentSdk && (deployment === undefined ||
-      agentSdk.SafeKeyAgentDeployment.businessOrigin(deployment) !== new URL(automationApiUrl).origin)) {
-    throw new Error('automation_safekey_agent_environment_required');
-  }
   let jobId: string | undefined;
   let bearer: string | undefined;
   let expiresAt = 0;
@@ -75,12 +69,11 @@ export async function withAutomationSecrets<T>(
       throw new Error('automation_job_response_invalid');
     const expiry = Date.parse(value.expiresAt);
     if (!Number.isFinite(expiry) || expiry <= Date.now()) throw new Error('automation_job_response_invalid');
-    if (useAgent) {
-      if (typeof value.jobId !== 'string' || (jobId !== undefined && jobId !== value.jobId)) {
-        throw new Error('automation_job_response_invalid');
-      }
-      jobId = value.jobId;
+    if ((value.jobId !== undefined && (typeof value.jobId !== 'string' || !value.jobId)) ||
+        (jobId !== undefined && jobId !== value.jobId)) {
+      throw new Error('automation_job_response_invalid');
     }
+    jobId = value.jobId;
     bearer = value.sessionToken;
     expiresAt = expiry;
   };
@@ -95,26 +88,49 @@ export async function withAutomationSecrets<T>(
       return bearer;
     };
     const { createNodeAutomationRevealClient } = await import('@safetech/inheriti-elements-core/node-base');
-    const agentMaterialSource = agentSdk && jobId && deployment
-      ? new agentSdk.HttpAutomationAgentMaterialSource(deployment, jobId, getBearerToken, transport)
-      : undefined;
-    const clientOptions = { apiUrl: automationApiUrl, getBearerToken, transport, agentMaterialSource };
+    const clientOptions = { apiUrl: automationApiUrl, getBearerToken, transport };
     const client = createNodeAutomationRevealClient(clientOptions);
-    if (agentMaterialSource &&
-      (!('supportsAgentMaterialSource' in client) || client.supportsAgentMaterialSource !== true)) {
-      throw new Error('automation_safekey_agent_sdk_update_required');
-    }
     const context: SecretRevealContext = {
       keyOwner: 'Organisation',
       core: {
         getAccessToken: getBearerToken,
         getPlan: client.getPlan,
         async withReveal(planId, options, workReveal) {
+          const path = `automation/reveals/plans/${encodeURIComponent(planId)}/material/key-reference`;
+          const response = await transport(new URL(path, automationApiUrl), {
+            headers: { authorization: `Bearer ${await getBearerToken()}` }, signal: options.signal ?? null,
+          });
+          if (!response.ok) {
+            throw new Error([401, 403, 404].includes(response.status) ? 'automation_reveal_denied' : 'automation_custody_provider_request_failed');
+          }
+          const reference: unknown = await response.json();
+          if (!isRecord(reference) || reference.ok !== true || !isRecord(reference.result) || reference.result.planId !== planId) {
+            throw new Error('automation_custody_provider_invalid');
+          }
+          const { custodyProvider } = reference.result;
+          // Older Business APIs omit the provider and still enforce human relay authorization.
+          let revealClient = client;
+          if (custodyProvider === 'SAFEKEY_AGENT') {
+            const agentSdk = await import('@safetech/safekey-agent-sdk');
+            if (deployment === undefined || agentSdk.SafeKeyAgentDeployment.businessOrigin(deployment) !== new URL(automationApiUrl).origin) {
+              throw new Error('automation_safekey_agent_environment_required');
+            }
+            if (!jobId) throw new Error('automation_job_response_invalid');
+            revealClient = createNodeAutomationRevealClient({
+              ...clientOptions,
+              agentMaterialSource: new agentSdk.HttpAutomationAgentMaterialSource(deployment, jobId, getBearerToken, transport),
+            });
+            if (!('supportsAgentMaterialSource' in revealClient) || revealClient.supportsAgentMaterialSource !== true) {
+              throw new Error('automation_safekey_agent_sdk_update_required');
+            }
+          } else if (custodyProvider !== undefined && custodyProvider !== 'SAFEKEY_MOBILE') {
+            throw new Error('automation_custody_provider_invalid');
+          }
           if ('operationContext' in options && options.operationContext !== undefined
-            && (!('supportsOperationContext' in client) || client.supportsOperationContext !== true)) {
+            && (!('supportsOperationContext' in revealClient) || revealClient.supportsOperationContext !== true)) {
             throw new Error('automation_context_sdk_update_required');
           }
-          const reveal = await client.openReveal(planId, options);
+          const reveal = await revealClient.openReveal(planId, options);
           const result = await workReveal(reveal).catch(async (error: unknown) => {
             await reveal.close(options.signal?.aborted ? 'CANCELED' : 'ERROR');
             throw error;

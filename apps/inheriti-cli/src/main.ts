@@ -23,6 +23,7 @@ import { automationManage, automationMetadata, automationRuntimeInstructions, au
 import { automationRuntimeImage } from './commands/automation-runtime-image.js';
 import { automationSetup } from './commands/automation-setup.js';
 import { automationStatus } from './commands/automation-status.js';
+import { automationExamples } from './commands/automation-examples.js';
 import { githubAutomationCreate } from './commands/github-automation-setup.js';
 import { pairAwsAutomationService } from './commands/automation-pair-aws.js';
 import { pairEc2AutomationInstance } from './commands/automation-pair-ec2.js';
@@ -66,7 +67,12 @@ export async function run(
   // Printing a script needs no configuration, and must work before the CLI is ever configured.
   if (command === 'setup') return await setup(rest, environmentVariables, terminal);
   if (command === 'completion') return printCompletionScript(terminal, rest[0]);
-  if (command === '__complete' && (rest.length <= 1 || rest[0] === 'safekey-agent'))
+  if (command === 'automations' && rest[0] === 'examples') {
+    const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+    return await automationExamples(rest.slice(1), terminal, version);
+  }
+  if (command === '__complete' && (rest.length <= 1 || rest[0] === 'safekey-agent' ||
+      (rest[0] === 'automations' && (rest.length === 2 || rest[1] === 'examples'))))
     return await completeWords(undefined, terminal, rest, environmentVariables);
   const managesAgentInBusiness = command === 'safekey-agent' && ['enroll', 'install', 'plan'].includes(rest[0] ?? '');
   if (command === 'safekey-agent' && !managesAgentInBusiness) return await SafeKeyAgentCommand.execute(rest, terminal,
@@ -314,6 +320,7 @@ if (isEntrypoint) {
       }
     }
   } else if (argv[0] && argv[0] !== '__skill-install' && argv[0] !== 'skill' &&
+      !(argv[0] === 'automations' && argv[1] === 'examples') &&
       !['--help', 'help', '--version', 'version', 'completion', '__complete', 'setup', 'safekey-agent'].includes(argv[0])) {
     await installSkill(fileURLToPath(new URL('..', import.meta.url)), process.env, terminal, [], true);
   }

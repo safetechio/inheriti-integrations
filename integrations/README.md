@@ -49,6 +49,8 @@ does not prevent the recipient from writing files or sending credentials elsewhe
 
 ## Integrations
 
+Discover automation examples with `inheriti automations examples list`. The CLI reads the public repository at the current `main` commit. Use `show EXAMPLE --json` to review the guide and revision, then `init EXAMPLE --target TARGET --ref COMMIT DIRECTORY` to copy that exact starter into a new directory. See the [example contribution guidance](./examples/AGENTS.md).
+
 - [GitHub Actions](./github-actions/README.md)
 - [AWS EC2 and SSM](./aws/ec2-ssm/README.md)
 - [AWS ECS](./aws/ecs/README.md)

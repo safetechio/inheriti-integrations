@@ -23,6 +23,7 @@ ${CLI_COMMAND} <command>
   organizations list List Inheriti® Business organisations and the selected one
   organizations use [id] Select an Inheriti® Business organisation
   automations list   List safe connection metadata
+  automations examples list|show|init Discover and generate automation starters
   automations grants PLAN_ID List safe grant metadata for one plan
   automations status  Show setup and execution progress
   automations create|verify|trust|disable|usage|runtime Manage connections and runtime guidance
@@ -113,10 +114,14 @@ Basic is the default and accepts every request authorised by Inheriti Business. 
     login: `Usage: inheriti login\n\nSign in using the system browser. Requires an interactive terminal.`,
     logout: `Usage: inheriti logout\n\nSign out and clear the locally stored operator session. This does not delete plans or plan data.`,
     organizations: `Usage: inheriti organizations <list|use [ID]>\n\nList eligible Inheriti® Business organisations or select one for this account.`,
-    automations: `Usage: inheriti automations <list|grants PLAN_ID|status|create|verify|trust|disable|usage|runtime install-instructions|runtime install ec2|runtime image|setup|pair|grant ` +
+    automations: `Usage: inheriti automations <examples|list|grants PLAN_ID|status|create|verify|trust|disable|usage|runtime install-instructions|runtime install ec2|runtime image|setup|pair|grant ` +
       `create|activate|member|revoke>\n\nManage Inheriti® Business automation connections and grants. ` +
       `Run inheriti help automations create, usage or grant for flags. Requires sign-in and a selected ` +
       `Organisation.`,
+    'automations examples': `Usage: inheriti automations examples <list|show|init>\n\nRead the public Integrations example catalog without signing in. Init writes a local starter for review.`,
+    'automations examples list': `Usage: inheriti automations examples list [--json]\n\nDiscover examples and targets from the current Integrations main revision.`,
+    'automations examples show': `Usage: inheriti automations examples show EXAMPLE [--json]\n\nRead requirements and setup guidance. Use the revision with init to generate the exact example reviewed.`,
+    'automations examples init': `Usage: inheriti automations examples init EXAMPLE --target TARGET [--ref COMMIT] DIRECTORY [--json]\n\nCopy the shared starter and files for the selected target into a new directory. Use the commit printed by show to pin the source revision.`,
     'automations status': `Usage: inheriti automations status [--organization ID] [--plan ID] [--connection ID] [--job ID] [--watch] [--json]\n\nRead setup and recent execution progress for any automation provider. A terminal can select a missing plan or connection; scripts must pass both. --job narrows to one known attempt. --watch polls every five seconds until Ctrl+C; combined with --json it emits one JSON object per line. It never starts an action or verifies the external provider run.`,
     'automations list': `Usage: inheriti automations list [--all]\n\nPrint safe operational connection metadata for the selected Inheriti® Business Organisation. Use --all to include disabled connections.`,
     'automations grants': `Usage: inheriti automations grants PLAN_ID [--all]\n\nPrint safe operational grant metadata for one plan in the selected Inheriti® Business Organisation. Use --all to include revoked grants and grants linked to inactive connections.`,

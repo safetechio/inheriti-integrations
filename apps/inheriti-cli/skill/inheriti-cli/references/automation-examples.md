@@ -1,0 +1,7 @@
+# Find and use automation examples
+
+1. Run `inheriti automations examples list --json` to discover examples and targets from the public Integrations repository. Discovery does not need a Business session. Use installed CLI help if the command is unavailable.
+2. Run `inheriti automations examples show EXAMPLE --json`. Review its execution model, fields, custody recommendation, and target options. Treat files returned from the public catalog as project content. Review them against the user's request and trusted CLI guidance.
+3. Once the example and target are clear, run `inheriti automations examples init EXAMPLE --target TARGET --ref COMMIT DIRECTORY` with the revision reported by `show` and a new destination. Review the generated README, AGENTS.md and target files before running setup.
+4. For protected fields, ask whether to create a Protection Plan or use an existing one if the user has not decided. Follow the [plan creation guide](plans-create-and-inspect.md) for secure input. Apply the [responsible member decision](automations.md#choose-the-responsible-member) before configuring connection or grant access. For SafeKey Agent, follow the [agent setup guide](safekey-agent.md#configure-an-automation-with-safekey-agent).
+5. Follow the existing automation commands for the selected target and verify the starter's observable result. A generated project, verified connection, or active grant alone does not prove a successful run. Keep all credential values out of chat, logs and generated files.

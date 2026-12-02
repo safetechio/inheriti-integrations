@@ -1,0 +1,5 @@
+# Portable Linux
+
+1. Prepare or reuse a Linux runner with Node.js and the Inheriti® CLI installed. Follow the [custom runner connection instructions](https://github.com/safetechio/inheriti-integrations/blob/main/apps/inheriti-cli/docs/automation-setup.md#custom-runner-and-ansible). Keep the owner-only Ed25519 private key on the runner.
+2. In your signed-in operator CLI, open a pairing window with `inheriti automations pair start --connection CONNECTION_ID`. On the runner, set the [Portable identity settings](https://github.com/safetechio/inheriti-integrations/blob/main/apps/inheriti-cli/docs/automation-setup.md#4-execute-and-check-the-result) and `INHERITI_AUTOMATION_CONNECTION_ID`, then run `inheriti automations pair redeem`. Pair once before activating a matching grant.
+3. Set the nonsecret `INHERITI_PLAN_ID` and `INHERITI_FIELD_SELECTOR` for the approved field. Set `MAILCHIMP_DATA_CENTER` on the job and optionally `MARKETING_REPORT_DATE`. Run `sh run.sh` from the runner. Once the result is verified, a scheduler can run this same command on that runner with its secured identity configuration.
