@@ -743,6 +743,7 @@ export function AssetReviewQueue({
               sourceNames={sources}
               assetNames={assetNames}
               reviewAssets={assets}
+              resolveSourceValue={resolveSourceValue}
               onReviewMapping={inspectRelatedAsset}
               onFieldResult={handleCoverageFieldResult}
               fieldOperations={preservation.fieldOperations}

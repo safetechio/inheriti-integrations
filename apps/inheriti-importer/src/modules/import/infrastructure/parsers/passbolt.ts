@@ -107,7 +107,7 @@ class PassboltParser {
       !['username', 'password', 'secret', 'uri'].some((header) => headers.has(header))
     ) {
       throw new VaultFormatError(
-        'Unsupported CSV headers. Import a Passbolt CSV export with Name and credential columns, or a 1Password CSV export.',
+        'Unsupported CSV headers. Import a Passbolt, 1Password, or Dashlane credentials CSV export.',
       );
     }
 

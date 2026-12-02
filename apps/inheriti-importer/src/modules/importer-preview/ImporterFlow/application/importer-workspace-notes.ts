@@ -24,7 +24,7 @@ export interface PreservationChoices {
 }
 
 const defaultNoteDestination = 'asset-notes';
-const nativeNotesKinds = new Set(['onepassword', 'keepass', 'passbolt']);
+const nativeNotesKinds = new Set(['onepassword', 'keepass', 'passbolt', 'dashlane']);
 
 export function nativeNotes(session: ImportSession, nodeId: string): ImportedField | undefined {
   const node = session.nodesById[nodeId];

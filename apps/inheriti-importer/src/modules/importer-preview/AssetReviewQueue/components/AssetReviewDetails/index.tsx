@@ -10,13 +10,14 @@ import {
   theme,
 } from '@main-components';
 import type { SourceCoverage } from '@modules/mapping/application/source-coverage';
-import type { ReviewAsset } from '../../types';
+import type { AssetReviewQueueProps, ReviewAsset } from '../../types';
 import {
   assetSourceFieldRows,
   selectableSourceFields,
   sourceFieldDisplayName,
 } from '../../source-field-coverage';
 import { getAssetReviewIssues } from '../../asset-review-issues';
+import { ProtectedSourceValue } from '../ProtectedSourceValue';
 import { SourceFieldResolver } from '../SourceFieldResolver';
 import { SourceFieldPicker } from '../SourceFieldPicker';
 import { FieldIssueBadge, unassignedFieldIssue } from '../FieldIssueBadge';
@@ -30,6 +31,7 @@ export function AssetReviewDetails({
   coverage,
   sourceFields,
   siblings,
+  resolveSourceValue,
   operations,
   onFieldResult,
   onExcludeFields,
@@ -40,6 +42,7 @@ export function AssetReviewDetails({
   coverage?: SourceCoverage;
   sourceFields: SourceCoverage['fields'];
   siblings: ReviewAsset[];
+  resolveSourceValue?: AssetReviewQueueProps['resolveSourceValue'];
   operations?: FieldOperationControls;
   onFieldResult?: (result: FieldOperationResult) => void;
   onExcludeFields?: ImportReviewControls['onExcludeFields'];
@@ -102,6 +105,7 @@ export function AssetReviewDetails({
             {mappingIssues.map(([key, { message, sourceId }]) => {
               const source = sourceFields.find(({ id }) => id === sourceId);
               const field = schema.find(({ key: target }) => target === key);
+              const label = source ? sourceFieldDisplayName(source.name) : (field?.label ?? 'Asset fields');
               const missing =
                 !sourceId &&
                 (field?.required ||
@@ -124,9 +128,18 @@ export function AssetReviewDetails({
                     gap="s"
                     flexWrap="wrap"
                   >
-                    <Text variant="bodySmall" semibold>
-                      {source ? sourceFieldDisplayName(source.name) : (field?.label ?? 'Asset fields')}
-                    </Text>
+                    <Box flex={1} minWidth={0}>
+                      <ProtectedSourceValue
+                        key={source?.id}
+                        fieldLabel={label}
+                        sourceFieldId={source?.id}
+                        resolveSourceValue={resolveSourceValue}
+                      >
+                        <Text variant="bodySmall" semibold style={{ flexShrink: 1 }}>
+                          {label}
+                        </Text>
+                      </ProtectedSourceValue>
+                    </Box>
                     <FieldIssueBadge
                       label={missing ? 'Missing field' : 'Invalid mapping'}
                       reason={message}
@@ -205,9 +218,17 @@ export function AssetReviewDetails({
                   gap="s"
                   flexWrap="wrap"
                 >
-                  <Text variant="bodySmall" semibold>
-                    {name}
-                  </Text>
+                  <Box flex={1} minWidth={0}>
+                    <ProtectedSourceValue
+                      fieldLabel={name}
+                      sourceFieldId={sourceFields.find((field) => field.id === id)?.id}
+                      resolveSourceValue={resolveSourceValue}
+                    >
+                      <Text variant="bodySmall" semibold style={{ flexShrink: 1 }}>
+                        {name}
+                      </Text>
+                    </ProtectedSourceValue>
+                  </Box>
                   <FieldIssueBadge {...unassignedFieldIssue} />
                 </Box>
                 <Text variant="bodySmall" color="gray">
@@ -254,6 +275,7 @@ export function AssetReviewDetails({
             asset={asset}
             fields={sourceFields}
             siblings={siblings}
+            resolveSourceValue={resolveSourceValue}
             operations={operations}
             title={title}
             issueFieldIds={issueCount ? new Set(unresolved.map(({ id }) => id)) : undefined}

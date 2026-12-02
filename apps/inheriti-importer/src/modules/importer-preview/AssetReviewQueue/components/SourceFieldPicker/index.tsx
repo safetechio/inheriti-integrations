@@ -52,7 +52,12 @@ export function SourceFieldPicker({
             <Text variant="bodySmall" color="gray" style={{ fontSize: 11 }}>
               source
             </Text>
-            <Text variant="bodySmall" semibold className="asset-source-field-label">
+            <Text
+              variant="bodySmall"
+              style={compactWhenUnmapped ? { fontSize: 12, lineHeight: 16 } : undefined}
+              semibold
+              className="asset-source-field-label"
+            >
               {field.sourceFieldName ? sourceFieldDisplayName(field.sourceFieldName) : '—'}
             </Text>
           </Box>

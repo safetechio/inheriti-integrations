@@ -109,6 +109,7 @@ export const Inspector = memo(function Inspector({
                   coverage={coverage}
                   sourceFields={sourceFields}
                   siblings={siblings}
+                  resolveSourceValue={resolveSourceValue}
                   operations={fieldOperations}
                   onFieldResult={onFieldResult}
                   onExcludeFields={onExcludeFields}

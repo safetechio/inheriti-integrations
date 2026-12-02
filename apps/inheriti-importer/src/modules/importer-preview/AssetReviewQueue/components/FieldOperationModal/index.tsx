@@ -21,7 +21,7 @@ import type {
 import { applySelectedFieldLayout } from '../../selected-field-layout';
 import { useModalSelectionShortcuts } from '../../hooks/use-modal-selection-shortcuts';
 import { useReviewSelection } from '../../hooks/use-review-selection';
-import { hasIncludedSchemaField, type ReviewAsset } from '../../types';
+import { hasIncludedSchemaField, type AssetReviewQueueProps, type ReviewAsset } from '../../types';
 import { FieldOperationGroupEditor } from '../FieldOperationGroupEditor';
 import { CompactEntryRow } from './components/CompactEntryRow';
 import { OperationErrors } from './components/OperationErrors';
@@ -51,6 +51,7 @@ export function FieldOperationModal({
   fields,
   targets,
   sourceNames,
+  resolveSourceValue,
   operations,
   onDismiss,
   onResult,
@@ -59,6 +60,7 @@ export function FieldOperationModal({
   fields: SourceCoverageField[];
   targets: ReviewAsset[];
   sourceNames?: ReadonlyMap<string, string>;
+  resolveSourceValue?: AssetReviewQueueProps['resolveSourceValue'];
   operations: FieldOperationControls;
   onDismiss: () => void;
   onResult: (result: FieldOperationResult) => void;
@@ -192,6 +194,8 @@ export function FieldOperationModal({
         assetTypes={assetTypes}
         schemaFields={schemaFields.filter(({ key }) => !occupiedKeys.has(key))}
         fields={groupFields}
+        previewAsset={assetsById.get(group.id)}
+        resolveSourceValue={resolveSourceValue}
         reservedSourceIds={reservedSourceIds}
         move={action === 'move'}
         fixedType={action === 'plain-text'}

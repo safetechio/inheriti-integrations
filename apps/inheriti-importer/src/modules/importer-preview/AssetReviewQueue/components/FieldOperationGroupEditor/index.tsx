@@ -1,15 +1,20 @@
 import { Box, Button, FormSelect, FormTextInput, Text } from '@main-components';
 import { getAssetTypeDisplayName } from '@modules/_shared/domain/asset-type-display-name';
 import type { SourceCoverageField } from '@modules/mapping/application/source-coverage';
+import { sourceFieldDisplayName } from '../../source-field-coverage';
 import type { FieldOperationGroup } from '../../field-operations';
-import type { ReviewAssetField } from '../../types';
+import type { AssetReviewQueueProps, ReviewAsset, ReviewAssetField } from '../../types';
 import { AssetTypeIcon } from '../AssetTypeIcon';
+import { readPlainTextSources } from '../PlainTextEditor';
+import { ProtectedSourceValue } from '../ProtectedSourceValue';
 import { SourceFieldPicker } from '../SourceFieldPicker';
 import { ProtectedTextFieldPicker } from './components/ProtectedTextFieldPicker';
 
 export function FieldOperationGroupEditor({
   group,
   fields,
+  previewAsset,
+  resolveSourceValue,
   reservedSourceIds,
   onChange,
   onRemove,
@@ -20,6 +25,8 @@ export function FieldOperationGroupEditor({
 }: {
   group: FieldOperationGroup;
   fields: SourceCoverageField[];
+  previewAsset?: ReviewAsset;
+  resolveSourceValue?: AssetReviewQueueProps['resolveSourceValue'];
   reservedSourceIds: ReadonlySet<string>;
   onChange: (group: FieldOperationGroup) => void;
   onRemove?: () => void;
@@ -40,6 +47,21 @@ export function FieldOperationGroupEditor({
     : textBinding
       ? [textBinding]
       : [];
+  const readProtectedText = () => {
+    const sourceId = previewAsset?.schemaFields?.find(({ key }) => key === 'secret.text')?.sourceFieldId;
+    if (sourceId) return resolveSourceValue?.(sourceId)?.reveal();
+    if (previewAsset?.plainTextSources?.length)
+      return readPlainTextSources(previewAsset.plainTextSources, resolveSourceValue);
+
+    const sources = fields
+      .filter(({ id }) => selectedTextIds.includes(id))
+      .map(({ id, name }) => ({ id, name: sourceFieldDisplayName(name) }));
+    if (sources.length === 1) {
+      const value = resolveSourceValue?.(sources[0].id)?.reveal();
+      return value?.trim() ? value : readPlainTextSources(sources, resolveSourceValue);
+    }
+    return readPlainTextSources(sources, resolveSourceValue);
+  };
   const candidates = fields.map(({ id, name }) => ({ id, name, length: 1 }));
   const availableFor = (key: string) => {
     const used = new Set(reservedSourceIds);
@@ -100,14 +122,26 @@ export function FieldOperationGroupEditor({
         </Box>
       )}
       {group.type === 'PLAIN-TEXT' ? (
-        <ProtectedTextFieldPicker
-          fields={fields}
-          availableFields={availableFor('secret.text').filter(
-            ({ id }) => !reservedSourceIds.has(id),
-          )}
-          selectedIds={selectedTextIds}
-          onChange={(ids) => setBinding('secret.text', ids)}
-        />
+        <>
+          <ProtectedTextFieldPicker
+            fields={fields}
+            availableFields={availableFor('secret.text').filter(
+              ({ id }) => !reservedSourceIds.has(id),
+            )}
+            selectedIds={selectedTextIds}
+            onChange={(ids) => setBinding('secret.text', ids)}
+          />
+          {selectedTextIds.length && resolveSourceValue ? (
+            <Box gap="xs" className="asset-schema-secret-region">
+              <Text variant="importerFieldLabel">Plain text secret</Text>
+              <ProtectedSourceValue
+                key={JSON.stringify(selectedTextIds)}
+                fieldLabel="Plain text secret"
+                readValue={readProtectedText}
+              />
+            </Box>
+          ) : null}
+        </>
       ) : (
         schemaFields
           .filter(({ key }) => key.startsWith('secret.'))
@@ -115,11 +149,25 @@ export function FieldOperationGroupEditor({
             const binding = group.fieldBindings[field.key];
             const sourceFieldId = typeof binding === 'string' ? binding : undefined;
             return (
-              <Box key={field.key} gap="xs">
-                <Text variant="importerFieldLabel">
-                  {field.label}
-                  {field.required ? ' *' : ''}
-                </Text>
+              <Box key={field.key} gap="xs" className="asset-schema-field-row">
+                <Box
+                  gap="xs"
+                  className={sourceFieldId && resolveSourceValue ? 'asset-schema-secret-region' : undefined}
+                >
+                  <Text variant="importerFieldLabel">
+                    {field.label}
+                    {field.required ? ' *' : ''}
+                  </Text>
+                  {sourceFieldId && resolveSourceValue ? (
+                    <ProtectedSourceValue
+                      key={sourceFieldId}
+                      fieldLabel={field.label}
+                      sourceFieldId={sourceFieldId}
+                      missing={field.candidates?.find(({ id }) => id === sourceFieldId)?.length === 0}
+                      resolveSourceValue={resolveSourceValue}
+                    />
+                  ) : null}
+                </Box>
                 <SourceFieldPicker
                   field={{
                     ...field,
