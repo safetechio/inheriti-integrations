@@ -95,7 +95,7 @@
 }
 .asset-review-source-label {
   display: grid;
-  flex: 1 1 auto;
+  flex: 1 1 130px;
   min-width: 0;
   gap: 4px;
   color: var(--gray);
@@ -115,6 +115,8 @@
   width: 100%;
 }
 .asset-review-search {
+  flex: 1 1 220px;
+  min-width: 0;
   gap: 6px;
   min-height: 36px;
   padding: 0 8px;
@@ -122,7 +124,8 @@
   border-radius: var(--importer-radius-control);
 }
 .asset-review-search input {
-  min-width: 150px;
+  flex: 1 1 0;
+  min-width: 0;
   border: 0;
   outline: none;
   background: transparent;
@@ -550,10 +553,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.asset-review-surface:has(.importer-review-preservation) .asset-review-source-label {
-  flex-basis: 0;
-}
-
 .asset-review-issues-trigger {
   display: inline-flex;
   align-items: center;
