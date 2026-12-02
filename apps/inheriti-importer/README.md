@@ -24,6 +24,13 @@ Export passwords with secrets from Passbolt. JSON can contain a resource array, 
 
 Dedicated notes from KeePass, 1Password, and Passbolt fill **Notes or guidelines**, including on Plain Text fallbacks that also contain a secret value. These notes are asset metadata, so review them before staging. Notes found inside secret payloads stay in protected Plain Text assets for review.
 
+### Dashlane `credentials.csv`
+
+Import the credentials CSV from a Dashlane export. The importer reads the title, username,
+password, URL, full note and category. Additional usernames, OTP fields when present, and other
+nonempty columns remain available for review. Categories are shown as groups, and login notes use
+the same **Notes or guidelines** destination as other password manager imports.
+
 ### Kubernetes `.yaml`, `.yml`, or `.json`
 
 Import `Secret` and `ConfigMap` resources as individual entries. The importer reads single objects, `List` objects with `items`, and multi-document YAML. Resource name becomes the title and namespace becomes the group. It reads `data`, `stringData`, and `binaryData`; text base64 values are decoded, and binary values are retained as base64 extra fields. Recognized keys such as username, password, URL, and notes fill standard fields; other keys become extra fields. Docker registry secrets also map the first registry's URL, username, and password.

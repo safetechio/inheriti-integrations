@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Box, Button, FormTextarea, Text } from '@main-components';
-import type { ReviewAsset } from '../types';
-import type { AssetReviewQueueProps } from '../types';
+import type { AssetReviewQueueProps, ReviewAsset, ReviewAssetSourceCandidate } from '../types';
+
+export function readPlainTextSources(
+  sources: readonly ReviewAssetSourceCandidate[] | undefined,
+  resolveSourceValue: AssetReviewQueueProps['resolveSourceValue'],
+): string | undefined {
+  return sources
+    ?.flatMap(({ id, name }) => {
+      const source = resolveSourceValue?.(id);
+      return source && !source.isEmpty ? [`${name}: ${source.reveal()}`] : [];
+    })
+    .join('\n');
+}
 
 export function PlainTextEditor({
   asset,
@@ -62,16 +73,9 @@ export function PlainTextEditor({
     }
     setValue(
       asset.plainTextValue?.reveal() ??
-        (selectedSource
-          ? resolveSourceValue?.(selectedSource.id)?.reveal()
-          : asset.plainTextSources
-              ?.flatMap((source) => {
-                const sourceValue = resolveSourceValue?.(source.id);
-                return !sourceValue || sourceValue.isEmpty
-                  ? []
-                  : [`${source.name}: ${sourceValue.reveal()}`];
-              })
-              .join('\n')) ??
+        (textField?.sourceFieldId
+          ? resolveSourceValue?.(textField.sourceFieldId)?.reveal()
+          : readPlainTextSources(asset.plainTextSources, resolveSourceValue)) ??
         '',
     );
     setRevealed(true);

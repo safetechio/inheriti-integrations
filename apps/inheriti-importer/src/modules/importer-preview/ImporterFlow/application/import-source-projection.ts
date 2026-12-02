@@ -6,6 +6,7 @@ const formatLabels: Record<VaultSourceKind, string> = {
   keepass: 'KeePass',
   onepassword: '1Password',
   passbolt: 'Passbolt',
+  dashlane: 'Dashlane',
   kubernetes: 'Kubernetes',
   vault: 'Vault',
   dotenv: 'dotenv',

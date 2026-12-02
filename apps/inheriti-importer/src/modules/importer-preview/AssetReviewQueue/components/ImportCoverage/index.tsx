@@ -23,7 +23,7 @@ import {
   theme,
 } from '@main-components';
 import { getAssetFieldDisplayName } from '@modules/_shared/domain/asset-field-display-name';
-import type { ReviewAsset, ReviewBatchResult } from '../../types';
+import type { AssetReviewQueueProps, ReviewAsset, ReviewBatchResult } from '../../types';
 import {
   canMapFields,
   fieldExclusionResult,
@@ -34,6 +34,7 @@ import {
 } from '../../field-operations';
 import { FieldOperationModal } from '../FieldOperationModal';
 import { FieldSelectionActions } from '../FieldSelectionActions';
+import { ProtectedSourceValue } from '../ProtectedSourceValue';
 import { FieldIssueBadge, unassignedFieldIssue } from '../FieldIssueBadge';
 import { SourceFilter } from './components/SourceFilter';
 import type { SourceCoverage as Coverage } from '@modules/mapping/application/source-coverage';
@@ -101,6 +102,7 @@ export function ImportCoverage({
   sourceNames,
   assetNames,
   reviewAssets,
+  resolveSourceValue,
   fieldOperations,
   onExcludeFields,
   onReviewMapping,
@@ -112,6 +114,7 @@ export function ImportCoverage({
   sourceNames: ReadonlyMap<string, string>;
   assetNames: ReadonlyMap<string, string>;
   reviewAssets?: ReviewAsset[];
+  resolveSourceValue?: AssetReviewQueueProps['resolveSourceValue'];
   onFieldResult?: (result: FieldOperationResult) => void;
   onReviewMapping?: (asset: ReviewAsset) => void;
   fieldOperations?: FieldOperationControls;
@@ -575,6 +578,7 @@ export function ImportCoverage({
           fields={selectedFields}
           targets={reviewAssets ?? []}
           sourceNames={sources}
+          resolveSourceValue={resolveSourceValue}
           operations={fieldOperations}
           onDismiss={() => {
             setPreview(undefined);
@@ -734,13 +738,26 @@ export function ImportCoverage({
                           reviewing &&
                           'actionable' in detail &&
                           detail.actionable &&
-                          (event.ctrlKey || event.metaKey || event.shiftKey)
+                          (event.ctrlKey || event.metaKey || event.shiftKey) &&
+                          !(event.target as Element).closest('button, [role="button"]')
                         )
                           selection.toggle(detail.id, event.shiftKey);
                       }}
                     >
                       {reviewing ? (
-                        <Box width={18} style={{ flexShrink: 0, paddingTop: 1 }}>
+                        <Box
+                          width={18}
+                          minHeight={
+                            hasAssetContext && resolveSourceValue
+                              ? theme.importer.controls.smallHeight
+                              : undefined
+                          }
+                          justifyContent="center"
+                          style={{
+                            flexShrink: 0,
+                            paddingTop: hasAssetContext && resolveSourceValue ? 0 : 1,
+                          }}
+                        >
                           {'actionable' in detail && detail.actionable ? (
                             <Checkbox
                               aria-label={`${detail.name} from ${detail.source}`}
@@ -752,9 +769,15 @@ export function ImportCoverage({
                         </Box>
                       ) : null}
                       <Box flex={1} minWidth={0} gap="xxs">
-                        <Text variant="bodySmall" semibold>
-                          {detail.name}
-                        </Text>
+                        <ProtectedSourceValue
+                          fieldLabel={detail.name}
+                          sourceFieldId={'issue' in detail && detail.issue ? detail.id : undefined}
+                          resolveSourceValue={resolveSourceValue}
+                        >
+                          <Text variant="bodySmall" semibold style={{ flexShrink: 1 }}>
+                            {detail.name}
+                          </Text>
+                        </ProtectedSourceValue>
                         <Box
                           ref={(element) =>
                             element?.setAttribute('title', element.textContent ?? '')

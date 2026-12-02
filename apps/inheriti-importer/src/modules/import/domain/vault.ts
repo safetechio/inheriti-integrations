@@ -1,7 +1,7 @@
 import type { ImportDiagnostic } from './import-diagnostic';
 
 export type VaultSourceKind =
-  'keepass' | 'passbolt' | 'kubernetes' | 'vault' | 'dotenv' | 'cloud' | 'onepassword';
+  'keepass' | 'passbolt' | 'kubernetes' | 'vault' | 'dotenv' | 'cloud' | 'onepassword' | 'dashlane';
 
 export type ImportSourceHints = {
   sourceKind?: VaultSourceKind;

@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
+import { readFile } from 'node:fs/promises';
 import { useState } from 'react';
+import { VaultFileImportParser } from '@modules/import/infrastructure/vault-file-import-parser';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createEmptyImportSession, SensitiveValue } from '@modules/import/domain/import-model';
@@ -1092,9 +1094,12 @@ it('reserves assigned source IDs within a group without treating equal labels as
 
 it('keeps structured group identity stable through type, name, and source edits', () => {
   const fieldOperations = controls();
+  const value = 'synthetic API key value';
+  const resolveSourceValue = vi.fn((_sourceId: string) => new SensitiveValue(value));
   render(
     <AssetReviewQueue
       assets={[origin]}
+      resolveSourceValue={resolveSourceValue}
       preservation={{ coverage, noteSources: [], fieldOperations }}
     />,
   );
@@ -1106,6 +1111,7 @@ it('keeps structured group identity stable through type, name, and source edits'
     target: { value: 'API-KEY' },
   });
   expect(dialog.getByText('API key *')).toBeTruthy();
+  expect(dialog.queryByRole('button', { name: /^Reveal/ })).toBeNull();
   expect(dialog.getByRole('button', { name: 'Confirm' }).hasAttribute('disabled')).toBe(true);
   fireEvent.change(dialog.getByRole('textbox', { name: 'Asset name' }), {
     target: { value: 'Manual key' },
@@ -1123,11 +1129,19 @@ it('keeps structured group identity stable through type, name, and source edits'
     },
   ]);
   expect(dialog.getByRole('button', { name: 'Confirm' }).hasAttribute('disabled')).toBe(false);
+  expect(resolveSourceValue).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole('button', { name: 'Reveal API key value' }));
+  expect(dialog.getByText(value)).toBeTruthy();
+  expect(resolveSourceValue).toHaveBeenCalledWith('device');
+  fireEvent.click(dialog.getByRole('button', { name: 'Exclude API key field from this Asset' }));
+  expect(dialog.queryByText(value)).toBeNull();
 });
 
 it('maps fields within the current asset without overriding existing mappings', () => {
   const sibling = { ...origin, id: 'sibling', name: 'Same-entry account' };
   const fieldOperations = controls();
+  const value = 'synthetic mapped password';
+  const resolveSourceValue = vi.fn((_sourceId: string) => new SensitiveValue(value));
   const mapped = {
     ...updated,
     createdAssetIds: [],
@@ -1151,6 +1165,7 @@ it('maps fields within the current asset without overriding existing mappings', 
   render(
     <AssetReviewQueue
       assets={[origin, sibling]}
+      resolveSourceValue={resolveSourceValue}
       preservation={{ coverage, noteSources: [], fieldOperations }}
     />,
   );
@@ -1178,11 +1193,45 @@ it('maps fields within the current asset without overriding existing mappings', 
   fireEvent.click(dialog.getByRole('button', { name: 'Map Password to Device' }));
   expect(dialog.getByText('1/1 field mapped')).toBeTruthy();
   expect(dialog.getByRole('button', { name: 'Change Password source field' })).toBeTruthy();
+  expect(dialog.queryByText(value)).toBeNull();
+  expect(resolveSourceValue).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole('button', { name: 'Reveal Password value' }));
+  expect(dialog.getByText(value)).toBeTruthy();
+  expect(resolveSourceValue).toHaveBeenCalledWith('device');
+  expect(fieldOperations.commit).not.toHaveBeenCalled();
   fireEvent.click(dialog.getByRole('button', { name: 'Save mappings' }));
   expect(fieldOperations.commit).toHaveBeenCalledOnce();
   const password = screen.getByText('Password *').closest<HTMLElement>('[data-review-field]')!;
   expect(password.classList.contains('asset-review-field-highlight')).toBe(true);
   expect(document.activeElement).toBe(password);
+});
+
+it('reveals one issue field by source ID without changing the selection', () => {
+  const value = 'https://example.test/recovery';
+  const resolveSourceValue = vi.fn((_sourceId: string) => new SensitiveValue(value));
+  render(
+    <AssetReviewQueue
+      assets={[origin]}
+      resolveSourceValue={resolveSourceValue}
+      preservation={{ coverage, noteSources: [], fieldOperations: controls() }}
+    />,
+  );
+  const issues = openFields();
+  const recoveryToggles = issues.getAllByRole('button', { name: 'Reveal Recovery value' });
+  expect(issues.queryByText(value)).toBeNull();
+  expect(resolveSourceValue).not.toHaveBeenCalled();
+
+  fireEvent.click(recoveryToggles[1], { ctrlKey: true });
+  expect(resolveSourceValue).toHaveBeenCalledWith('r2');
+  expect(resolveSourceValue.mock.calls.every(([id]) => id === 'r2')).toBe(true);
+  expect(issues.getByText(value)).toBeTruthy();
+  expect(issues.getByText('0 selected')).toBeTruthy();
+  fireEvent.click(issues.getByRole('button', { name: 'Hide Recovery value' }));
+  expect(issues.queryByText(value)).toBeNull();
+
+  fireEvent.click(issues.getByRole('button', { name: 'Reveal Device value' }));
+  fireEvent.click(issues.getByRole('button', { name: 'Close Primary account — Issues' }));
+  expect(openFields().queryByText(value)).toBeNull();
 });
 
 it('keeps included Plain Text fields out of Issues and Select all', () => {
@@ -1211,6 +1260,91 @@ it('keeps included Plain Text fields out of Issues and Select all', () => {
   expect(fieldOperations.preview).toHaveBeenLastCalledWith(
     expect.objectContaining({ fieldIds: ['r1', 'r2'] }),
   );
+});
+
+it('reveals values on demand in the global Fields with issues dialog', () => {
+  const value = 'https://example.test/device';
+  const resolveSourceValue = vi.fn((_sourceId: string) => new SensitiveValue(value));
+  render(
+    <AssetReviewQueue
+      assets={[origin]}
+      resolveSourceValue={resolveSourceValue}
+      preservation={{ coverage, noteSources: [], fieldOperations: controls() }}
+    />,
+  );
+  const openGlobalIssues = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'View source field details' }));
+    return within(screen.getByRole('dialog', { name: 'Fields with issues' }));
+  };
+
+  const issues = openGlobalIssues();
+  expect(issues.queryByText(value)).toBeNull();
+  expect(resolveSourceValue).not.toHaveBeenCalled();
+  expect(issues.queryByRole('button', { name: 'Reveal Excluded value' })).toBeNull();
+  fireEvent.click(issues.getByRole('button', { name: 'Reveal Device value' }), { ctrlKey: true });
+  expect(issues.getByText(value)).toBeTruthy();
+  expect(issues.getByText('0 selected')).toBeTruthy();
+  expect(resolveSourceValue.mock.calls.every(([id]) => id === 'device')).toBe(true);
+
+  fireEvent.click(issues.getByRole('button', { name: 'Close Fields with issues' }));
+  expect(openGlobalIssues().queryByText(value)).toBeNull();
+});
+
+it.each(['asset', 'global'])('reveals the complete Plain Text preview in Create assets from %s Issues', (entry) => {
+  const resolveSourceValue = vi.fn((id: string) => new SensitiveValue(`synthetic ${id} value`));
+  const fieldOperations = controls();
+  fieldOperations.preview.mockImplementation((request) => ({
+    ...makePreview(request),
+    assets: [{
+      ...created,
+      id: 'entry:ASSET-operation-0',
+      plainTextSources: [
+        { id: 'r1', name: 'Recovery' },
+        { id: 'device', name: 'Device' },
+      ],
+    }],
+    entries: request.entries?.map((item) => ({
+      ...item,
+      nodeId: 'entry',
+      sourceId: 'file',
+      name: origin.name,
+    })),
+  }));
+  render(
+    <AssetReviewQueue
+      assets={[origin]}
+      sourceFiles={[{ id: 'file', name: 'Alpha' }]}
+      resolveSourceValue={resolveSourceValue}
+      preservation={{ coverage, noteSources: [], fieldOperations }}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole('button', {
+      name: entry === 'asset' ? 'View asset issues' : 'View source field details',
+    }),
+  );
+  const issues = within(
+    screen.getByRole('dialog', {
+      name: entry === 'asset' ? 'Primary account — Issues' : 'Fields with issues',
+    }),
+  );
+  fireEvent.click(issues.getByRole('checkbox', { name: /^(Select Device|Device from Alpha)$/ }));
+  fireEvent.click(issues.getAllByRole('checkbox', { name: /^(Select Recovery|Recovery from Alpha)$/ })[0]);
+  fireEvent.click(issues.getByRole('button', { name: 'Create assets' }));
+
+  const draft = within(screen.getByRole('dialog', { name: 'Create assets' }));
+  const preview = within(draft.getByText('Plain text secret').closest<HTMLElement>('.asset-schema-secret-region')!);
+  expect(preview.getByText('•••••••')).toBeTruthy();
+  expect(draft.queryByRole('button', { name: 'Reveal Device value' })).toBeNull();
+  expect(resolveSourceValue).not.toHaveBeenCalled();
+  const previewCalls = fieldOperations.preview.mock.calls.length;
+  fireEvent.click(preview.getByRole('button', { name: 'Reveal Plain text secret value' }));
+  expect(preview.getByText('Recovery: synthetic r1 value Device: synthetic device value')).toBeTruthy();
+  expect(resolveSourceValue.mock.calls).toEqual([['r1'], ['device']]);
+  expect(fieldOperations.preview).toHaveBeenCalledTimes(previewCalls);
+  expect(fieldOperations.commit).not.toHaveBeenCalled();
+  fireEvent.click(preview.getByRole('button', { name: 'Hide Plain text secret value' }));
+  expect(preview.getByText('•••••••')).toBeTruthy();
 });
 
 it('keeps proposed fields out of the review organization and exclusion choices', () => {
@@ -1286,4 +1420,61 @@ it('opens included fields directly for plain text assets with only parser warnin
   expect(fields.getByText(/These fields are already included in this asset/)).toBeTruthy();
   expect(fields.getByRole('checkbox', { name: 'Select Access: PIN' })).toBeTruthy();
   expect(fields.queryByText('Unassigned field')).toBeNull();
+});
+
+it('previews the protected text for the nested KeePass fixture from global Issues', async () => {
+  const fileName = 'Northstar-Commerce-Nested-Vault-DEMO.kdbx';
+  const bytes = await readFile(`tests/fixtures/sample-imports/realistic/${fileName}`);
+  const parsed = await new VaultFileImportParser().parse({
+    fileName,
+    data: Uint8Array.from(bytes).buffer,
+    secrets: { password: 'demo-password' },
+  });
+  const session = createEmptyImportSession('northstar');
+  session.sources = [parsed.source];
+  session.rootNodeIds = parsed.nodes.filter(({ parentNodeId }) => parentNodeId === null).map(({ id }) => id);
+  session.nodesById = Object.fromEntries(parsed.nodes.map((node) => [node.id, node]));
+  session.fieldsById = Object.fromEntries(parsed.fields.map((field) => [field.id, field]));
+  function Workspace() {
+    const [state, setState] = useState(createEmptyWorkspace);
+    const workspace = useImporterWorkspace(session, state, setState);
+    return (
+      <AssetReviewQueue
+        assets={workspace.assets}
+        sourceFiles={[{ id: parsed.source.id, name: fileName }]}
+        resolveSourceValue={workspace.resolveSourceValue}
+        preservation={{
+          coverage: workspace.coverage,
+          noteSources: workspace.noteSources,
+          fieldOperations: workspace.fieldOperations,
+        }}
+      />
+    );
+  }
+  render(<Workspace />);
+  fireEvent.click(screen.getByRole('button', { name: 'View source field details' }));
+  const issues = within(screen.getByRole('dialog', { name: 'Fields with issues' }));
+  fireEvent.click(issues.getByRole('checkbox', { name: /^Escalation queue from / }));
+  fireEvent.click(issues.getByRole('checkbox', { name: /^Recovery contact from / }));
+  fireEvent.click(issues.getByRole('button', { name: 'Create assets' }));
+
+  const draft = within(screen.getByRole('dialog', { name: 'Create assets' }));
+  expect(draft.getByRole('button', { name: 'Confirm' }).hasAttribute('disabled')).toBe(false);
+  const previewCard = draft.getByText('Plain text secret').closest<HTMLElement>('.asset-schema-secret-region')!;
+  const preview = within(previewCard);
+  expect(preview.getByText('•••••••')).toBeTruthy();
+  expect(draft.queryByRole('button', { name: 'Reveal Escalation queue value' })).toBeNull();
+  const reveal = preview.getByRole('button', { name: 'Reveal Plain text secret value' });
+  fireEvent.click(reveal);
+  const entry = parsed.nodes.find(({ name }) => name === 'Gateway failover operator')!;
+  const sourceFields = entry.fieldIds
+    .map((id) => session.fieldsById[id])
+    .filter(({ name }) => /^(extra:)?(Escalation queue|Recovery contact)$/i.test(name));
+  expect(sourceFields).toHaveLength(2);
+  const expected = sourceFields
+    .map(({ name, value }) => `${name.replace(/^extra:/i, '')}: ${value.reveal()}`)
+    .join('\n');
+  expect(previewCard.textContent?.includes(expected)).toBe(true);
+  fireEvent.click(preview.getByRole('button', { name: 'Hide Plain text secret value' }));
+  expect(previewCard.textContent?.includes(expected)).toBe(false);
 });

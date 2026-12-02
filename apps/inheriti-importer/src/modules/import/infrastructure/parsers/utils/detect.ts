@@ -1,3 +1,4 @@
+import { isDashlaneCsv } from '../dashlane';
 import { detectZipContent } from './onepassword-zip';
 import { isOnePasswordCsv } from './onepassword-csv';
 import { parseAllDocuments } from 'yaml';
@@ -22,6 +23,7 @@ export function detectVaultKind(fileName: string, data: ArrayBuffer): VaultSourc
   if (zip) throw new VaultFormatError('Unsupported ZIP archive. Import a 1Password 1PUX export.');
   const text = decodeText(data);
   if (isOnePasswordCsv(text)) return 'onepassword';
+  if (isDashlaneCsv(text)) return 'dashlane';
   const json = tryParseJson(text);
 
   if (looksLikeKubernetes(text, json)) return 'kubernetes';

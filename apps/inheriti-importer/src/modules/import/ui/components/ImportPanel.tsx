@@ -188,6 +188,9 @@ export function ImportPanel({
             <SourceCard kind="passbolt" title="Passbolt" heading="JSON or CSV export">
               Use Passbolt’s password export. Secrets in the file become editable entries.
             </SourceCard>
+            <SourceCard kind="dashlane" title="Dashlane" heading="Credentials CSV">
+              Import logins from the credentials.csv file in the Dashlane export.
+            </SourceCard>
             <SourceCard kind="kubernetes" title="Kubernetes" heading="Secret YAML / JSON">
               kubectl get secret -o yaml (or json). Opaque, TLS, dockerconfig, and ConfigMaps.
             </SourceCard>

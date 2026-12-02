@@ -1,5 +1,6 @@
 import { detectVaultKind } from './utils/detect';
 import { parseCloud } from './cloud';
+import { parseDashlaneCsv } from './dashlane';
 import { parseDotenv } from './dotenv';
 import { parseKeepass } from './keepass';
 import { parseKubernetes } from './kubernetes';
@@ -25,6 +26,7 @@ export async function parseVaultFile(
     if (kind === 'passbolt') return parsePassbolt(data, fileName);
     if (kind === 'kubernetes') return parseKubernetes(data, fileName);
     if (kind === 'vault') return parseVault(data, fileName);
+    if (kind === 'dashlane') return parseDashlaneCsv(data, fileName);
     if (kind === 'dotenv') return parseDotenv(data, fileName);
     if (kind === 'cloud') return parseCloud(data, fileName);
     if (kind === 'onepassword') return parseOnePassword(data, fileName);

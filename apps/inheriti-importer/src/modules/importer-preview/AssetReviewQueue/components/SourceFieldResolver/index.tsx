@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { BaseModal, Box, Button, Checkbox, Icon, Text, Tooltip, theme } from '@main-components';
 import { useMarqueeSelection } from '@modules/_shared/ui/hooks/use-marquee-selection';
 import type { SourceCoverageField } from '@modules/mapping/application/source-coverage';
-import type { ReviewAsset } from '../../types';
+import type { AssetReviewQueueProps, ReviewAsset } from '../../types';
 import type { ImportReviewControls } from '../../import-review-controls';
 import {
   canMapFields,
@@ -22,12 +22,14 @@ import { useModalSelectionShortcuts } from '../../hooks/use-modal-selection-shor
 import { useReviewSelection } from '../../hooks/use-review-selection';
 import { FieldOperationModal } from '../FieldOperationModal';
 import { FieldSelectionActions } from '../FieldSelectionActions';
+import { ProtectedSourceValue } from '../ProtectedSourceValue';
 import { FieldIssueBadge, unassignedFieldIssue } from '../FieldIssueBadge';
 
 export function SourceFieldResolver({
   asset,
   fields,
   siblings,
+  resolveSourceValue,
   operations,
   title,
   issueFieldIds,
@@ -40,6 +42,7 @@ export function SourceFieldResolver({
   asset: ReviewAsset;
   fields: SourceCoverageField[];
   siblings: ReviewAsset[];
+  resolveSourceValue?: AssetReviewQueueProps['resolveSourceValue'];
   operations: FieldOperationControls;
   title: string;
   issueFieldIds?: ReadonlySet<string>;
@@ -121,6 +124,7 @@ export function SourceFieldResolver({
         initialPreview={preview}
         fields={fields.filter(({ id }) => preview.request.fieldIds.includes(id))}
         targets={[asset]}
+        resolveSourceValue={resolveSourceValue}
         operations={operations}
         onDismiss={onDismiss}
         onResult={onResult}
@@ -248,7 +252,10 @@ export function SourceFieldResolver({
                 borderColor="gray10"
                 borderRadius="s"
                 onClick={(event: React.MouseEvent) => {
-                  if (event.shiftKey || event.ctrlKey || event.metaKey)
+                  if (
+                    (event.shiftKey || event.ctrlKey || event.metaKey) &&
+                    !(event.target as Element).closest('[role="button"]')
+                  )
                     selection.toggle(row.field.id, event.shiftKey);
                 }}
               >
@@ -261,9 +268,20 @@ export function SourceFieldResolver({
                   />
                 </Box>
                 <Box flex={1} minWidth={0}>
-                  <Text variant="bodySmall" semibold className="asset-source-field-label">
-                    {sourceFieldDisplayName(row.field.name)}
-                  </Text>
+                  <ProtectedSourceValue
+                    fieldLabel={sourceFieldDisplayName(row.field.name)}
+                    sourceFieldId={issueFieldIds && row.field.id}
+                    resolveSourceValue={resolveSourceValue}
+                  >
+                    <Text
+                      variant="bodySmall"
+                      semibold
+                      className="asset-source-field-label"
+                      style={{ flexShrink: 1 }}
+                    >
+                      {sourceFieldDisplayName(row.field.name)}
+                    </Text>
+                  </ProtectedSourceValue>
                 </Box>
                 {row.pending ? <FieldIssueBadge {...unassignedFieldIssue} /> : null}
               </Box>
