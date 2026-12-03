@@ -3,6 +3,7 @@ import { BlockchainInput } from './asset-inputs/BlockchainInput.jsx';
 import { WalletInput } from './asset-inputs/WalletInput.jsx';
 import { SecretInput } from './asset-inputs/SecretInput.jsx';
 import { AdditionalNotesInput } from './asset-inputs/AdditionalNotesInput.jsx';
+import { TotpFields } from './asset-inputs/TotpFields.jsx';
 import { isMedia } from '../asset-input.js';
 
 export function AssetFields({ definition, form, messages, update, updateField, disabled }) {
@@ -14,6 +15,11 @@ export function AssetFields({ definition, form, messages, update, updateField, d
       <AdditionalNotesInput form={form} messages={messages} updateField={updateField} disabled={disabled} />
     </>;
   }
+
+  if (definition.id === 'TOTP') return <>
+    <TotpFields fields={form.fields} updateField={updateField} disabled={disabled} />
+    <AdditionalNotesInput form={form} messages={messages} updateField={updateField} disabled={disabled} />
+  </>;
 
   return <>
     {definition.fields.filter((field) => field !== 'customBlockchain' && field !== 'customWallet').map((field) => {

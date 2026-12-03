@@ -1,5 +1,5 @@
 import { quickPlanAssetCatalog } from './quick-plan.js';
-import type { LocalSource } from './local-plan-assistant.js';
+import type { LocalSource, SourceReference } from './local-plan-assistant.js';
 
 export const localPlanInputLimits = { message: 4_000, file: 8_000, fileBytes: 16_384, total: 8_000 } as const;
 
@@ -62,8 +62,8 @@ export class LocalPlanSources {
     }
   }
 
-  secretValues(): string[] {
-    return sourceValues(this.values);
+  secretValues(excluded?: ReadonlySet<string>): string[] {
+    return sourceValues(this.values, excluded);
   }
 }
 
@@ -213,9 +213,14 @@ function parseLocalTextSource(id: string, text: string): LocalSource {
   return { id, kind: 'message', text };
 }
 
-const sourceValues = (sources: readonly LocalSource[]) => sources.flatMap((source) => {
-  if (source.kind === 'fields') return Object.values(source.fields);
-  const values: string[] = quotedLocalValueSpans(source).map(({ start, end }) => source.text.slice(start, end));
+const sourceValues = (sources: readonly LocalSource[], excluded?: ReadonlySet<string>) => sources.flatMap((source) => {
+  const sourceId = source.id;
+  const protectedRef = (ref: SourceReference) => !excluded?.has(JSON.stringify(ref));
+  if (source.kind === 'fields') return Object.entries(source.fields).flatMap(([key, value]) =>
+    protectedRef({ sourceId, key }) ? [value] : []);
+  const values = quotedLocalValueSpans(source)
+    .filter(({ start, end }) => protectedRef({ sourceId, start, end }))
+    .map(({ start, end }) => source.text.slice(start, end));
   const pattern = /\b(?:password|passphrase|secret|secreto|contraseña|contrasena|token|api[_ -]?key|recovery[_ -]?code|c[oó]digo de recuperaci[oó]n)\b\s*(?::|=|\bes\b|\bis\b)\s*["']?([^\s,;"']{4,})/giu;
   for (const match of source.text.matchAll(pattern)) values.push(match[1]!);
   return values;

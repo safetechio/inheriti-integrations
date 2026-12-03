@@ -26,6 +26,23 @@ afterEach(() => {
 });
 
 describe('buildStagedAssetInput', () => {
+  it('stages all TOTP fields and serializes numeric settings for encrypted transport', () => {
+    expect(buildStagedAssetInput({
+      id: 'totp-1',
+      type: 'TOTP',
+      meta: { name: 'Authenticator' },
+      secret: { secret: 'JBSWY3DPEHPK3PXP', period: 45, digits: 8, algorithm: 'SHA256' },
+    })).toEqual({
+      id: 'totp-1', type: 'TOTP', title: 'Authenticator',
+      fields: [
+        { fieldId: 'secret.secret', value: 'JBSWY3DPEHPK3PXP' },
+        { fieldId: 'secret.period', value: '45' },
+        { fieldId: 'secret.digits', value: '8' },
+        { fieldId: 'secret.algorithm', value: 'SHA256' },
+      ],
+    });
+  });
+
   it('emits indexed seed words for lodash set reassembly', () => {
     const input = buildStagedAssetInput({
       id: 'seed-1',

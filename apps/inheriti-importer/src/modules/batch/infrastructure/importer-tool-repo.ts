@@ -118,8 +118,7 @@ export async function wrapFieldValue(
  * `modules/plans/domain/asset-materializer.ts` already uses when binding
  * source fields. Array entries use numeric path segments, which the promotion
  * side's lodash `set` reassembles as arrays. Every leaf value is stringified: the promotion side must
- * parse `meta.isMedia` back to a boolean and leave every other leaf as a
- * string.
+ * restore typed fields such as `meta.isMedia` and TOTP settings after reassembly.
  */
 function flattenToFields(
   bag: Record<string, unknown>,

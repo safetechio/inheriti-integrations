@@ -1,3 +1,4 @@
+import { TOTP_DEFAULTS, TOTP_MIN_PERIOD, TOTP_MAX_PERIOD } from '@safetech/inheriti-core-sdk/node';
 import type { LocalPlanClarification, LocalPlanDraft } from './local-plan-assistant.js';
 import type { LocalPlanHints } from './local-plan-assistant.js';
 import { localPlanSuggestionTimeoutMs } from './local-plan-assistant.js';
@@ -44,8 +45,17 @@ const assetIcon = (type: string) => `<span class="fa-icon" aria-hidden="true">&#
 function reviewField(field: string, type: string, inputName: string, value?: string): string {
   const present = value !== undefined;
   const id = `field-${inputName.replace(/[^a-z0-9]/giu, '-')}`;
-  const input = `<textarea id="${id}" name="${escape(inputName)}" rows="${type === 'PLAIN-TEXT' ? 5 : 2}" autocomplete="off" ${localPlanFieldMaxLength(field, type) ? `maxlength="${localPlanFieldMaxLength(field, type)}"` : ''}></textarea>`;
+  const input = type === 'TOTP' ? renderTotpInput(field, id, inputName)
+    : `<textarea id="${id}" name="${escape(inputName)}" rows="${type === 'PLAIN-TEXT' ? 5 : 2}" autocomplete="off" ${localPlanFieldMaxLength(field, type) ? `maxlength="${localPlanFieldMaxLength(field, type)}"` : ''}></textarea>`;
   return `<div class="asset-field">${present ? `<strong>${escape(fieldName(field))}</strong><div class="asset-field-actions"><button class="field-link" type="button" data-toggle-field="view" aria-controls="view-${id}" aria-expanded="false">${icon('eye')} Show value</button><button class="field-link" type="button" data-toggle-field="edit" aria-controls="edit-${id}" aria-expanded="false">${icon('pen')} Replace value</button></div><code id="view-${id}" class="field-panel" data-field-panel="view" hidden>${escape(value)}</code><div id="edit-${id}" class="field-panel" data-field-panel="edit" hidden><label for="${id}">New value</label>${input}</div>` : `<label for="${id}">${escape(fieldName(field))}</label>${input}`}</div>`;
+}
+
+function renderTotpInput(field: string, id: string, name: string): string {
+  const attributes = `id="${id}" name="${escape(name)}" autocomplete="off"`;
+  if (field === 'secret') return `<input ${attributes} type="password">`;
+  if (field === 'period') return `<input ${attributes} type="number" min="${TOTP_MIN_PERIOD}" max="${TOTP_MAX_PERIOD}" step="1" placeholder="${TOTP_DEFAULTS.period}">`;
+  if (field === 'digits') return `<select ${attributes}><option value="">Use default (6 digits)</option><option value="6">6 digits</option><option value="8">8 digits</option></select>`;
+  return `<input ${attributes} list="totp-algorithms" placeholder="${TOTP_DEFAULTS.algorithm}">`;
 }
 
 function assetMagic(_index: number, type: string): string {
@@ -410,17 +420,25 @@ export function renderLocalPlanPage(options: LocalPlanPageOptions, message = '',
     <button class="cancel-link" type="submit">Cancel session</button>
   </form>
 </main>
+<datalist id="totp-algorithms"><option value="SHA1"><option value="SHA256"><option value="SHA512"></datalist>
 <script nonce="${options.scriptNonce}">
   ${planCreationVisualScript}
   ${localPlanSessionScript}
   let pending;
   const assetCatalog = ${JSON.stringify(quickPlanAssetCatalog.map(({ id, fields, iconName }) => ({ id, fields, name: assetName(id), icon: assetIconCodePoints[iconName] ?? icons.file })))};
   const fieldLabels = ${JSON.stringify(fieldLabels)};
+  const totpInputs = ${JSON.stringify(Object.fromEntries(['secret', 'period', 'digits', 'algorithm'].map(field => [field, renderTotpInput(field, 'FIELD_ID', 'FIELD_NAME')]))).replace(/</g, '\\u003c')};
   const makeManualField = (field, type, index) => {
     const inputName = index ? 'field:' + index + ':' + field : 'field:' + field;
     const label = fieldLabels[field] || field.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, char => char.toUpperCase());
     const row = document.createElement('div'); row.className = 'asset-field';
     const fieldLabel = document.createElement('label'); fieldLabel.htmlFor = 'field-' + index + '-' + field; fieldLabel.textContent = label;
+    if (type === 'TOTP') {
+      const template = document.createElement('template');
+      template.innerHTML = totpInputs[field].replace('FIELD_ID', fieldLabel.htmlFor).replace('FIELD_NAME', inputName);
+      row.append(fieldLabel, template.content);
+      return row;
+    }
     const input = document.createElement('textarea'); input.id = fieldLabel.htmlFor; input.name = inputName; input.rows = type === 'PLAIN-TEXT' ? 5 : 2; input.autocomplete = 'off';
     row.append(fieldLabel, input);
     return row;
@@ -469,7 +487,7 @@ export function renderLocalPlanPage(options: LocalPlanPageOptions, message = '',
       const suggestion = await response.json();
       if (suggestion.expiresAt) document.querySelector('main').dataset.sessionExpiresAt = String(suggestion.expiresAt);
       for (const [field, value] of Object.entries(suggestion.fields)) {
-        const input = [...card.querySelectorAll('textarea[name^="field:"]')].find((item) => item.name.endsWith(':' + field));
+        const input = [...card.querySelectorAll('[name^="field:"]')].find((item) => item.name.endsWith(':' + field));
         if (input && typeof value === 'string') {
           input.value = value;
           const row = input.closest('.asset-field');
@@ -562,9 +580,9 @@ export function renderLocalPlanPage(options: LocalPlanPageOptions, message = '',
     const body = new FormData(form);
     const action = event.submitter?.hasAttribute('data-manual') ? 'review' : body.get('action');
     const changingCard = action === 'choose' ? document.querySelector('#assetType')?.closest('.asset-card') : undefined;
-    const changingInputs = changingCard ? [...changingCard.querySelectorAll('textarea:not(:disabled)')] : [];
+    const changingInputs = changingCard ? [...changingCard.querySelectorAll('[name^="field:"]:not(:disabled)')] : [];
     if (changingCard) body.set('assetType', changingCard.querySelector('#assetType').value);
-    if (changingCard) for (const input of changingCard.querySelectorAll('textarea[name^="field:"]')) {
+    if (changingCard) for (const input of changingCard.querySelectorAll('[name^="field:"]')) {
       body.set(input.name, input.value || input.closest('.asset-field')?.querySelector('code')?.textContent || '');
     }
     if (action === 'review') body.set('action', 'review');
@@ -580,10 +598,10 @@ export function renderLocalPlanPage(options: LocalPlanPageOptions, message = '',
     form.closest('dialog')?.querySelector('.status')?.remove();
     if (action === 'create' && (form.elements.namedItem('manualAssetCount') || form.elements.namedItem('additionalAssetCount'))) {
       const cards = form.elements.namedItem('manualAssetCount') ? [...form.querySelectorAll('[data-manual-assets] .asset-card')] : [...form.querySelectorAll('[data-added-asset]')];
-      const missing = cards.find(card => ![...card.querySelectorAll('textarea[name^="field:"]')].some(input => input.value.trim()));
+      const missing = cards.find(card => ![...card.querySelectorAll('[name^="field:"]')].some(input => input.value.trim()));
       if (missing) {
         const notice = document.createElement('p'); notice.className = 'status'; notice.setAttribute('role', 'alert'); notice.textContent = 'Add at least one value to each asset.';
-        document.querySelector('main')?.prepend(notice); missing.querySelector('textarea[name^="field:"]')?.focus(); pending = undefined; return;
+        document.querySelector('main')?.prepend(notice); missing.querySelector('[name^="field:"]')?.focus(); pending = undefined; return;
       }
     }
     if (button) {

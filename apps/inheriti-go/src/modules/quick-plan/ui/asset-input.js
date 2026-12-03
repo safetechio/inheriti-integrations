@@ -1,4 +1,4 @@
-import { validateAssetForm } from './asset-form-rules.js';
+import { validateAssetForm, totpSettings } from './asset-form-rules.js';
 
 export async function buildAsset(input, definition) {
   validateAssetForm(input, definition);
@@ -8,6 +8,8 @@ export async function buildAsset(input, definition) {
   if (original?.code !== undefined) meta.code = original.code;
   if (original?.matchOrigins !== undefined) meta.matchOrigins = original.matchOrigins.slice();
   if (input.fields?.notes) meta.notes = input.fields.notes;
+
+  if (definition.id === 'TOTP') return { type: 'TOTP', meta, secret: totpSettings(input.fields) };
 
   if (isMedia(definition)) {
     const file = input.file;

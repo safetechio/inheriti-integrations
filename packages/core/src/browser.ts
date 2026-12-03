@@ -1,4 +1,5 @@
 import { createBrowserElementsClient, HttpElementsApiPort } from '@safetech/inheriti-client-sdk/browser';
+export { TOTP_DEFAULTS, TOTP_MIN_PERIOD, TOTP_MAX_PERIOD, generateTotpCode, normalizeTotpAlgorithm, normalizeTotpSecret, normalizeTotpSettings } from '@safetech/inheriti-core-sdk/core';
 import type { BrowserElementsClientOptions } from '@safetech/inheriti-client-sdk/browser';
 import type { DeclaredMasterKeySource, KeyVault, ListPlansInput, MasterKeyResolver, PlanDetail, PlanPage } from '@safetech/inheriti-client-sdk';
 import { ElementsIntegrationCore } from './index.js';

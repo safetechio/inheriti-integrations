@@ -20,6 +20,19 @@ function session(fields: Record<string, string>): ImportSession {
 }
 
 describe('materialiseAsset', () => {
+  it('materialises mapped TOTP fields as canonical typed settings and reports invalid rows', () => {
+    const fieldBindings = Object.fromEntries(['secret', 'period', 'digits', 'algorithm'].map((id) => [
+      `secret.${id}`, { kind: 'source' as const, sourceFieldId: id },
+    ]));
+    const draft: AssetDraft = { id: 'totp', type: 'TOTP', name: 'Authenticator', fieldBindings };
+    const values = { secret: 'jbswy3dpehpk3pxp', period: '45', digits: '8', algorithm: 'HMAC-SHA256' };
+    const result = materialiseAsset(draft, session(values));
+    expect(result.errors).toEqual([]);
+    expect(result.asset.secret).toEqual({ secret: 'JBSWY3DPEHPK3PXP', period: 45, digits: 8, algorithm: 'SHA256' });
+    expect(materialiseAsset(draft, session({ ...values, period: '0x1' })).errors[0]?.code).toBe('INVALID_VALUE');
+    expect(materialiseAsset(draft, session({ ...values, algorithm: 'MD5' })).errors[0]?.code).toBe('INVALID_VALUE');
+  });
+
   it('resolves source + literal bindings into a nested secret object', () => {
     const draft: AssetDraft = {
       id: 'a1',

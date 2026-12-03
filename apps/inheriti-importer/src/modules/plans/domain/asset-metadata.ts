@@ -1,4 +1,4 @@
-import { DataAssetDefinitionService } from '@safetech/inheriti-core-sdk/core';
+import { DataAssetDefinitionService, normalizeTotpSettings, TOTP_DEFAULTS } from '@safetech/inheriti-core-sdk/core';
 
 export type PlanAssetFieldInputKind =
   'text' | 'textarea' | 'email' | 'switch' | 'select' | 'date' | 'card-number' | 'word-list';
@@ -176,11 +176,29 @@ function validCard(value: string): boolean {
   return sum % 10 === 0;
 }
 
+export function normalizeImportedTotp(values: Record<string, unknown>) {
+  const period = importedWholeNumber(values.period ?? TOTP_DEFAULTS.period);
+  const digits = importedWholeNumber(values.digits ?? TOTP_DEFAULTS.digits);
+  return normalizeTotpSettings({
+    secret: values.secret,
+    algorithm: values.algorithm ?? TOTP_DEFAULTS.algorithm,
+    period,
+    digits,
+  });
+}
+
+function importedWholeNumber(value: unknown): unknown {
+  return typeof value === 'string' && /^[0-9]+$/.test(value.trim()) ? Number(value) : value;
+}
+
+export const invalidTotpMessage = 'Enter a valid Base32 key, expiry in seconds, 6 or 8 digits, and a supported algorithm (SHA-1, SHA-256 or SHA-512).';
+
 export function validateAssetEditorValues(
   type: string,
   values: AssetValidationValues,
 ): Record<string, string> {
   const errors: Record<string, string> = {};
+  if (type === 'TOTP' && !normalizeImportedTotp(values.secret)) errors['secret.secret'] = invalidTotpMessage;
   for (const [key, max] of Object.entries(maxLengths)) {
     if (!key.startsWith(`${type}.`)) continue;
     const source = key.slice(type.length + 1);

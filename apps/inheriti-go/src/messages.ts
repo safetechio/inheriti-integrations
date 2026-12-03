@@ -93,6 +93,7 @@ export const trayMessages = Object.freeze({
     'USER-PSWD': 'Account and password',
     'RECOVERY-CODE': 'Recovery code',
     'PIN-CODE': 'PIN code',
+    TOTP: 'TOTP',
     'API-KEY': 'API key',
     'PRIVATE-KEY': 'Private key',
     'SEED-PHRASE': 'Seed phrase',

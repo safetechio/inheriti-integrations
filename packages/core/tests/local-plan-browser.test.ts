@@ -40,7 +40,7 @@ const form = (html: string, action: string, extra = '') => `csrf=${/name="csrf" 
 
  describe('local plan browser', () => {
   it('has a bundled icon for every Core SDK asset type', () => {
-    expect(quickPlanAssetCatalog).toHaveLength(12);
+    expect(quickPlanAssetCatalog.map(({ id }) => id)).toContain('TOTP');
     for (const definition of quickPlanAssetCatalog) expect(assetIconCodePoints[definition.iconName]).toBeTypeOf('number');
   });
   it('returns 404 for missing font assets without closing the browser session', async () => {
@@ -244,6 +244,41 @@ const form = (html: string, action: string, extra = '') => `csrf=${/name="csrf" 
       await expect(result).resolves.toEqual({ id: 'created' });
       expect(calls).toBe(0);
       expect(created?.assets.map(asset => asset.secret)).toEqual([{ password: 'synthetic-password' }, { apiKey: 'synthetic-key' }]);
+    } finally { signal.abort(); }
+  });
+  it('creates TOTP through manual protected input and permits correction after validation', async () => {
+    let url = '';
+    const signal = new AbortController();
+    const created: unknown[] = [];
+    const result = runLocalPlanBrowser({
+      hints: { title: 'Recovery', assetTypes: ['TOTP'] },
+      model: { infer: async () => { throw new Error('Unexpected inference'); } },
+      create: async ({ asset }) => { created.push(asset); return { id: 'created' }; },
+      open: (value) => { url = value; },
+      signal: signal.signal,
+    });
+    void result.catch(() => {});
+    while (!url) await new Promise(resolve => setTimeout(resolve, 1));
+    const headers = { Origin: new URL(url).origin, 'Content-Type': 'application/x-www-form-urlencoded' };
+    try {
+      const initial = await (await fetch(url)).text();
+      const reviewed = await (await fetch(url, { method: 'POST', headers, body: form(initial, 'review') })).text();
+      expect(reviewed).toContain('name="field:secret" autocomplete="off" type="password"');
+      expect(reviewed).toContain('name="field:period" autocomplete="off" type="number"');
+      const submit = (algorithm: string) => fetch(url, { method: 'POST', headers, body: form(reviewed, 'create',
+        '&manualAssetCount=1&title=Recovery&name=Authenticator&type%3A0=TOTP&field%3Asecret=jbswy3dpehpk3pxp&field%3Aperiod=45&field%3Adigits=8&field%3Aalgorithm=' + algorithm) });
+      const invalid = await submit('MD5');
+      expect(invalid.status).toBe(400);
+      const rejection = await invalid.text();
+      expect(rejection).toContain('Enter a valid Base32 TOTP key');
+      expect(rejection).not.toContain('jbswy3dpehpk3pxp');
+      expect(created).toEqual([]);
+      expect((await submit('HMAC-SHA256')).status).toBe(200);
+      await expect(result).resolves.toEqual({ id: 'created' });
+      expect(created).toEqual([{
+        type: 'TOTP', meta: { name: 'Authenticator' },
+        secret: { secret: 'JBSWY3DPEHPK3PXP', period: 45, digits: 8, algorithm: 'SHA256' },
+      }]);
     } finally { signal.abort(); }
   });
   it('suggests fields inside a manual asset without creating a plan', async () => {

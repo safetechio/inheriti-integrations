@@ -2,7 +2,7 @@
 export const localPlanAssetLimit = 16;
 export const assetNames: Readonly<Record<string, string>> = {
   'PLAIN-TEXT': 'Plain text', 'USER-PSWD': 'Account and password', 'RECOVERY-CODE': 'Recovery code',
-  'PIN-CODE': 'PIN code', 'API-KEY': 'API key', 'PRIVATE-KEY': 'Private key', 'SEED-PHRASE': 'Seed phrase',
+  'PIN-CODE': 'PIN code', TOTP: 'TOTP', 'API-KEY': 'API key', 'PRIVATE-KEY': 'Private key', 'SEED-PHRASE': 'Seed phrase',
   'PAYMENT-CREDIT-CARD': 'Credit card', 'PAYMENT-DEBIT-CARD': 'Debit card', DOCUMENT: 'Document',
   IMAGE: 'Image', VIDEO: 'Video',
 };
@@ -10,6 +10,7 @@ export const fieldLabels: Readonly<Record<string, string>> = {
   appOrWebsite: 'App or website', ipSource: 'IP/source', email: 'Email address', apiKey: 'API key', deviceOrApp: 'Device or app',
   publicAddress: 'Public address', privateKey: 'Private key', accountNumber: 'Account number',
   cardHolderName: 'Cardholder name', clientId: 'Client ID', cardNumber: 'Card number', expiryDate: 'Expiry date',
+  secret: 'TOTP key', period: 'TOTP expiry (seconds)', digits: 'TOTP length', algorithm: 'Algorithm',
   pinCode: 'PIN code', mimeType: 'File type',
 };
 export const fieldMaxLengths: Readonly<Record<string, number>> = {

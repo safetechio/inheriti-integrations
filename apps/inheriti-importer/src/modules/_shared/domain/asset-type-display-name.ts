@@ -3,6 +3,7 @@ const ASSET_TYPE_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   'USER-PSWD': 'Username and Password',
   'RECOVERY-CODE': 'Recovery Code',
   'PIN-CODE': 'PIN Code',
+  TOTP: 'TOTP',
   'API-KEY': 'API Key',
   'PRIVATE-KEY': 'Private Key',
   'SEED-PHRASE': 'Seed Phrase',

@@ -16,6 +16,49 @@ const validateLocalPlanResponse = (value: unknown, sources: readonly LocalSource
 const confirmedLocalPlanInput = (draft: LocalPlanDraft, sources: readonly LocalSource[]) => LocalPlanDraftValue.from(draft, sources).confirm();
 
 describe('local plan assistant', () => {
+  it('converts confirmed TOTP field references into typed, normalized settings', () => {
+    const values = { secret: 'jbswy3dpehpk3pxp', period: '45', digits: '8', algorithm: 'HMAC-SHA256' };
+    const source = { id: 'local', kind: 'fields' as const, fields: values };
+    const fields = Object.fromEntries(Object.keys(values).map((field) => [field, { sourceId: source.id, key: field }]));
+    const draft = { title: 'Backup', asset: { type: 'TOTP', name: 'Authenticator', fields }, questions: [], unassignedSources: [] };
+    expect(confirmedLocalPlanInput(draft, [source]).asset.secret)
+      .toEqual({ secret: 'JBSWY3DPEHPK3PXP', period: 45, digits: 8, algorithm: 'SHA256' });
+    expect(() => confirmedLocalPlanInput(draft, [{ ...source, fields: { ...values, algorithm: 'MD5' } }]))
+      .toThrow('Enter a valid Base32 TOTP key');
+    for (const period of ['0x1e', '3e1']) {
+      expect(() => confirmedLocalPlanInput(draft, [{ ...source, fields: { ...values, period } }]))
+        .toThrow('Enter a valid Base32 TOTP key');
+    }
+  });
+
+  it('keeps the TOTP seed and other secrets out of metadata without blocking matching settings', () => {
+    const values = { secret: 'jbswy3dpehpk3pxp', period: '30', digits: '6', algorithm: 'SHA1' };
+    const source = { id: 'local', kind: 'fields' as const, fields: values };
+    const fields = Object.fromEntries(Object.keys(values).map((field) => [field, { sourceId: source.id, key: field }]));
+    const draft = { title: 'Microsoft 365', asset: { type: 'TOTP', name: 'Authenticator', fields }, questions: [], unassignedSources: [] };
+    expect(confirmedLocalPlanInput(draft, [source]).title).toBe('Microsoft 365');
+    expect(() => confirmedLocalPlanInput({ ...draft, title: 'Backup for JBSWY3DPEHPK3PXP' }, [source]))
+      .toThrow('Secret in plan metadata');
+    const pin = { id: 'unassigned', kind: 'fields' as const, fields: { pin: '6' } };
+    expect(() => confirmedLocalPlanInput(draft, [source, pin])).toThrow('Secret in plan metadata');
+    const credentials = { id: 'credential', kind: 'message' as const, text: 'password: SHA1' };
+    const labeledDraft = {
+      ...draft, title: 'Backup uses SHA1',
+      asset: { ...draft.asset, fields: { ...fields, algorithm: { sourceId: credentials.id, start: 10, end: 14 } } },
+    };
+    expect(() => confirmedLocalPlanInput(labeledDraft, [source, credentials])).toThrow('Secret in plan metadata');
+  });
+  it('blocks a normalized TOTP seed in a sibling asset name', () => {
+    const source = { id: 'local', kind: 'fields' as const, fields: { key: 'mzxw6ytboi======', note: 'synthetic note' } };
+    const totp = { type: 'TOTP', name: 'Authenticator', fields: { secret: { sourceId: 'local', key: 'key' } } };
+    const note = { type: 'PLAIN-TEXT', name: 'Notes', fields: { text: { sourceId: 'local', key: 'note' } } };
+    const draft = { title: 'Recovery', assets: [totp, note], questions: [], unassignedSources: [] };
+    expect(validateLocalPlanDraft(draft, [source]).assets).toHaveLength(2);
+    expect(() => validateLocalPlanDraft({
+      ...draft, assets: [{ ...note, name: 'Notes MZXW6YTBOI' }, totp],
+    }, [source])).toThrow('Secret in plan metadata');
+  });
+
   it('validates multiple model assets against distinct exact source references', () => {
     const source = { id: 'chat', kind: 'message' as const, text: 'password: "sample-one"\napiKey: "sample-two"' };
     const first = source.text.indexOf('sample-one');
