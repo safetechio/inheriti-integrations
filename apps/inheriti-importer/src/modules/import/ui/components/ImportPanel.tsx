@@ -112,19 +112,7 @@ export function ImportPanel({
   }, [openAndImport]);
 
   return (
-    <Box
-      className="empty-layout"
-      ref={surfaceRef}
-      style={{
-        flex: 1,
-        minHeight: 'calc(100vh - 64px)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        width: '100%',
-      }}
-    >
+    <Box className="empty-layout" ref={surfaceRef}>
       <Box
         className={`dropzone ${highlighted ? 'over' : ''}`}
         style={{
@@ -139,7 +127,6 @@ export function ImportPanel({
           borderStyle: highlighted ? 'dashed' : 'solid',
           borderWidth: 1,
           borderRadius: uiTheme.radii.l,
-          padding: uiTheme.spacing.xl,
           backgroundColor: uiTheme.colors.white,
           boxShadow: '0 18px 50px rgba(15, 16, 72, 0.08)',
         }}
@@ -148,12 +135,12 @@ export function ImportPanel({
           style={{
             display: 'flex',
             flexDirection: 'column',
-            gap: uiTheme.spacing.l,
+            gap: uiTheme.spacing.m,
             width: '100%',
             opacity: disabled ? 0.35 : 1,
           }}
         >
-          <Box alignItems="center" style={{ width: '100%', gap: uiTheme.spacing.l }}>
+          <Box alignItems="center" style={{ width: '100%', gap: uiTheme.spacing.s }}>
             <Text variant="heading1" className="dropzone-heading" color="primary150" align="center">
               Import. Review. Protect.
             </Text>
@@ -172,7 +159,6 @@ export function ImportPanel({
             className="source-grid"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
               gap: uiTheme.spacing.m,
               marginTop: 0,
               marginBottom: 0,
@@ -276,8 +262,6 @@ function SourceCard({
       className="source-card"
       gap="xs"
       style={{
-        minHeight: 150,
-        padding: uiTheme.spacing.m,
         borderColor: uiTheme.colors.gray10,
         borderWidth: 1,
         borderRadius: uiTheme.radii.m,
