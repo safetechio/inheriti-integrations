@@ -414,16 +414,22 @@ select:not([multiple]):not([size]) {
   border-top: 1px solid var(--line);
 }
 
-.empty-layout,
 .workspace {
   min-height: calc(100vh - 64px);
 }
 
+.app:has(> .empty-layout) {
+  height: 100vh;
+}
+
 .empty-layout {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 32px 24px;
+  justify-content: safe center;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--importer-stage-padding-block) 24px;
 }
 
 .sidebar,
@@ -720,10 +726,11 @@ tbody tr:hover td {
   -webkit-app-region: no-drag;
   display: flex !important;
   flex-direction: column !important;
+  flex-shrink: 0;
   align-items: stretch;
   border: 1px dashed var(--primary-50);
   border-radius: 24px;
-  padding: 48px 28px;
+  padding: 24px;
   text-align: center;
   background: #fff;
   max-width: 880px;
@@ -776,7 +783,7 @@ tbody tr:hover td {
 .source-grid {
   display: grid !important;
   width: 100%;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin: 32px 0 28px;
   text-align: left;
@@ -785,8 +792,7 @@ tbody tr:hover td {
 .source-card {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  min-height: 150px;
-  padding: 18px;
+  padding: var(--importer-card-padding);
   background: var(--primary-5);
 }
 
@@ -865,6 +871,24 @@ tbody tr:hover td {
 @media (max-width: 1280px) {
   .mapping-workspace {
     grid-template-columns: minmax(360px, 1fr) 380px;
+  }
+}
+
+@media (min-width: 900px) and (max-height: 805px) {
+  .dropzone {
+    padding-block: var(--importer-card-padding);
+  }
+
+  .source-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .source-card {
+    padding-block: var(--importer-compact-padding-block);
+  }
+
+  .source-card > :nth-child(2) {
+    margin: 0;
   }
 }
 

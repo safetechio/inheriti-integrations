@@ -74,6 +74,7 @@ function createWindow(electronDir) {
     height: 880,
     minWidth: 980,
     minHeight: 680,
+    show: false,
     backgroundColor: '#F8FBFF',
     title: windowTitle,
     icon: path.join(
@@ -94,6 +95,11 @@ function createWindow(electronDir) {
       // frame isn't painted until an unrelated input event wakes it up.
       backgroundThrottling: false,
     },
+  });
+
+  win.once('ready-to-show', () => {
+    win.maximize();
+    win.show();
   });
 
   win.webContents.on('page-title-updated', (event) => {
