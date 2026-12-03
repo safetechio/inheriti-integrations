@@ -23,7 +23,7 @@ export function ImportDiagnosticCard({
   occurrences = [],
 }: Pick<ImportDiagnosticGroup, 'kind' | 'count' | 'message'> &
   Partial<Pick<ImportDiagnosticGroup, 'code' | 'occurrences'>>) {
-  const { reason, outcome } = diagnosticExplanation(code, kind);
+  const explanation = diagnosticExplanation(code, kind);
   const category = importDiagnosticCategory({ code: code ?? '', kind });
   const detailsId = useId();
   const [expanded, setExpanded] = useState(false);
@@ -74,9 +74,11 @@ export function ImportDiagnosticCard({
       )}
       {expanded && (
         <Box nativeID={detailsId} alignSelf="stretch" gap="xs">
-          <Text variant="bodySmall" color="gray">
-            {reason} {outcome}
-          </Text>
+          {explanation && (
+            <Text variant="bodySmall" color="gray">
+              {explanation.reason} {explanation.outcome}
+            </Text>
+          )}
           <Box accessibilityRole="list" gap="xs">
             {occurrences
               .slice(start, start + pageSize)

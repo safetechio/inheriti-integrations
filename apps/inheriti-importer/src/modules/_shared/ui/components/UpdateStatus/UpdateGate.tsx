@@ -8,13 +8,7 @@ type Update = { id: string; version: string };
 export type UpdatePhase = 'checking' | 'required' | 'installing' | 'error' | 'finishing';
 
 export const VersionContext = createContext('');
-type ManualCheckStatus = 'checking' | 'current' | 'complete' | 'error';
-
-export const UpdateControlsContext = createContext<{
-  available: { open: () => void } | null;
-  check: () => void;
-  manualStatus: ManualCheckStatus | null;
-} | null>(null);
+export const UpdateControlsContext = createContext<{ id: string; open: () => void } | null>(null);
 
 const focusCheckCooldownMs = 30 * 1000;
 
@@ -62,6 +56,13 @@ export function UpdateRequiredScreen({
           : phase === 'finishing'
             ? 'Finish installing the update from the opened installer, then reopen Importer.'
             : message || 'The update could not be completed. Retry to continue.';
+  const primaryAction =
+    phase === 'required' && onInstall ? (
+      <Button title="Install and relaunch" onPress={onInstall} />
+    ) : phase === 'error' && onRetry ? (
+      <Button title="Retry update" onPress={onRetry} />
+    ) : null;
+
   return (
     <ModalPortal visible onRequestClose={onCancel}>
       <Box
@@ -94,11 +95,12 @@ export function UpdateRequiredScreen({
           <Text variant="bodyRegular" color="gray">
             {detail}
           </Text>
-          {onCancel ? <Button title="Keep working" variant="plain" onPress={onCancel} /> : null}
-          {phase === 'required' && onInstall ? (
-            <Button title="Install and relaunch" onPress={onInstall} />
+          {onCancel || primaryAction ? (
+            <Box flexDirection="row" flexWrap="wrap" justifyContent="flex-end" gap="s">
+              {onCancel ? <Button title="Keep working" variant="plain" onPress={onCancel} /> : null}
+              {primaryAction}
+            </Box>
           ) : null}
-          {phase === 'error' && onRetry ? <Button title="Retry update" onPress={onRetry} /> : null}
           {phase === 'finishing' && reopenError ? (
             <Text variant="bodyRegular" color="danger120">
               {reopenError}
@@ -135,15 +137,12 @@ export function UpdateGate({
   const [reopenError, setReopenError] = useState('');
   const requestRevision = useRef(0);
   const lastCheck = useRef(0);
-  const requestManualCheck = useRef<(() => void) | null>(null);
-  const [manualStatus, setManualStatus] = useState<ManualCheckStatus | null>(null);
 
   async function check() {
     const revision = ++requestRevision.current;
     setReady(false);
     setShowUpdate(false);
     setUpdate(null);
-    setManualStatus(null);
     lastCheck.current = Date.now();
     if (!updates) {
       setPhase('error');
@@ -177,7 +176,6 @@ export function UpdateGate({
     let active = true;
     let checking = false;
     let catalogChangedDuringCheck = false;
-    let manualCheck = false;
 
     async function refresh() {
       if (checking || !updates) return;
@@ -187,23 +185,15 @@ export function UpdateGate({
       try {
         const result = await updates.check();
         if (!active || revision !== requestRevision.current) return;
-        if (result.error) throw new Error(result.error);
+        if (result.error) return;
         setUpdate(result.update);
-        if (!catalogChangedDuringCheck) {
-          const status = result.update ? null : result.supported === false ? 'complete' : 'current';
-          if (manualCheck) setManualStatus(status);
-          else setManualStatus((previous) => previous === status ? previous : null);
-        }
       } catch {
-        if (active && revision === requestRevision.current && manualCheck && !catalogChangedDuringCheck)
-          setManualStatus('error');
+        // Keep the last confirmed result when the background check fails.
       } finally {
         checking = false;
         if (active && catalogChangedDuringCheck) {
           catalogChangedDuringCheck = false;
           void refresh();
-        } else {
-          manualCheck = false;
         }
       }
     }
@@ -212,11 +202,6 @@ export function UpdateGate({
       if (Date.now() - lastCheck.current >= focusCheckCooldownMs) void refresh();
     }
 
-    requestManualCheck.current = () => {
-      manualCheck = true;
-      setManualStatus('checking');
-      void refresh();
-    };
     const stopListening = updates.onChanged?.(() => {
       if (checking) catalogChangedDuringCheck = true;
       else void refresh();
@@ -225,16 +210,9 @@ export function UpdateGate({
     return () => {
       active = false;
       stopListening?.();
-      requestManualCheck.current = null;
       window.removeEventListener('focus', refreshOnFocus);
     };
   }, [ready, updates, showUpdate]);
-
-  useEffect(() => {
-    if (manualStatus !== 'current' && manualStatus !== 'complete') return;
-    const timer = window.setTimeout(() => setManualStatus(null), 1800);
-    return () => window.clearTimeout(timer);
-  }, [manualStatus]);
 
   async function install() {
     if (!updates || !update) return;
@@ -286,17 +264,13 @@ export function UpdateGate({
   return (
     <VersionContext.Provider value={version}>
       <UpdateControlsContext.Provider
-        value={ready ? {
-          available: update ? {
-            open: () => {
-              requestRevision.current += 1;
-              setManualStatus(null);
-              setPhase('required');
-              setShowUpdate(true);
-            },
-          } : null,
-          check: () => requestManualCheck.current?.(),
-          manualStatus,
+        value={ready && update ? {
+          id: update.id,
+          open: () => {
+            requestRevision.current += 1;
+            setPhase('required');
+            setShowUpdate(true);
+          },
         } : null}
       >
         {ready ? children : null}

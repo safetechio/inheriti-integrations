@@ -234,7 +234,20 @@ select:not([multiple]):not([size]) {
   max-width: 100%;
 }
 
-.importer-update-button { min-inline-size: 12rem; }
+.importer-update-notice {
+  border-radius: var(--importer-radius-control);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .importer-update-notice {
+    animation: importer-update-pulse 1.4s ease-out infinite;
+  }
+}
+
+@keyframes importer-update-pulse {
+  from { box-shadow: 0 0 0 0 var(--warning-50); }
+  60%, to { box-shadow: 0 0 0 5px transparent; }
+}
 
 .app-header-actions > * {
   max-width: 100%;
@@ -876,9 +889,13 @@ tbody tr:hover td {
   }
 }
 
-@media (min-width: 900px) and (max-height: 805px) {
+@media (min-width: 900px) and (max-height: 840px) {
+  .empty-layout {
+    padding-block: var(--importer-compact-padding-block);
+  }
+
   .dropzone {
-    padding-block: var(--importer-card-padding);
+    padding-block: var(--importer-section-gap);
   }
 
   .source-grid {

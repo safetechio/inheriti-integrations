@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { groupImportDiagnostics } from '@modules/import/domain/import-diagnostic';
+import { groupImportDiagnostics, noImportableFieldsCode } from '@modules/import/domain/import-diagnostic';
 import { createEmptyEntry } from '@modules/import/domain/vault';
 import { importSessionFromVaultState } from '@modules/import/infrastructure/stores/vault-session-adapter';
 import { initialVaultState, type VaultState } from '@modules/import/infrastructure/stores/vault-store';
@@ -16,15 +16,36 @@ afterEach(() => {
 });
 
 describe('source file status', () => {
-  it('shows the source entry count and explains entries with no fields', () => {
-    render(<FileRow file={{
+  it('keeps skipped entry details behind View warnings', () => {
+    const onViewWarnings = vi.fn();
+    const message = 'These entries had no readable data to import.';
+    const source: ImportFile = {
       name: 'vault.kdbx',
       format: 'KeePass',
-      status: 'imported',
+      status: 'warning',
       entries: 664,
-      emptyEntries: 1,
-    }} />);
-    expect(screen.getByText('664 source entries · 1 without importable fields')).toBeTruthy();
+      warnings: 1,
+      diagnostics: [{
+        code: noImportableFieldsCode,
+        kind: 'skipped',
+        message,
+        count: 1,
+        entryName: 'Archive login',
+        sourcePath: ['Operations', 'Entry 417 in source'],
+      }],
+    };
+    render(<SourceImportStatus files={[source]} onViewWarnings={onViewWarnings} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Warnings 1' }));
+    expect(screen.getByText('664 source entries')).toBeTruthy();
+    expect(screen.queryByText(/Archive login|entries skipped|importable fields/i)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'View warnings' }));
+    expect(onViewWarnings).toHaveBeenCalledWith(source);
+    render(<SourceWarningsModal file={source} onDismiss={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'View details (1)' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getAllByText(message)).toHaveLength(1);
+    expect(dialog.getByText('Archive login')).toBeTruthy();
+    expect(dialog.queryByText(/no usable fields/i)).toBeNull();
   });
 
   it('offers optional details for a source with warnings', () => {

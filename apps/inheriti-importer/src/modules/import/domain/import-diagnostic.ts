@@ -9,6 +9,8 @@ export interface ImportDiagnostic {
   sourcePath?: string[];
 }
 
+export const noImportableFieldsCode = 'entry-without-importable-fields';
+
 const sourceMetadataCodes = new Set([
   'onepassword-container-metadata',
   'onepassword-item-metadata',

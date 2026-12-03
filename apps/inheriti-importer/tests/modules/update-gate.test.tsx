@@ -139,6 +139,7 @@ it('shows an update on focus without interrupting the workspace and waits for co
   expect(updates.check).toHaveBeenCalledTimes(1);
   await act(async () => { fireEvent.focus(window); });
   const notice = screen.getByRole('button', { name: 'New update available' });
+  expect(notice.closest('.importer-update-notice')).not.toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getByRole('textbox', { name: 'Workspace' })).toBe(workspace);
 
@@ -147,6 +148,7 @@ it('shows an update on focus without interrupting the workspace and waits for co
   expect(updates.install).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Keep working' }));
   expect(screen.queryByRole('dialog')).toBeNull();
+  expect(notice.closest('.importer-update-notice')).toBeNull();
 
   fireEvent.click(notice);
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Install and relaunch' })); });
@@ -154,6 +156,13 @@ it('shows an update on focus without interrupting the workspace and waits for co
   expect(screen.getByRole('dialog', { name: 'Update failed' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Keep working' }));
   expect(screen.getByRole('textbox', { name: 'Workspace' })).toBe(workspace);
+
+  updates.check.mockResolvedValue({ version: '0.1.1', update: { id: 'build-3', version: '0.1.3' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000);
+    fireEvent.focus(window);
+  });
+  expect(screen.getByRole('button', { name: 'New update available' }).closest('.importer-update-notice')).not.toBeNull();
 });
 
 it('refreshes on focus and leaves the workspace available if the catalog fails', async () => {
@@ -181,7 +190,7 @@ it('refreshes on focus and leaves the workspace available if the catalog fails',
   });
   expect(updates.check).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.getByRole('button', { name: 'Importer content' })).toBeTruthy();
+  expect(screen.getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'Importer content' })]);
 });
 
 it('refreshes on a catalog notification while the workspace stays mounted', async () => {
@@ -190,8 +199,8 @@ it('refreshes on a catalog notification while the workspace stays mounted', asyn
   const updates = {
     check: vi.fn<NonNullable<Window['inheriti']>['updates']['check']>()
       .mockResolvedValueOnce({ version: '0.1.1', update: null })
-      .mockResolvedValueOnce({ version: '0.1.1', update: null })
-      .mockResolvedValueOnce({ version: '0.1.1', update: { id: 'build-2', version: '0.1.2' } }),
+      .mockResolvedValueOnce({ version: '0.1.1', update: { id: 'build-2', version: '0.1.2' } })
+      .mockResolvedValueOnce({ version: '0.1.1', update: null }),
     install: vi.fn(),
     reopen: vi.fn(),
     onChanged: vi.fn((listener: () => void) => {
@@ -209,20 +218,18 @@ it('refreshes on a catalog notification while the workspace stays mounted', asyn
     ));
   });
   const workspace = screen.getByRole('button', { name: 'Importer content' });
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check for updates' })); });
-  expect(screen.getByRole('button', { name: 'Up to date' })).toBeTruthy();
+  expect(screen.getAllByRole('button')).toEqual([workspace]);
   await act(async () => { sendChange(); });
-  expect(screen.queryByText('Up to date')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
   const notice = screen.getByRole('button', { name: 'New update available' });
   expect(within(notice).getByTestId('font-awesome-6')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Importer content' })).toBe(workspace);
+  await act(async () => { sendChange(); });
+  expect(screen.getAllByRole('button')).toEqual([workspace]);
   unmount();
   expect(unsubscribe).toHaveBeenCalledOnce();
 });
 
 it('rechecks after a catalog notification arrives during an in-flight check', async () => {
-  vi.useFakeTimers();
   let sendChange!: () => void;
   let finishCheck!: () => void;
   const updates = {
@@ -246,84 +253,12 @@ it('rechecks after a catalog notification arrives during an in-flight check', as
       </UpdateGate>,
     );
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
-  await act(async () => { await vi.advanceTimersByTimeAsync(179); });
-  expect(screen.getByRole('button', { name: 'Check for updates' })).toBeTruthy();
-  expect(screen.queryByRole('progressbar')).toBeNull();
-  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-  const checking = screen.getByRole('button', { name: 'Checking for updates…' });
-  expect(checking.getAttribute('aria-disabled')).toBe('true');
-  expect(within(checking).getByRole('progressbar')).toBeTruthy();
-  expect(screen.queryByRole('status')).toBeNull();
+  sendChange();
+  expect(updates.check).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('button')).toBeNull();
   sendChange();
   expect(updates.check).toHaveBeenCalledTimes(2);
   await act(async () => { finishCheck(); });
   expect(updates.check).toHaveBeenCalledTimes(3);
-  await act(async () => { await vi.advanceTimersByTimeAsync(299); });
-  expect(screen.getByRole('button', { name: 'Checking for updates…' })).toBeTruthy();
-  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-  const notice = screen.getByRole('button', { name: 'New update available' });
-  expect(within(notice).getByTestId('font-awesome-6')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
-});
-
-it.each([
-  [{ version: '0.1.1', update: null }, 'Up to date'],
-  [{ version: '0.1.1', update: null, error: 'unavailable' }, 'Could not check for updates. Try again.'],
-  [{ version: '0.1.1', update: { id: 'build-2', version: '0.1.2' } }, 'New update available'],
-])('reports the manual catalog result %j', async (result, message) => {
-  const updates = {
-    check: vi.fn<NonNullable<Window['inheriti']>['updates']['check']>()
-      .mockResolvedValueOnce({ version: '0.1.1', update: null })
-      .mockResolvedValueOnce(result),
-    install: vi.fn(),
-    reopen: vi.fn(),
-  };
-  render(<UpdateGate updates={updates}><UpdateButton /></UpdateGate>);
-  fireEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
-  expect(await screen.findByText(message)).toBeTruthy();
-  expect(updates.check).toHaveBeenCalledTimes(2);
-  expect(updates.install).not.toHaveBeenCalled();
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
-
-it('briefly confirms the local check without claiming the installed catalog is up to date', async () => {
-  vi.useFakeTimers();
-  const updates = {
-    check: vi.fn(async () => ({ version: '0.1.1-local.0', update: null, supported: false })),
-    install: vi.fn(),
-    reopen: vi.fn(),
-  };
-  await act(async () => {
-    render(<UpdateGate updates={updates}><UpdateButton /></UpdateGate>);
-  });
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check for updates' })); });
-  expect(screen.getByRole('button', { name: 'Check complete' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Up to date' })).toBeNull();
-  expect(screen.queryByRole('progressbar')).toBeNull();
-  expect(screen.queryByRole('status')).toBeNull();
-
-  await act(async () => { await vi.advanceTimersByTimeAsync(1800); });
-  expect(screen.getByRole('button', { name: 'Check for updates' })).toBeTruthy();
-  expect(updates.check).toHaveBeenCalledTimes(2);
-});
-
-it('briefly replaces the button label for a fast successful check without a spinner', async () => {
-  vi.useFakeTimers();
-  const updates = {
-    check: vi.fn(async () => ({ version: '0.1.1', update: null })),
-    install: vi.fn(),
-    reopen: vi.fn(),
-  };
-  await act(async () => {
-    render(<UpdateGate updates={updates}><UpdateButton /></UpdateGate>);
-  });
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check for updates' })); });
-  expect(screen.getByRole('button', { name: 'Up to date' })).toBeTruthy();
-  expect(screen.queryByRole('progressbar')).toBeNull();
-  expect(screen.queryByRole('status')).toBeNull();
-
-  await act(async () => { await vi.advanceTimersByTimeAsync(1800); });
-  expect(screen.getByRole('button', { name: 'Check for updates' })).toBeTruthy();
-  expect(updates.check).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('button', { name: 'New update available' })).toBeTruthy();
 });

@@ -1,8 +1,9 @@
-import type { ImportDiagnostic } from '@modules/import/domain/import-diagnostic';
+import { noImportableFieldsCode, type ImportDiagnostic } from '@modules/import/domain/import-diagnostic';
 
 type Explanation = { reason: string; outcome: string };
 
-const explanations: Record<string, Explanation> = {
+const explanations: Record<string, Explanation | null> = {
+  [noImportableFieldsCode]: null,
   'onepassword-recovery-limit': {
     reason: 'This entry exceeded the limit for inspecting nested source values safely.',
     outcome:

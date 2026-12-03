@@ -60,9 +60,10 @@ function resolveSurface(variant: ButtonVariant, color: ButtonColor, disabled: bo
   }
 
   if (variant === 'outlined') {
+    const borderTone = color === 'warning' ? '' : '30';
     return {
       backgroundColor: 'white',
-      borderColor: disabled ? token(color, '10') : token(color, '30'),
+      borderColor: token(color, disabled ? '10' : borderTone),
       labelColor: disabled ? token(color, '30') : color === 'gray' ? 'gray' : token(color, '120'),
     };
   }

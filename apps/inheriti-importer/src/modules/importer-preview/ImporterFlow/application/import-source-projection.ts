@@ -1,4 +1,5 @@
 import type { ImportSession } from '@modules/import/domain/import-model';
+import { noImportableFieldsCode, type ImportDiagnostic } from '@modules/import/domain/import-diagnostic';
 import type { ImportSourceRecord, VaultSourceKind } from '@modules/import/domain/vault';
 import type { VaultState } from '@modules/import/infrastructure/stores/vault-store';
 import type { ImportFile } from '../../SourceImportStatus';
@@ -26,32 +27,49 @@ function pendingFormat(source: ImportSourceRecord): string {
 }
 
 export function projectImportSources(state: VaultState, session: ImportSession): ImportFile[] {
-  const emptyEntries = new Map<string, number>();
-  for (const node of Object.values(session.nodesById)) {
-    if (node.kind === 'entry' && node.fieldIds.length === 0)
-      emptyEntries.set(node.sourceId, (emptyEntries.get(node.sourceId) ?? 0) + 1);
+  const entriesById = new Map<string, VaultState['entries'][number]['current']>();
+  const entryPositions = new Map<string, number>();
+  const emptyEntryDiagnostics = new Map<string, ImportDiagnostic[]>();
+  for (const { current } of state.entries) {
+    entriesById.set(current.id, current);
+    const position = (entryPositions.get(current.sourceId) ?? 0) + 1;
+    entryPositions.set(current.sourceId, position);
+    const node = session.nodesById[current.id];
+    if (node?.kind !== 'entry' || node.fieldIds.length > 0) continue;
+    const diagnostics = emptyEntryDiagnostics.get(current.sourceId) ?? [];
+    diagnostics.push({
+      code: noImportableFieldsCode,
+      kind: 'skipped',
+      message: 'These entries had no readable data to import, such as a username, password, website or notes.',
+      count: 1,
+      entryId: node.id,
+      entryName: node.name.trim() || 'Untitled entry',
+      sourcePath: [...node.path, `Entry ${position} in source`],
+    });
+    emptyEntryDiagnostics.set(current.sourceId, diagnostics);
   }
-  const entriesById = new Map(state.entries.map(({ current }) => [current.id, current]));
   return state.sources.map((source) => {
     const vault = state.vaults.find((item) => item.id === source.vaultId || item.id === source.id);
-    const diagnostics = source.diagnostics?.map((diagnostic) => {
+    const sourceId = source.vaultId ?? source.id;
+    const diagnostics = (source.diagnostics ?? []).map((diagnostic) => {
       const entry = diagnostic.entryId ? entriesById.get(diagnostic.entryId) : undefined;
-      return entry && entry.sourceId === (source.vaultId ?? source.id)
+      return entry && entry.sourceId === sourceId
         ? { ...diagnostic, entryName: entry.title || 'Untitled entry' }
         : diagnostic;
     });
-    const withoutFields = emptyEntries.get(source.vaultId ?? source.id);
+    const skippedEntries = emptyEntryDiagnostics.get(sourceId) ?? [];
+    const details = [...skippedEntries, ...diagnostics];
     return {
       id: source.id,
       name: source.file.name,
       format: vault ? formatLabels[vault.kind] : pendingFormat(source),
       entries: source.entries,
-      ...(withoutFields ? { emptyEntries: withoutFields } : {}),
       warnings:
         source.warnings.length +
+        skippedEntries.length +
         (source.diagnostics?.filter(({ kind }) => kind !== 'transformed').length ?? 0),
-      ...(diagnostics?.length ? { diagnostics } : {}),
-      status: source.status,
+      ...(details.length ? { diagnostics: details } : {}),
+      status: source.status === 'imported' && skippedEntries.length ? 'warning' : source.status,
       detail: source.detail,
       warningMessages: source.warnings.slice(),
     };

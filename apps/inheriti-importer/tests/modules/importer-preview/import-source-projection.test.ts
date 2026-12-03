@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { projectImportSources } from '@modules/importer-preview/ImporterFlow/application/import-source-projection';
+import { noImportableFieldsCode } from '@modules/import/domain/import-diagnostic';
 import * as kdbxweb from 'kdbxweb';
 import { parseVaultFile } from '@modules/import/infrastructure/parsers';
 import { setupKdbxCrypto } from '@shared/infrastructure/crypto/crypto-engine';
@@ -92,7 +93,8 @@ describe('projectImportSources', () => {
       login.fields.set('Password', 'example-password');
       login.fields.set('URL', longUrl);
       login.fields.set(alternateUrlField, 'database.cluster.example.test');
-      db.createEntry(group).fields.set('Title', 'Title only');
+      const archive = db.createGroup(group, 'Archive');
+      db.createEntry(archive).fields.set('Title', 'Title only');
 
       const file = { name: 'example.kdbx', data: await db.save() };
       const parsed = await parseVaultFile(file.data, file.name);
@@ -111,7 +113,16 @@ describe('projectImportSources', () => {
       });
       const session = importSessionFromVaultState(state);
 
-      expect(projectImportSources(state, session)[0]).toMatchObject({ entries: 2, emptyEntries: 1 });
+      expect(projectImportSources(state, session)[0]).toMatchObject({
+        entries: 2,
+        status: 'warning',
+        warnings: 1,
+        diagnostics: [{
+          code: noImportableFieldsCode,
+          entryName: 'Title only',
+          sourcePath: ['Archive', 'Entry 2 in source'],
+        }],
+      });
       const assets = sourceSuggestions(session);
       expect(assets).toHaveLength(1);
       const website = assets[0].fieldBindings['secret.appOrWebsite'];
