@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { groupImportDiagnostics } from '@modules/import/domain/import-diagnostic';
 import { createEmptyEntry } from '@modules/import/domain/vault';
-import { initialVaultState } from '@modules/import/infrastructure/stores/vault-store';
+import { importSessionFromVaultState } from '@modules/import/infrastructure/stores/vault-session-adapter';
+import { initialVaultState, type VaultState } from '@modules/import/infrastructure/stores/vault-store';
 import { projectImportSources } from '@modules/importer-preview/ImporterFlow/application/import-source-projection';
 import { SourceWarningsModal } from '@modules/importer-preview/SourceImportStatus/components/SourceWarningsModal';
 import { FileRow } from '@modules/importer-preview/SourceImportStatus/components/FileRow';
@@ -15,6 +16,17 @@ afterEach(() => {
 });
 
 describe('source file status', () => {
+  it('shows the source entry count and explains entries with no fields', () => {
+    render(<FileRow file={{
+      name: 'vault.kdbx',
+      format: 'KeePass',
+      status: 'imported',
+      entries: 664,
+      emptyEntries: 1,
+    }} />);
+    expect(screen.getByText('664 source entries · 1 without importable fields')).toBeTruthy();
+  });
+
   it('offers optional details for a source with warnings', () => {
     const source: ImportFile = {
       name: 'vault.csv',
@@ -53,7 +65,7 @@ describe('source file status', () => {
       sourceId: 'other-source',
       title: 'Unrelated account title',
     });
-    const [file] = projectImportSources({
+    const state: VaultState = {
       ...initialVaultState,
       entries: [entry, unrelated].map((entry) => ({ current: entry, original: entry })),
       sources: [
@@ -65,7 +77,8 @@ describe('source file status', () => {
           diagnostics,
         },
       ],
-    });
+    };
+    const [file] = projectImportSources(state, importSessionFromVaultState(state));
     const [[, group]] = groupImportDiagnostics(file.diagnostics);
     expect(group.count).toBe(5);
     expect(group.occurrences).toEqual([

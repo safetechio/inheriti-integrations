@@ -30,11 +30,14 @@ interface AliasRule {
   required: string;
   isRecognizable?: (value: string) => boolean;
 }
+const websiteTarget = 'secret.appOrWebsite';
+const websiteAliases = ['url', 'website', 'app', 'appname', 'domain', 'host'];
+const websiteRole = 'url';
+
 const RULES: AliasRule[] = [
   {
     type: 'USER-PSWD',
     fields: {
-      'secret.appOrWebsite': ['url', 'website', 'app', 'appname', 'domain', 'host'],
       'secret.ipSource': ['ipsource', 'ip/source', 'ipaddress', 'sourceip'],
       'secret.email': ['email', 'mail'],
       'secret.username': ['username', 'user', 'login', 'account'],
@@ -108,9 +111,12 @@ const EXPLICIT_RULES: AliasRule[] = [
   },
 ];
 
+const nonWebsiteAliases = [...RULES, ...EXPLICIT_RULES].flatMap(({ fields }) =>
+  Object.values(fields).flat(),
+);
 const explicitApiKeyAliases = ['apikey', 'apitoken'];
-const nativeLoginRoles: Record<string, string> = {
-  'secret.appOrWebsite': 'url',
+const nativeFieldRoles: Record<string, string> = {
+  [websiteTarget]: websiteRole,
   'secret.username': 'username',
   'secret.password': 'password',
 };
@@ -143,12 +149,16 @@ function fieldGroup(
   field: ImportedField,
   aliases: readonly string[],
   nativeRole?: string,
+  allowUnrecognizedName = false,
 ): string | undefined {
   if (!isAutomaticallyMappable(field)) return;
   const role = field.metadata.sourceRole;
   if (role && role !== nativeRole) return;
-  const prefix = role ? '' : sourcePrefix(field, aliases);
-  if (prefix === undefined) return;
+  const prefix = role ? '' : sourcePrefix(field, aliases) ?? (allowUnrecognizedName ? '' : undefined);
+  return prefix === undefined ? undefined : fieldScope(field, prefix);
+}
+
+function fieldScope(field: ImportedField, prefix: string): string {
   const { sourceSectionIdentity, sourceSection } = field.metadata;
   const section =
     sourceSectionIdentity === undefined
@@ -230,11 +240,15 @@ export class FieldAliasSuggestionStrategy implements SuggestionStrategy {
     for (const rule of additional ? [...RULES, ...EXPLICIT_RULES] : RULES) {
       if (!context.knownAssetTypes.has(rule.type)) continue;
       const isApiKey = rule.type === 'API-KEY';
-      const roles = rule.type === 'USER-PSWD' ? nativeLoginRoles : {};
+      const schema = getPlanAssetFormFields(rule.type);
+      const hasWebsite = schema.some((field) => field.source === websiteTarget);
+      const fieldsByTarget = hasWebsite
+        ? { ...rule.fields, [websiteTarget]: websiteAliases }
+        : rule.fields;
       const aliases = isApiKey && additional ? explicitApiKeyAliases : rule.fields[rule.required];
       const anchorsByGroup = new Map<string, ImportedField[]>();
       for (const field of entryFields) {
-        const group = fieldGroup(field, aliases, roles[rule.required]);
+        const group = fieldGroup(field, aliases, nativeFieldRoles[rule.required]);
         if (group === undefined) continue;
         const accessIdGroup = fieldGroup(field, ['accesskeyid']);
         const accessSecretGroup = fieldGroup(field, ['secretaccesskey']);
@@ -255,7 +269,7 @@ export class FieldAliasSuggestionStrategy implements SuggestionStrategy {
         )
           continue;
         const nativeAnchors = anchors.filter(
-          (anchor) => roles[rule.required] && anchor.metadata.sourceRole === roles[rule.required],
+          (anchor) => nativeFieldRoles[rule.required] && anchor.metadata.sourceRole === nativeFieldRoles[rule.required],
         );
         const explicitKeys = isApiKey
           ? anchors.filter((anchor) => fieldGroup(anchor, explicitApiKeyAliases) === group)
@@ -275,7 +289,7 @@ export class FieldAliasSuggestionStrategy implements SuggestionStrategy {
           const bindings: SourceBindings = {};
           let ambiguous = preferred.length > 1;
           let ambiguousEmail = false;
-          for (const [target, names] of Object.entries(rule.fields)) {
+          for (const [target, names] of Object.entries(fieldsByTarget)) {
             if (target === rule.required) {
               bindings[target] = { kind: 'source', sourceFieldId: anchor.id };
               continue;
@@ -283,10 +297,10 @@ export class FieldAliasSuggestionStrategy implements SuggestionStrategy {
             if (preferred.length > 1) continue;
             const matches = entryFields.filter(
               (field) =>
-                field.id !== anchor.id && fieldGroup(field, names, roles[target]) === group,
+                field.id !== anchor.id && fieldGroup(field, names, nativeFieldRoles[target]) === group,
             );
             const native = matches.filter(
-              (field) => roles[target] && field.metadata.sourceRole === roles[target],
+              (field) => nativeFieldRoles[target] && field.metadata.sourceRole === nativeFieldRoles[target],
             );
             const options = native.length ? native : matches;
             if (options.length > 1) {
@@ -297,8 +311,16 @@ export class FieldAliasSuggestionStrategy implements SuggestionStrategy {
               bindings[target] = { kind: 'source', sourceFieldId: options[0].id };
             }
           }
-          if (rule.type === 'USER-PSWD') {
-            this.bindWebsiteAndIp(rule, entryFields, available, anchorsByGroup, group, bindings);
+          if (hasWebsite) {
+            this.bindWebsiteAndIp(
+              rule,
+              entryFields,
+              available,
+              anchorsByGroup,
+              group,
+              bindings,
+              schema.some((field) => field.source === 'secret.ipSource'),
+            );
           }
           if (!ambiguousEmail) this.bindEmailUsername(rule, fields, bindings);
           const specific = !isApiKey || explicitKeys.length > 0;
@@ -343,49 +365,65 @@ export class FieldAliasSuggestionStrategy implements SuggestionStrategy {
     credentialGroups: ReadonlyMap<string, ImportedField[]>,
     group: string,
     bindings: SourceBindings,
+    hasIpSource: boolean,
   ): void {
-    const websiteTarget = 'secret.appOrWebsite';
-    const ipTarget = 'secret.ipSource';
     const website = bindings[websiteTarget];
-    if (!website) return;
-    const ip = entryFields.find((field) => field.id === website.sourceFieldId);
-    if (!ip) return;
-    const ipValue = ip.value.reveal();
-    if (!isBareIpAddress(ipValue)) return;
+    const websiteField = entryFields.find((field) => field.id === website?.sourceFieldId);
+    const currentValue = websiteField?.value.reveal() ?? '';
+    const validWebsite = (appOrWebsite: string) =>
+      !validateAssetEditorValues(rule.type, { meta: {}, secret: { appOrWebsite } })[websiteTarget];
+    const bareIp = isBareIpAddress(currentValue);
+    if (currentValue && validWebsite(currentValue) && !bareIp) return;
 
-    const allowed = getPlanAssetFormFields(rule.type);
-    if (!allowed.some((field) => field.source === websiteTarget)) return;
-
-    const websiteAliases = [...rule.fields[websiteTarget], 'kp2aurl'];
     const boundIds = new Set(Object.values(bindings).map((binding) => binding.sourceFieldId));
-    const alternatives = new Set<string>();
+    const named: string[] = [];
+    const detected: string[] = [];
     for (const field of entryFields) {
       if (boundIds.has(field.id)) continue;
-      const urlRole = nativeLoginRoles[websiteTarget];
-      const originalGroup = fieldGroup(field, rule.fields[websiteTarget], urlRole);
-      if (originalGroup !== group) {
-        // The custom alias cannot take a URL from a separate login with its own password.
-        if (originalGroup !== undefined && credentialGroups.has(originalGroup)) continue;
-        if (fieldGroup(field, websiteAliases, urlRole) !== group) continue;
-      }
+      const alternateUrl =
+        field.metadata.sourceRole === 'alternate-url' && isAutomaticallyMappable(field);
+      const prefix = alternateUrl ? sourcePrefix(field, websiteAliases) : undefined;
+      const originalGroup = prefix === undefined
+        ? fieldGroup(field, websiteAliases, websiteRole)
+        : fieldScope(field, prefix);
+      // A URL with its own credential group belongs to that credential.
+      if (
+        originalGroup !== undefined &&
+        originalGroup !== group &&
+        credentialGroups.has(originalGroup)
+      )
+        continue;
+      const matched = originalGroup === group || (alternateUrl && fieldScope(field, '') === group);
+      if (
+        !matched &&
+        (originalGroup !== undefined ||
+          credentialGroups.size !== 1 ||
+          sourcePrefix(field, nonWebsiteAliases) !== undefined ||
+          fieldGroup(field, websiteAliases, websiteRole, true) !== group)
+      )
+        continue;
       const value = field.value.reveal();
-      const errors = validateAssetEditorValues(rule.type, {
-        meta: {},
-        secret: { appOrWebsite: value },
-      });
-      if (!errors[websiteTarget] && isWebsiteUrl(value)) alternatives.add(field.id);
+      if (!validWebsite(value)) continue;
+      const alternateHost =
+        alternateUrl &&
+        /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/i.test(value.trim()) &&
+        URL.canParse(`http://${value.trim()}`);
+      if (isWebsiteUrl(value) || alternateHost) (matched ? named : detected).push(field.id);
     }
+    const alternatives = named.length ? named : detected;
     const [alternative] = alternatives;
-    if (alternatives.size !== 1 || !available.has(alternative)) return;
+    if (alternatives.length !== 1 || !available.has(alternative)) return;
 
     bindings[websiteTarget] = { kind: 'source', sourceFieldId: alternative };
-    const ipSourceOccupied = entryFields.some(
-      (field) => fieldGroup(field, rule.fields[ipTarget]) === group,
-    );
+    const ipTarget = 'secret.ipSource';
+    const ipAliases = rule.fields[ipTarget];
     if (
-      !ipSourceOccupied &&
-      allowed.some((field) => field.source === ipTarget) &&
-      !validateAssetEditorValues(rule.type, { meta: {}, secret: { ipSource: ipValue } })[ipTarget]
+      bareIp &&
+      website &&
+      ipAliases &&
+      hasIpSource &&
+      !entryFields.some((field) => fieldGroup(field, ipAliases) === group) &&
+      !validateAssetEditorValues(rule.type, { meta: {}, secret: { ipSource: currentValue } })[ipTarget]
     ) {
       bindings[ipTarget] = website;
     }
