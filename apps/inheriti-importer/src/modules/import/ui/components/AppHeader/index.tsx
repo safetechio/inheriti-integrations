@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Box, Text } from '@modules/_shared/ui/components';
+import { UpdateButton } from '@modules/_shared/ui/components/UpdateStatus';
 import { DiscardAllControl, type DiscardSummary } from '../DiscardAllControl';
 import { OrganizationMenu } from '../OrganizationMenu';
 import { AccountMenu } from '../AccountMenu';
@@ -62,6 +63,7 @@ export function AppHeader({
       gap="m"
       style={{ marginLeft: 'auto' }}
     >
+      <UpdateButton disabled={accountActionsDisabled} />
       {dirtyCount > 0 ? <Text className="phase-pill">{dirtyCount} edited</Text> : null}
       {discardSummary && onConfirmDiscardAll ? (
         <DiscardAllControl summary={discardSummary} onConfirm={onConfirmDiscardAll} />

@@ -9,10 +9,12 @@ interface OpenedNativeFile {
 interface InheritiDesktop {
   openFiles: () => Promise<OpenedNativeFile[]>;
   updates: {
+    onChanged?: (callback: () => void) => () => void;
     check: () => Promise<{
       version: string;
       update: { id: string; version: string } | null;
       error?: string;
+      supported?: boolean;
     }>;
     install: (id: string) => Promise<{ installed: boolean; openedInstaller?: boolean }>;
     reopen: () => Promise<{ relaunching: boolean }>;

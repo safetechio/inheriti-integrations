@@ -1,4 +1,5 @@
 const { contextBridge, ipcRenderer } = require('electron');
+const updateListeners = new Set();
 
 /**
  * The only bridge the renderer gets. Every method maps 1:1 to an allowlisted
@@ -44,6 +45,17 @@ contextBridge.exposeInMainWorld('inheriti', {
     session: () => ipcRenderer.invoke('auth:session'),
   },
   updates: {
+    onChanged: (handler) => {
+      const listener = () => handler();
+      updateListeners.add(listener);
+      ipcRenderer.on('update:changed', listener);
+      if (updateListeners.size === 1) void ipcRenderer.invoke('update:subscribe').catch(() => {});
+      return () => {
+        if (!updateListeners.delete(listener)) return;
+        ipcRenderer.removeListener('update:changed', listener);
+        if (updateListeners.size === 0) void ipcRenderer.invoke('update:unsubscribe').catch(() => {});
+      };
+    },
     check: () => ipcRenderer.invoke('update:check'),
     install: (id) => ipcRenderer.invoke('update:install', id),
     reopen: () => ipcRenderer.invoke('update:reopen'),
