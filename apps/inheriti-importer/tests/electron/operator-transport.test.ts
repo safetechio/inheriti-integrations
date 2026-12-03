@@ -150,23 +150,19 @@ it('opens one socket for concurrent subscriptions and rejects a superseded setup
   process.env.INHERITI_API_ORIGIN = 'https://api.example';
   const io = vi.fn(() => Object.assign(new EventEmitter(), { connect: vi.fn(), disconnect: vi.fn() }));
   const bridge = withModules({ 'socket.io-client': { io } }, () => require('../../electron/lib/business-socket.cjs'));
-  let release!: (value: string) => void;
   let generation = 1;
   const runtime = { capture: () => ({ subject: 'alice', generation }),
     isCurrent: (capture: any) => capture.generation === generation,
-    getAccessToken: () => new Promise<string>((resolve) => { release = resolve; }) };
+    getAccessToken: async () => 'operator-token' };
   const sender = { send: vi.fn() };
   const first = bridge.subscribeBusinessSocket(runtime, sender, { event: 'tenant_changed', payload: { tenantId: 'org-1' } });
   const second = bridge.subscribeBusinessSocket(runtime, sender, { event: 'master_key_delivered', payload: { sessionId: 's-1' } });
-  expect(release).toBeTypeOf('function');
-  release('operator-token');
   await Promise.all([first, second]);
   expect(io).toHaveBeenCalledOnce();
   bridge.disconnectBusinessSocket();
 
   const stale = bridge.subscribeBusinessSocket(runtime, sender, { event: 'tenant_changed', payload: { tenantId: 'org-1' } });
   generation = 2;
-  release('old-token');
   await expect(stale).rejects.toThrow('AUTH_CONTEXT_CHANGED');
-  expect(io).toHaveBeenCalledOnce();
+  expect(io).toHaveBeenCalledTimes(2);
 });

@@ -84,7 +84,7 @@ async function request(runtime, method, path) {
 }
 
 async function availableUpdate(runtime) {
-  if (!app.isPackaged) return { version, update: null };
+  if (!app.isPackaged) return { version, update: null, supported: false };
   try {
     const response = await request(runtime, 'GET', '/integrations/v1/internal-builds');
     if (response.status !== 200) throw new Error('Could not check for Importer updates');

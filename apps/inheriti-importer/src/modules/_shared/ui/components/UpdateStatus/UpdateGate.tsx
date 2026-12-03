@@ -8,6 +8,15 @@ type Update = { id: string; version: string };
 export type UpdatePhase = 'checking' | 'required' | 'installing' | 'error' | 'finishing';
 
 export const VersionContext = createContext('');
+type ManualCheckStatus = 'checking' | 'current' | 'complete' | 'error';
+
+export const UpdateControlsContext = createContext<{
+  available: { open: () => void } | null;
+  check: () => void;
+  manualStatus: ManualCheckStatus | null;
+} | null>(null);
+
+const focusCheckCooldownMs = 30 * 1000;
 
 export function UpdateRequiredScreen({
   phase,
@@ -15,6 +24,7 @@ export function UpdateRequiredScreen({
   message,
   onRetry,
   onInstall,
+  onCancel,
   onReopen,
   reopening = false,
   reopenError,
@@ -24,6 +34,7 @@ export function UpdateRequiredScreen({
   message?: string;
   onRetry?: () => void;
   onInstall?: () => void;
+  onCancel?: () => void;
   onReopen?: () => void;
   reopening?: boolean;
   reopenError?: string;
@@ -36,19 +47,23 @@ export function UpdateRequiredScreen({
         ? 'Installing update'
         : phase === 'finishing'
           ? 'Finishing update'
-          : 'Update required';
+          : onCancel
+            ? phase === 'error' ? 'Update failed' : 'Update available'
+            : 'Update required';
   const detail =
     phase === 'checking'
       ? 'Checking the latest Importer version before continuing.'
       : phase === 'required'
-        ? `Importer ${version ? `v${version} ` : ''}must be installed before you can continue.`
+        ? onCancel
+          ? `Importer v${version} is available. Installing restarts Importer and clears any unfinished import.`
+          : `Importer ${version ? `v${version} ` : ''}must be installed before you can continue.`
         : phase === 'installing'
           ? 'Downloading and verifying the update. Keep Importer open.'
           : phase === 'finishing'
             ? 'Finish installing the update from the opened installer, then reopen Importer.'
             : message || 'The update could not be completed. Retry to continue.';
   return (
-    <ModalPortal visible>
+    <ModalPortal visible onRequestClose={onCancel}>
       <Box
         accessibilityRole="dialog"
         aria-modal="true"
@@ -79,6 +94,7 @@ export function UpdateRequiredScreen({
           <Text variant="bodyRegular" color="gray">
             {detail}
           </Text>
+          {onCancel ? <Button title="Keep working" variant="plain" onPress={onCancel} /> : null}
           {phase === 'required' && onInstall ? (
             <Button title="Install and relaunch" onPress={onInstall} />
           ) : null}
@@ -114,13 +130,21 @@ export function UpdateGate({
   const [version, setVersion] = useState('');
   const [message, setMessage] = useState('');
   const [ready, setReady] = useState(false);
+  const [showUpdate, setShowUpdate] = useState(false);
   const [reopening, setReopening] = useState(false);
   const [reopenError, setReopenError] = useState('');
   const requestRevision = useRef(0);
+  const lastCheck = useRef(0);
+  const requestManualCheck = useRef<(() => void) | null>(null);
+  const [manualStatus, setManualStatus] = useState<ManualCheckStatus | null>(null);
 
   async function check() {
     const revision = ++requestRevision.current;
     setReady(false);
+    setShowUpdate(false);
+    setUpdate(null);
+    setManualStatus(null);
+    lastCheck.current = Date.now();
     if (!updates) {
       setPhase('error');
       setMessage('Update service unavailable. Restart Importer and retry.');
@@ -148,6 +172,70 @@ export function UpdateGate({
     };
   }, [updates]);
 
+  useEffect(() => {
+    if (!ready || !updates || showUpdate) return;
+    let active = true;
+    let checking = false;
+    let catalogChangedDuringCheck = false;
+    let manualCheck = false;
+
+    async function refresh() {
+      if (checking || !updates) return;
+      const revision = requestRevision.current;
+      checking = true;
+      lastCheck.current = Date.now();
+      try {
+        const result = await updates.check();
+        if (!active || revision !== requestRevision.current) return;
+        if (result.error) throw new Error(result.error);
+        setUpdate(result.update);
+        if (!catalogChangedDuringCheck) {
+          const status = result.update ? null : result.supported === false ? 'complete' : 'current';
+          if (manualCheck) setManualStatus(status);
+          else setManualStatus((previous) => previous === status ? previous : null);
+        }
+      } catch {
+        if (active && revision === requestRevision.current && manualCheck && !catalogChangedDuringCheck)
+          setManualStatus('error');
+      } finally {
+        checking = false;
+        if (active && catalogChangedDuringCheck) {
+          catalogChangedDuringCheck = false;
+          void refresh();
+        } else {
+          manualCheck = false;
+        }
+      }
+    }
+
+    function refreshOnFocus() {
+      if (Date.now() - lastCheck.current >= focusCheckCooldownMs) void refresh();
+    }
+
+    requestManualCheck.current = () => {
+      manualCheck = true;
+      setManualStatus('checking');
+      void refresh();
+    };
+    const stopListening = updates.onChanged?.(() => {
+      if (checking) catalogChangedDuringCheck = true;
+      else void refresh();
+    });
+    window.addEventListener('focus', refreshOnFocus);
+    return () => {
+      active = false;
+      stopListening?.();
+      requestManualCheck.current = null;
+      window.removeEventListener('focus', refreshOnFocus);
+    };
+  }, [ready, updates, showUpdate]);
+
+  useEffect(() => {
+    if (manualStatus !== 'current' && manualStatus !== 'complete') return;
+    const timer = window.setTimeout(() => setManualStatus(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [manualStatus]);
+
   async function install() {
     if (!updates || !update) return;
     const revision = requestRevision.current;
@@ -160,7 +248,7 @@ export function UpdateGate({
       setPhase('finishing');
     } catch {
       if (revision !== requestRevision.current) return;
-      setMessage('Could not install or verify the update. Retry to continue.');
+      setMessage('Could not install or verify the update.');
       setPhase('error');
     }
   }
@@ -179,17 +267,41 @@ export function UpdateGate({
     }
   }
 
-  if (ready) return <VersionContext.Provider value={version}>{children}</VersionContext.Provider>;
-  return (
+  const dismiss = ready && (phase === 'required' || phase === 'error')
+    ? () => setShowUpdate(false)
+    : undefined;
+  const updateScreen = !ready || showUpdate ? (
     <UpdateRequiredScreen
       phase={phase}
       version={update?.version}
       message={message}
       onInstall={() => void install()}
+      onCancel={dismiss}
       onRetry={() => (update ? void install() : void check())}
       onReopen={phase === 'finishing' ? () => void reopen() : undefined}
       reopening={reopening}
       reopenError={reopenError}
     />
+  ) : null;
+  return (
+    <VersionContext.Provider value={version}>
+      <UpdateControlsContext.Provider
+        value={ready ? {
+          available: update ? {
+            open: () => {
+              requestRevision.current += 1;
+              setManualStatus(null);
+              setPhase('required');
+              setShowUpdate(true);
+            },
+          } : null,
+          check: () => requestManualCheck.current?.(),
+          manualStatus,
+        } : null}
+      >
+        {ready ? children : null}
+        {updateScreen}
+      </UpdateControlsContext.Provider>
+    </VersionContext.Provider>
   );
 }

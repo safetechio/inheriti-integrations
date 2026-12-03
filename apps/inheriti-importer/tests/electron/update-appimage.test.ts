@@ -57,6 +57,12 @@ afterEach(() => {
   Object.defineProperty(process, 'platform', { value: originalPlatform });
 });
 
+it('reports update checking as unsupported in the unpackaged app', async () => {
+  const { updates, bearerApiFetch } = loadUpdates(false);
+  await expect(updates.availableUpdate(runtime())).resolves.toMatchObject({ update: null, supported: false });
+  expect(bearerApiFetch).not.toHaveBeenCalled();
+});
+
 it('allows reopening only after a packaged, verified macOS installer handoff', async () => {
   Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
   process.env.INHERITI_ENV = 'dev';

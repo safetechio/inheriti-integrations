@@ -6,6 +6,7 @@ loadEnvironment({ isPackaged: app.isPackaged, electronDir: __dirname });
 
 const { OperatorRuntime } = require('./lib/operator-runtime.cjs');
 const { createWindow } = require('./lib/window.cjs');
+const { disconnectBusinessSocket } = require('./lib/business-socket.cjs');
 const { register: registerVault } = require('./ipc/vault.cjs');
 const { register: registerApi } = require('./ipc/api.cjs');
 const { register: registerSocket } = require('./ipc/socket.cjs');
@@ -31,6 +32,7 @@ runtimeReady.then(() => {
 });
 
 app.on('window-all-closed', () => {
+  disconnectBusinessSocket();
   if (process.platform !== 'darwin') app.quit();
 });
 

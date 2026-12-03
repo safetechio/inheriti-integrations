@@ -234,6 +234,8 @@ select:not([multiple]):not([size]) {
   max-width: 100%;
 }
 
+.importer-update-button { min-inline-size: 12rem; }
+
 .app-header-actions > * {
   max-width: 100%;
 }
