@@ -578,7 +578,7 @@ describe('FieldAliasSuggestionStrategy', () => {
     },
   );
 
-  describe('website selection when the native URL contains an IP address', () => {
+  describe('website selection when the native URL is missing, too long, or a bare IP', () => {
     function loginSession(url: string, extraFields: Record<string, string>) {
       const session = sessionWith('Server login', {
         username: 'operator',
@@ -589,6 +589,10 @@ describe('FieldAliasSuggestionStrategy', () => {
       session.fieldsById.f0.metadata = { sourceRole: 'username' };
       session.fieldsById.f1.metadata = { sourceRole: 'password' };
       session.fieldsById.f2.metadata = { sourceRole: 'url' };
+      for (const field of Object.values(session.fieldsById)) {
+        if (/^extra:KP2A_URL(?:_\d+)?$/.test(field.name))
+          field.metadata.sourceRole = 'alternate-url';
+      }
       return session;
     }
 
@@ -611,6 +615,37 @@ describe('FieldAliasSuggestionStrategy', () => {
         });
       },
     );
+
+    it('detects a unique HTTP URL in an otherwise unrecognized field', () => {
+      const session = loginSession('', { 'extra:Admin console': 'https://portal.example.test' });
+      expect(loginBindings(session)?.['secret.appOrWebsite']).toMatchObject({ sourceFieldId: 'f3' });
+    });
+
+    it('leaves multiple unrecognized URLs available for manual mapping', () => {
+      const session = loginSession('', {
+        'extra:Admin console': 'https://portal.example.test',
+        'extra:Support console': 'https://support.example.test',
+      });
+      expect(loginBindings(session)?.['secret.appOrWebsite']).toBeUndefined();
+    });
+
+    it('recognizes a numbered KeePass2Android field containing a hostname', () => {
+      const session = loginSession('', { 'extra:KP2A_URL_1': 'database.cluster.example.test' });
+      expect(loginBindings(session)?.['secret.appOrWebsite']).toMatchObject({ sourceFieldId: 'f3' });
+    });
+
+    it('does not infer a hostname from an unclassified custom field', () => {
+      const session = loginSession('', { 'extra:KP2A_URL': 'database.cluster.example.test' });
+      session.fieldsById.f3.metadata = {};
+      expect(loginBindings(session)?.['secret.appOrWebsite']).toBeUndefined();
+    });
+
+    it('keeps a usable native URL when KP2A_URL is also available', () => {
+      const session = loginSession('https://portal.example.test', {
+        'extra:KP2A_URL': 'database.cluster.example.test',
+      });
+      expect(loginBindings(session)?.['secret.appOrWebsite']).toMatchObject({ sourceFieldId: 'f2' });
+    });
 
     it('keeps an explicitly supplied IP/source and leaves the bare URL IP available', () => {
       const session = loginSession('10.0.0.1', {
@@ -689,6 +724,33 @@ describe('FieldAliasSuggestionStrategy', () => {
       expect(bindings?.['secret.appOrWebsite']).toEqual({ kind: 'source', sourceFieldId: 'f2' });
       expect(bindings?.['secret.ipSource']).toBeUndefined();
     });
+  });
+
+  it.each([
+    ['native URL', 'https://recovery.example.test', {}, 'f1'],
+    ['KeePass alternate URL', `https://example.test/${'x'.repeat(101)}`, {
+      'extra:KP2A_URL': 'recovery.example.test',
+    }, 'f2'],
+    ['detected URL', '', { 'extra:Reset console': 'https://recovery.example.test' }, 'f2'],
+  ] as const)('maps a %s for Recovery Code', (_kind, url, extras, sourceFieldId) => {
+    const session = sessionWith('Account recovery', { recovery_code: 'example-code', url, ...extras });
+    session.fieldsById.f1.metadata = { sourceRole: 'url' };
+    if ('extra:KP2A_URL' in extras) session.fieldsById.f2.metadata = { sourceRole: 'alternate-url' };
+
+    const [asset] = suggestWithFallback([strategy], {
+      session,
+      nodeIds: ['g1'],
+      knownAssetTypes: KNOWN,
+    });
+
+    expect(asset).toMatchObject({
+      type: 'RECOVERY-CODE',
+      fieldBindings: {
+        'secret.code': { kind: 'source', sourceFieldId: 'f0' },
+        'secret.appOrWebsite': { kind: 'source', sourceFieldId },
+      },
+    });
+    expect(asset.fieldBindings['secret.ipSource']).toBeUndefined();
   });
 
   it('maps an email-shaped username to email', () => {

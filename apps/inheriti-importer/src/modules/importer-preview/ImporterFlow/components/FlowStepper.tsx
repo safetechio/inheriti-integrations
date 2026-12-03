@@ -49,7 +49,7 @@ export function FlowStepper({
     assets: readiness.assets
       ? `${assets.length} asset${assets.length === 1 ? '' : 's'} reviewed`
       : assets.length
-        ? `${undecided} to review`
+        ? `${undecided} asset${undecided === 1 ? '' : 's'} to review`
         : 'No assets detected',
     plans: readiness.plans
       ? `${plans.length} plan${plans.length === 1 ? '' : 's'}`

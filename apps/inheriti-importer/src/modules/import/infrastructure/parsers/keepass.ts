@@ -91,7 +91,12 @@ class KeepassParser {
     for (const [key, value] of this.readEntries(entry.fields)) {
       if (KEEPASS_STANDARD_FIELDS.has(key)) continue;
       const text = read(key, value);
-      if (text) extraFields.push({ key, value: text });
+      if (!text) continue;
+      extraFields.push({
+        key,
+        value: text,
+        ...(/^KP2A_URL(?:_\d+)?$/i.test(key) && { metadata: { sourceRole: 'alternate-url' } }),
+      });
     }
 
     const rawTags = Array.isArray(entry.tags) ? entry.tags : [];

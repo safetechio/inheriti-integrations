@@ -8,6 +8,7 @@ export interface ImportFile {
   name: string;
   format: string;
   entries?: number;
+  emptyEntries?: number;
   warnings?: number;
   status: ImportFileStatus;
   detail?: string;

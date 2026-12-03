@@ -93,7 +93,10 @@ function AuthenticatedImporter() {
     () => Symbol(),
     [planWorkspace, importSession, reviewRevision],
   );
-  const files = useMemo(() => projectImportSources(imports.state), [imports.state]);
+  const files = useMemo(
+    () => projectImportSources(imports.state, importSession),
+    [imports.state, importSession],
+  );
 
   function setPlanWorkspace(next: WorkspaceState | ((current: WorkspaceState) => WorkspaceState)) {
     setWorkspaceHistory((history) =>

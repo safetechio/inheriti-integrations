@@ -45,7 +45,10 @@ export function PreservationContext({ onReset }: { onReset: () => void }) {
   const [warnings, setWarnings] = useState<ImportFile | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const session = useMemo(() => importSessionFromVaultState(imports.state), [imports.state]);
-  const files = useMemo(() => projectImportSources(imports.state), [imports.state]);
+  const files = useMemo(
+    () => projectImportSources(imports.state, session),
+    [imports.state, session],
+  );
   const preservationRevision = useMemo(() => Symbol(), [state, session, reviewRevision]);
   const workspace = useImporterWorkspace(session, state, setState, undefined, () =>
     setReviewRevision((revision) => revision + 1),

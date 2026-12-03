@@ -83,6 +83,10 @@ export function FileRow({
     setShowUnlock(false);
   };
   const canRetry = file.status === 'failed';
+  const entriesLabel = `${file.entries ?? 0} source entr${file.entries === 1 ? 'y' : 'ies'}`;
+  const emptyEntriesLabel = file.emptyEntries
+    ? ` · ${file.emptyEntries} without importable fields`
+    : '';
   return (
     <Card tone="default" className="source-file-card">
       <Box
@@ -124,7 +128,7 @@ export function FileRow({
                 ? 'Unlocking database'
                 : file.status === 'unlock-required'
                   ? 'Locked database'
-                  : `${file.entries ?? 0} entr${file.entries === 1 ? 'y' : 'ies'}`}
+                  : `${entriesLabel}${emptyEntriesLabel}`}
           </Text>
           {file.detail && !locked ? (
             <Text variant="bodySmall" color="gray">
