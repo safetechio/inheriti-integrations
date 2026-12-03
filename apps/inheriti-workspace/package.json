@@ -4,10 +4,10 @@
   "private": true,
   "dependencies": {
     "@napi-rs/keyring": "2.1.0",
-    "@safetech/inheriti-client-sdk": "1.17.34"
+    "@safetech/inheriti-client-sdk": "1.17.35"
   },
   "devDependencies": {
-    "@safetech/inheriti-core-sdk": "4.0.44"
+    "@safetech/inheriti-core-sdk": "4.0.45"
   },
   "scripts": {
     "test": "cargo test --offline --manifest-path src-tauri/Cargo.toml",

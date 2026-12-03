@@ -1,11 +1,25 @@
-import { describe, expect, it, vi } from 'vitest';
-vi.mock('@safetech/inheriti-elements-core/node', () => ({ quickPlanAssetCatalog: [
-  { id: 'PLAIN-TEXT', category: 'GENERAL-DATA', fields: ['text'] },
-  { id: 'DOCUMENT', category: 'MEDIA-FILES', fields: ['data', 'mimeType'] },
-] }));
+import { describe, expect, it } from 'vitest';
 import { parseQuickPlanInput } from '../src/modules/quick-plan/main/quick-plan-input.js';
 
 describe('quick plan IPC input', () => {
+  it('normalizes a TOTP asset from the protected renderer and rejects malformed settings', async () => {
+    const { buildAsset } = await import('../src/modules/quick-plan/ui/asset-input.js');
+    const { formFromAsset } = await import('../src/modules/quick-plan/ui/hooks/usePlanEditForm.js');
+    const definition = { id: 'TOTP', category: 'ONLINE-ACCOUNT', fields: ['secret', 'period', 'digits', 'algorithm'] };
+    const fields = { secret: 'jbswy3dpehpk3pxp', period: '45', digits: '8', algorithm: 'Custom', customAlgorithm: 'HMAC-SHA256' };
+    const asset = await buildAsset({ assetName: 'Authenticator', fields }, definition);
+    for (const period of ['0x1e', '3e1']) {
+      await expect(buildAsset({ assetName: 'Authenticator', fields: { ...fields, period } }, definition)).rejects.toThrow('totp_period_invalid');
+    }
+    expect(parseQuickPlanInput({ title: 'Backup', asset }).asset.secret)
+      .toEqual({ secret: 'JBSWY3DPEHPK3PXP', period: 45, digits: 8, algorithm: 'SHA256' });
+    const reloaded = parseQuickPlanInput({ title: 'Backup', asset }).asset;
+    expect(await buildAsset(formFromAsset(reloaded), definition)).toEqual(asset);
+    for (const invalid of [{ period: '45' }, { period: 301 }, { digits: 7 }, { algorithm: 'MD5' }, { magic: true }]) {
+      expect(() => parseQuickPlanInput({ title: 'Backup', asset: { ...asset, secret: { ...asset.secret, ...invalid } } })).toThrow();
+    }
+  });
+
   it('keeps media metadata and rejects unknown secret fields', () => {
     const input = parseQuickPlanInput({
       title: 'My file',

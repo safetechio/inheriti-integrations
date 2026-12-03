@@ -28,6 +28,18 @@ afterEach(() => {
 });
 
 describe('secure plan form recovery', () => {
+  it('uses masked and typed inputs when the reviewer changes a manual asset to TOTP', () => {
+    mount();
+    const select = document.querySelector<HTMLSelectElement>('[data-manual-type]')!;
+    select.value = 'TOTP';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+
+    expect(document.querySelector('input[name="field:secret"]')?.getAttribute('type')).toBe('password');
+    expect(document.querySelector('input[name="field:period"]')?.getAttribute('placeholder')).toBe('30');
+    expect(document.querySelector('select[name="field:digits"] option[value="8"]')).toBeTruthy();
+    expect(document.querySelector('input[name="field:algorithm"]')?.getAttribute('list')).toBe('totp-algorithms');
+  });
+
   it.each(['server', 'network'])('restores entered values and a working retry after a %s failure', async (failure) => {
     vi.useFakeTimers();
     mount();

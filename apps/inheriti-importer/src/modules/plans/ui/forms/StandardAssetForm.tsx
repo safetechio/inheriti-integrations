@@ -1,16 +1,23 @@
 import {
   getAssetUiExtension,
+  normalizeImportedTotp,
   validateAssetEditorValues,
 } from '@modules/plans/domain/asset-metadata';
+import { TOTP_DEFAULTS } from '@safetech/inheriti-core-sdk/core';
 import type { AssetFormProps } from '@modules/plans/ui/asset-editor';
 import { getAssetFieldDisplayName } from '@modules/_shared/domain/asset-field-display-name';
 import { AssetForm, AssetTextField, useAssetForm, type AssetFormValues } from './AssetForm';
 
-const PASSWORD_FIELDS = new Set(['password', 'apiKey', 'privateKey', 'pinCode', 'code']);
+const PASSWORD_FIELDS = new Set(['password', 'apiKey', 'privateKey', 'pinCode', 'code', 'secret']);
 
 /** Local RHF composition for non-media Assets. Visual controls stay Importer-owned. */
 export function StandardAssetForm({ asset, assetType, onSubmit, onCancel }: AssetFormProps) {
-  const methods = useAssetForm({ meta: asset?.meta, secret: asset?.secret });
+  const isTotp = assetType === 'TOTP';
+  const config = { ...TOTP_DEFAULTS, ...asset?.secret };
+  const methods = useAssetForm({
+    meta: asset?.meta,
+    secret: isTotp ? { ...config, period: String(config.period), digits: String(config.digits) } : asset?.secret,
+  });
   const extension = getAssetUiExtension(assetType);
   const fields = extension?.formFields ?? [];
 
@@ -25,7 +32,7 @@ export function StandardAssetForm({ asset, assetType, onSubmit, onCancel }: Asse
       id: asset?.id,
       type: assetType,
       meta: values.meta,
-      secret: values.secret,
+      secret: isTotp ? normalizeImportedTotp(values.secret) ?? values.secret : values.secret,
     });
   }
 
@@ -39,7 +46,7 @@ export function StandardAssetForm({ asset, assetType, onSubmit, onCancel }: Asse
             key={field.source}
             source={field.source as `secret.${string}`}
             label={
-              field.source === 'secret.ipSource'
+              (isTotp && field.source.startsWith('secret.')) || field.source === 'secret.ipSource'
                 ? getAssetFieldDisplayName(field.source)
                 : field.id.replaceAll('-', ' ')
             }

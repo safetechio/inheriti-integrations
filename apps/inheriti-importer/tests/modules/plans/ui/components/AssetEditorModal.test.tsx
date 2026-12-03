@@ -42,6 +42,33 @@ describe('AssetEditorModal', () => {
     expect(screen.getByLabelText('IP/source')).toBeTruthy();
   });
 
+  it('masks the TOTP key and saves the canonical values after correcting the algorithm', async () => {
+    const onSave = vi.fn();
+    render(<AssetEditorModal open type="TOTP" onSave={onSave} onDismiss={vi.fn()} />);
+    const key = screen.getByLabelText('TOTP key');
+    const period = screen.getByLabelText('TOTP expiry (seconds)') as HTMLInputElement;
+    const digits = screen.getByLabelText('TOTP length') as HTMLInputElement;
+    const algorithm = screen.getByLabelText('Algorithm');
+    const save = screen.getByRole('button', { name: 'Save' });
+
+    expect(key.getAttribute('type')).toBe('password');
+    expect(period.value).toBe('30');
+    expect(digits.value).toBe('6');
+    fireEvent.change(screen.getByLabelText('Asset name'), { target: { value: 'Authenticator' } });
+    fireEvent.change(key, { target: { value: 'jbswy3dpehpk3pxp' } });
+    fireEvent.change(algorithm, { target: { value: 'MD5' } });
+    fireEvent.click(save);
+    await screen.findByText(/Enter a valid Base32 key/);
+    expect(onSave).not.toHaveBeenCalled();
+
+    fireEvent.change(algorithm, { target: { value: 'HMAC-SHA256' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      type: 'TOTP',
+      secret: { secret: 'JBSWY3DPEHPK3PXP', period: 30, digits: 6, algorithm: 'SHA256' },
+    })));
+  });
+
   it('pre-fills the form when editing an existing Asset', () => {
     render(
       <AssetEditorModal

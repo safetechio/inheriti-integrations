@@ -1,4 +1,5 @@
 import * as sdkNode from '@safetech/inheriti-client-sdk/node-base';
+export { TOTP_DEFAULTS, TOTP_MIN_PERIOD, TOTP_MAX_PERIOD, generateTotpCode, normalizeTotpAlgorithm, normalizeTotpSecret, normalizeTotpSettings } from '@safetech/inheriti-core-sdk/node';
 import { createNodeElementsClient, HttpElementsApiPort, exportProtectedRevealAsset } from '@safetech/inheriti-client-sdk/node-base';
 import { SocketIoSharedPlanEventListener } from '@safetech/inheriti-core-sdk/shared-configuration/vanilla';
 import { io } from 'socket.io-client';

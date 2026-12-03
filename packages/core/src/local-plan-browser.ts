@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { normalizeTotpSettings } from '@safetech/inheriti-core-sdk/node';
 import { readFile } from 'node:fs/promises';
 import { createServer, type ServerResponse, type IncomingMessage } from 'node:http';
 import { once } from 'node:events';
@@ -324,7 +325,8 @@ async function handleRequest<T>(request: IncomingMessage, response: ServerRespon
       if (action === 'review') {
         const sources = new LocalPlanSources(nextSources);
         const candidates = sources.assetCandidates();
-        const type = state.selectedAssetType || (candidates.length === 1 ? candidates[0]! : 'PLAIN-TEXT');
+        const type = state.selectedAssetType || (candidates.length === 1 ? candidates[0]!
+          : state.hints.assetTypes.length === 1 ? state.hints.assetTypes[0]! : 'PLAIN-TEXT');
         const definition = quickPlanAssetCatalog.find(({ id }) => id === type)!;
         const title = sources.explicitName('plan') || state.hints.title || 'New plan';
         state.sources = nextSources;
@@ -400,7 +402,13 @@ async function handleRequest<T>(request: IncomingMessage, response: ServerRespon
       const valid = LocalPlanDraftValue.from(changed, nextSources).draft;
       const input = state.assistant.confirm(valid, nextSources);
       const description = (data.get('description') ?? '').trim();
-      if (description.length > 1_000 || input.assets.some((asset) => Object.values(asset.secret).some((value) => typeof value === 'string' && value && description.includes(value)))) throw new Error('Invalid plan description');
+      if (description.length > 1_000 || input.assets.some((asset) => {
+        if (asset.type === 'TOTP') {
+          const settings = normalizeTotpSettings(asset.secret);
+          return settings && description.toUpperCase().includes(settings.secret);
+        }
+        return Object.values(asset.secret).some((value) => typeof value === 'string' && value && description.includes(value));
+      })) throw new Error('Invalid plan description');
       state.hints.title = valid.title;
       state.hints.description = description;
       const teamId = data.get('teamId') ?? '';
@@ -459,7 +467,7 @@ async function handleRequest<T>(request: IncomingMessage, response: ServerRespon
     const message = timedOut ? 'Suggestion took longer than 90 seconds. Try again or set up the assets manually.'
       : error instanceof Error && error.message === 'local_plan_out_of_scope'
       ? 'Describe the assets or provide labeled values for this plan.'
-      : error instanceof Error && ['Input too large', 'Input too long', 'Text file too large', 'Enter a message or select a text file', 'Too many sources', 'Use a .env, .json, or .txt file', 'Repeated asset field; provide one value per field'].includes(error.message)
+      : error instanceof Error && ['Input too large', 'Input too long', 'Text file too large', 'Enter a message or select a text file', 'Too many sources', 'Use a .env, .json, or .txt file', 'Repeated asset field; provide one value per field', 'Enter a valid Base32 TOTP key and supported expiry, length and algorithm.'].includes(error.message)
         ? error.message : 'Unable to continue. Check your input and try again.';
     response.writeHead(timedOut ? 504 : 400, { 'Content-Type': 'text/html; charset=utf-8' }).end(renderPage(state, options, message, true, attemptedMessage));
   }

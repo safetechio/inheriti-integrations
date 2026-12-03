@@ -1,4 +1,4 @@
-import { quickPlanAssetCatalog } from '@safetech/inheriti-elements-core/node';
+import { quickPlanAssetCatalog, normalizeTotpSettings } from '@safetech/inheriti-elements-core/node';
 import type { QuickPlanInput } from '@safetech/inheriti-elements-core/node';
 import { trayMessages as messages } from '../../../messages.js';
 
@@ -22,6 +22,12 @@ function parseAsset(value: unknown): QuickPlanInput['asset'] {
 
   const fields = definition.fields.concat(definition.category === 'MEDIA-FILES' ? ['fileName', 'fileSize'] : []);
   if (Object.keys(secret).some((field) => !fields.includes(field))) throw invalidInput();
+
+  if (definition.id === 'TOTP') {
+    const settings = normalizeTotpSettings(secret);
+    if (!settings) throw invalidInput();
+    return { type: 'TOTP', meta: parseMeta(meta), secret: settings };
+  }
 
   const parsedSecret: Record<string, string | string[] | number> = {};
   for (const field of fields) {

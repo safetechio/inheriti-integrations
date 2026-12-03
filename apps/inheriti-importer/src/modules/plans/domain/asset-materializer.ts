@@ -1,3 +1,4 @@
+import { invalidTotpMessage, normalizeImportedTotp } from './asset-metadata';
 import type { ImportSession } from '@modules/import/domain/import-model';
 import type { AssetDraft, PlanDraft } from '@modules/plans/domain/workspace-model';
 
@@ -113,6 +114,17 @@ export function materialiseAsset(
     meta: (bag.meta as MaterialisedAsset['meta']) ?? { name: asset.name },
     secret: (bag.secret as Record<string, unknown>) ?? {},
   };
+
+  if (asset.type === 'TOTP' && errors.length === 0) {
+    const settings = normalizeImportedTotp(materialised.secret);
+    if (settings) materialised.secret = settings;
+    else errors.push({
+      assetId: asset.id,
+      assetFieldSource: 'secret.secret',
+      code: 'INVALID_VALUE',
+      message: invalidTotpMessage,
+    });
+  }
 
   return { asset: materialised, errors };
 }
