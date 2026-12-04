@@ -98,6 +98,7 @@ export class SafeKeyAgentEnrollmentCommand {
         }
       });
       terminal.write(`Saved installation.json for service member ${memberId}.`);
+      terminal.write('Installation configuration saved. Runtime readiness and overall provisioning have not been verified.');
       return 0;
     } catch (error) {
       await cancelEnrollment?.().catch(() => undefined);

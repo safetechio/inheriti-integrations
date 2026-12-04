@@ -55,6 +55,8 @@ Run `inheriti safekey-agent policy edit [FILE]` to review and save rules in the 
 
 ## Verify without revealing protected values
 
+Saving an installation configuration confirms only that step. Report runtime health and broader provisioning readiness separately.
+
 1. Run `inheriti safekey-agent status --url http://127.0.0.1:8080` on the host or substitute the forwarded loopback port. An Agent waiting for installation configuration can report `unlinked`. After confirmation and the next poll, check for `ready: true`. Readiness verifies connectivity and polling for that installation, not completion of provisioning or automation configuration.
 2. In Business, verify that the expected organisation shows the installation as linked and that the Owner's custody claim is confirmed where required. Check the intended Job, responsible member, and grant before testing execution.
 3. Use a test Job with synthetic data to verify that a matching request succeeds under the policy and a deferred request stays pending or expires. Check the terminal and Business status using safe metadata. Keep tokens, custody material, and revealed values out of diagnostic output.
