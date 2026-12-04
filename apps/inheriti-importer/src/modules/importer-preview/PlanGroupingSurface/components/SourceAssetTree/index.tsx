@@ -1,24 +1,25 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Box, Button, Checkbox, FileTypeIcon, Icon, IconAction, Text, theme } from '@main-components';
+import { Box, Button, Checkbox, FileTypeIcon, Icon, IconAction, Text, Tooltip } from '@main-components';
 import { TREE_ICON_NAMES } from '@/assets/file-type-icons/catalog';
-import type { GroupingAsset } from '../../types';
+import { sourceStructureDragType, type GroupingAsset } from '../../types';
 import type { useAssetSelection } from '../../hooks/use-asset-selection';
 import type { usePlanGrouping } from '../../hooks/use-plan-grouping';
-import { buildSourceTree, type SourceTreeNode } from './source-tree';
+import { sourceStructureRoot, type SourceTreeNode } from './source-tree';
 import { setItemDragImage } from '@modules/_shared/ui/drag/set-item-drag-image';
 
 export function SourceAssetTree({
-  assets,
+  roots,
   selection,
   grouping,
   renderAsset,
+  copySourceStructure,
 }: {
-  assets: GroupingAsset[];
+  roots: SourceTreeNode[];
   selection?: ReturnType<typeof useAssetSelection>;
   grouping: ReturnType<typeof usePlanGrouping>;
   renderAsset: (asset: GroupingAsset, visibleRows: GroupingAsset[]) => ReactNode;
+  copySourceStructure?: boolean;
 }) {
-  const roots = useMemo(() => buildSourceTree(assets), [assets]);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const initialOpen = useMemo(() => {
     const open = new Set<string>();
@@ -44,65 +45,86 @@ export function SourceAssetTree({
     roots.forEach(collectVisibleRows);
     return rows;
   }, [roots, limits, expanded, initialOpen]);
-  const row = (node: SourceTreeNode, depth: number): ReactNode => {
+  const isBranchOpen = (node: SourceTreeNode): boolean =>
+    (expanded[node.key] ?? initialOpen.has(node.key)) && node.children.every(isBranchOpen);
+  const toggleBranch = (node: SourceTreeNode, nextOpen: boolean) => {
+    setExpanded((current) => {
+      const next = { ...current };
+      function visit(folder: SourceTreeNode) {
+        next[folder.key] = nextOpen;
+        folder.children.forEach(visit);
+      }
+      visit(node);
+      return next;
+    });
+  };
+  const row = (node: SourceTreeNode, depth: number, selectedAncestor = false): ReactNode => {
     const open = expanded[node.key] ?? initialOpen.has(node.key);
-    const checked = node.descendants.every((asset) => selected?.has(asset.id));
-    const partial = !checked && node.descendants.some((asset) => selected?.has(asset.id));
+    const branchOpen = isBranchOpen(node);
+    const groupRoots = selection?.sourceGroupRoots;
+    const included = selectedAncestor || groupRoots === 'all' || Boolean(groupRoots?.includes(node.key));
+    const checked = included && node.descendants.every((asset) => selected?.has(asset.id));
+    const partial = included && !checked && node.descendants.some((asset) => selected?.has(asset.id));
     const limit = limits[node.key] ?? 100;
     const draggable = !!selection && node.descendants.every((asset) => asset.valid !== false);
     return (
       <Box key={node.key}>
         <Box
-          className="plan-source-group"
+          dataSet={{ marqueeSourceGroup: node.key }}
+          className={`plan-source-group${checked ? ' is-selected' : ''}`}
           flexDirection="row"
           alignItems="center"
           gap="xs"
           style={{ paddingLeft: depth * 20 }}
           draggable={draggable}
           onClick={(event: MouseEvent) => {
-            if (!(event.ctrlKey || event.metaKey)) return;
+            if (node.source && !(event.ctrlKey || event.metaKey)) return;
             if ((event.target as HTMLElement).closest('button, input, [role="button"], [role="checkbox"]')) return;
             event.stopPropagation();
-            selection?.selectGroup(node.descendants, { ctrlKey: event.ctrlKey, metaKey: event.metaKey });
+            selection?.selectGroup(node.key, node.descendants, { checked, ctrlKey: event.ctrlKey, metaKey: event.metaKey });
           }}
           onDragStart={(event: DragEvent) => {
             if (!draggable || !event.dataTransfer) return;
+            const ids = node.descendants.map(({ id }) => id);
             selection.startDrag(
               node.descendants[0]!.id,
-              node.descendants.map((asset) => asset.id),
+              ids,
+              copySourceStructure ? sourceStructureRoot(node.key) : undefined,
             );
             grouping.startDrag(node.descendants[0]!.id);
-            setItemDragImage(event.dataTransfer!, event.currentTarget as HTMLElement, node.name, node.descendants.length, `${node.descendants.length} ${node.descendants.length === 1 ? 'asset' : 'assets'}`, '[data-drag-icon]');
+            setItemDragImage(event.dataTransfer, event.currentTarget as HTMLElement, node.name, ids.length, `${ids.length} ${ids.length === 1 ? 'asset' : 'assets'}`, '[data-drag-icon]');
+            if (copySourceStructure) {
+              event.dataTransfer.setData(sourceStructureDragType, 'folder');
+              event.dataTransfer.effectAllowed = 'copyMove';
+            }
           }}
           onDragEnd={() => {
             selection?.endDrag();
             grouping.endDrag();
           }}
         >
-          {selection ? (
-            <Icon name="grip-dots-vertical" size={12} color={theme.colors.gray50} />
-          ) : null}
+          <IconAction
+            name={open ? TREE_ICON_NAMES.collapse : TREE_ICON_NAMES.expand}
+            label={`${open ? 'Collapse' : 'Expand'} ${node.source ? 'source' : 'folder'} ${node.name}`}
+            onPress={() => toggle(node.key, open)}
+          />
           {selection ? (
             <Checkbox
               aria-label={`Select ${node.source ? 'source' : 'folder'} ${node.name}`}
+              data-marquee-row-control=""
               checked={checked}
               mixed={partial}
               readOnly
               onClick={(event) => {
                 event.stopPropagation();
-                selection.selectGroup(node.descendants, {
-                  toggle: true,
+                selection.selectGroup(node.key, node.descendants, {
+                  checked,
                   ctrlKey: event.ctrlKey,
                   metaKey: event.metaKey,
                 });
               }}
             />
           ) : null}
-          <IconAction
-            name={open ? TREE_ICON_NAMES.collapse : TREE_ICON_NAMES.expand}
-            label={`${open ? 'Collapse' : 'Expand'} ${node.source ? 'source' : 'folder'} ${node.name}`}
-            onPress={() => toggle(node.key, open)}
-          />
           <Box dataSet={{ dragIcon: '' }}>{node.source ? (
             <FileTypeIcon extension={node.name} size={17} />
           ) : (
@@ -111,14 +133,21 @@ export function SourceAssetTree({
           <Text variant="bodySmall" style={{ flex: 1, minWidth: 0 }} numberOfLines={1}>
             {node.name}
           </Text>
-          <Text variant="bodySmall" color="gray">
-            {node.descendants.length}
+          <Tooltip content={branchOpen ? 'Collapse all folders and assets' : 'Expand all folders and assets'}>
+            <IconAction
+              name={branchOpen ? 'angles-up' : 'angles-down'}
+              label={`${branchOpen ? 'Collapse' : 'Expand'} all in ${node.name}`}
+              onPress={() => toggleBranch(node, !branchOpen)}
+            />
+          </Tooltip>
+          <Text variant="bodySmall" color="gray" numberOfLines={1} style={{ flexShrink: 0 }}>
+            {node.descendants.length.toLocaleString()} {node.descendants.length === 1 ? 'asset' : 'assets'}
           </Text>
         </Box>
         {open ? (
           <>
-            {node.children.slice(0, limit).map((child) => row(child, depth + 1))}
-            <Box className="plan-source-leaves" style={{ paddingLeft: (depth + 1) * 20 }}>
+            {node.children.slice(0, limit).map((child) => row(child, depth + 1, included))}
+            <Box className="plan-source-leaves" style={{ paddingLeft: (depth + 2) * 20 }}>
               {node.assets.slice(0, limit).map((asset) => renderAsset(asset, visibleRows))}
             </Box>
             {Math.max(node.children.length, node.assets.length) > limit ? (

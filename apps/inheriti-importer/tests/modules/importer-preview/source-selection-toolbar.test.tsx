@@ -27,6 +27,9 @@ it('keeps plain clicks and native drags separate from selection, and supports mo
   fireEvent.click(screen.getByText('Credential'), { metaKey: true });
   expect(checkbox.checked).toBe(true);
   fireEvent.click(screen.getAllByText('vault.json')[1]!, { ctrlKey: true });
+  expect(screen.getByRole('checkbox', { name: 'Select source vault.json', checked: true })).toBeTruthy();
+  expect(checkbox.checked).toBe(true);
+  fireEvent.click(screen.getAllByText('vault.json')[1]!, { ctrlKey: true });
   expect(checkbox.checked).toBe(false);
 });
 
@@ -68,15 +71,17 @@ it('explains an existing assignment without claiming the current plan is full', 
 
 it('labels the active asset view so assigned assets are not mistaken for unassigned ones', () => {
   render(<PlanGroupingSurface unassigned={[]} plans={[{ ...plan, assets: 1, assignedAssets: [asset] }]} folders={{ scope: 'SHARED', folders: [] }} onAssignMany={vi.fn()} />);
-  expect(screen.getByText('Assets without a plan')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Pick assets' })).toBeTruthy();
+  expect(screen.getByLabelText('Assets without a plan list')).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: 'Filter assets by source' })).toBeTruthy();
   expect(screen.queryByText('Credential')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Assigned · 1' }));
-  expect(screen.getByText('Assigned assets')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Added · 1' }));
+  expect(screen.getByLabelText('Assigned assets list')).toBeTruthy();
   expect(screen.getByText('Credential')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'All · 1' }));
-  expect(screen.getByText('All assets')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Without a plan · 0' }));
-  expect(screen.getByText('Assets without a plan')).toBeTruthy();
+  expect(screen.getByLabelText('All assets list')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Not added · 0' }));
+  expect(screen.getByLabelText('Assets without a plan list')).toBeTruthy();
   expect(screen.queryByText('Credential')).toBeNull();
 });
 
@@ -122,14 +127,14 @@ function renderFolderGrouping(onAssignMany = vi.fn()) {
   />);
   fireEvent.click(screen.getByRole('button', { name: 'Expand Plan A' }));
   const tree = screen.getByRole('tree', { name: 'Organisation folders' });
-  return { tree, source: screen.getByText('Assets without a plan').closest<HTMLElement>('.plan-grouping-unassigned')! };
+  return { tree, source: screen.getByRole('heading', { name: 'Pick assets' }).closest<HTMLElement>('.plan-grouping-unassigned')! };
 }
 
 it.each(['List', 'Tree'])('drags only the filtered source asset in %s view when the organisation has a different selection', (view) => {
   const onAssignMany = vi.fn();
   const { tree, source } = renderFolderGrouping(onAssignMany);
   if (view === 'Tree') fireEvent.click(within(source).getByRole('button', { name: 'Tree', exact: true }));
-  fireEvent.click(within(source).getByRole('button', { name: 'Assigned · 2' }));
+  fireEvent.click(within(source).getByRole('button', { name: 'Added · 2' }));
   fireEvent.change(within(source).getByRole('textbox'), { target: { value: asset.name } });
   fireEvent.click(within(tree).getByRole('checkbox', { name: 'Select Credential' }));
   fireEvent.click(within(tree).getByRole('checkbox', { name: 'Select Backup' }));
@@ -220,4 +225,28 @@ it.each(['Plan A', 'Folder A'])('clears the %s selection when Ctrl+A selects sou
   expect(sourceSelection[0]).toBe(within(source).getByRole('checkbox', { name: 'Select New credential' }));
   expect(isSelected()).toBe(false);
   expect(screen.queryByRole('button', { name: 'Delete selected' })).toBeNull();
+});
+
+it('expands and collapses a complete source branch without changing its selection or siblings', () => {
+  render(
+    <PlanGroupingSurface
+      unassigned={[
+        { ...asset, folderPath: ['Operations', 'Seed'] },
+        { ...asset, id: 'north', name: 'Nested credential', folderPath: ['Operations', 'North', 'Backups'] },
+        { ...asset, id: 'outside', name: 'Outside credential', folderPath: ['Finance'] },
+      ]}
+      plans={[]}
+      folders={{ scope: 'SHARED', folders: [] }}
+      onAssignMany={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Tree', exact: true }));
+  const source = within(screen.getByLabelText('Assets without a plan tree'));
+  fireEvent.click(source.getByRole('button', { name: 'Expand all in Operations' }));
+  expect(source.getByRole('checkbox', { name: 'Select Nested credential' })).toBeTruthy();
+  expect(source.queryByRole('checkbox', { name: 'Select Outside credential' })).toBeNull();
+  expect(source.getByRole('checkbox', { name: 'Select folder Operations', checked: false })).toBeTruthy();
+  fireEvent.click(source.getByRole('button', { name: 'Collapse all in Operations' }));
+  expect(source.queryByRole('checkbox', { name: 'Select Nested credential' })).toBeNull();
+  expect(source.getByRole('button', { name: 'Expand all in Finance' })).toBeTruthy();
 });

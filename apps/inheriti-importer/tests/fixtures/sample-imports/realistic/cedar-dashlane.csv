@@ -1,0 +1,4 @@
+title,username,username2,username3,password,url,note,category
+Cedar expenses,cedar-expenses,,,fixture-only-cedar-expenses!,https://cedar-expenses.example.test,,noCategory
+Cedar monitoring,cedar-monitoring,,,fixture-only-cedar-monitoring!,https://cedar-monitoring.example.test,,Operations
+Cedar service desk,cedar-helpdesk,,,fixture-only-cedar-helpdesk!,https://cedar-helpdesk.example.test,,Operations

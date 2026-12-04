@@ -19,6 +19,7 @@ interface PlanBatchItem<T> {
 }
 
 interface PlanBatchCallbacks<T> {
+  prepare?: (items: readonly PlanBatchItem<T>[], signal: AbortSignal) => Promise<void>;
   validate?: (item: PlanBatchItem<T>) => Promise<void> | void;
   create: (item: PlanBatchItem<T>) => Promise<void>;
   reconcileCreate?: (item: PlanBatchItem<T>) => Promise<boolean>;
@@ -84,6 +85,24 @@ async function executeBatch<T>(
   if (signal.aborted) {
     cancelPending();
     return result(items);
+  }
+  if (callbacks.prepare) {
+    const preparing = items.filter(({ status }) =>
+      status === 'PENDING' || status === 'FAILED_CREATE' ||
+      status === 'CREATED' || status === 'FAILED_CONFIGURE',
+    );
+    try {
+      if (preparing.length) await callbacks.prepare(preparing, signal);
+    } catch (error) {
+      if (signal.aborted) cancelPending();
+      else {
+        for (const item of preparing) {
+          const retryingConfiguration = item.status === 'CREATED' || item.status === 'FAILED_CONFIGURE';
+          set(item, retryingConfiguration ? 'FAILED_CONFIGURE' : 'FAILED_CREATE', error);
+        }
+      }
+      return result(items);
+    }
   }
   await pool(
     items.filter((item) => item.status === 'PENDING' || item.status === 'FAILED_CREATE'),

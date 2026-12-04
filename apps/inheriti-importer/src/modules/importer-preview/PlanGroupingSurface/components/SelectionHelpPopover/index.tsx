@@ -9,8 +9,8 @@ const help: Record<Kind, { title: string; groups: { heading: string; detail: str
   assets: {
     title: 'Asset controls',
     groups: [
-      { heading: 'Select', detail: 'Checkbox or Ctrl/Cmd+click to toggle; Shift+click for a range.' },
-      { heading: 'Select an area', detail: 'Drag from a gap to select nearby assets. Ctrl/Cmd+drag from an asset row adds to the selection.' },
+      { heading: 'Select', detail: 'Click a folder to select its branch. Use Ctrl/Cmd+click to select several folders, or Shift+click for an asset range.' },
+      { heading: 'Select an area', detail: 'Drag from a gap to select nearby assets. Ctrl/Cmd+drag from a folder selects its branch, or a parent if you drag up to its row.' },
       { heading: 'Move', detail: 'Drag a selected asset to move the group, or an unselected asset to move only it.' },
       { heading: 'Clear', detail: 'Escape clears the selection.' },
     ],
@@ -19,7 +19,7 @@ const help: Record<Kind, { title: string; groups: { heading: string; detail: str
     title: 'Organisation controls',
     groups: [
       { heading: 'Select', detail: 'Checkbox or Ctrl/Cmd+click to toggle; Shift+click for a range.' },
-      { heading: 'Select an area', detail: 'Drag from a gap to select plans. Ctrl/Cmd+drag from a plan selects plans; from an asset selects assets.' },
+      { heading: 'Select an area', detail: 'Drag from a gap to select plans. Ctrl/Cmd+drag selects items of the same kind as the row where you start: folders, plans, or assets.' },
       { heading: 'Move and open', detail: 'Drag selected items as a group. Ctrl/Cmd+click selects folders; drag to move them. Use an asset’s three dots to move it or remove it from its plan. Click a plan title to open it, or its blank row to expand it.' },
       { heading: 'Clear', detail: 'Escape clears the selection.' },
     ],

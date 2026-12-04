@@ -164,9 +164,9 @@ describe('folder management', () => {
     const props = workspace();
     props.onDeleteFolders = vi.fn().mockResolvedValue(undefined);
     const clear = vi.fn();
-    const view = render(<FolderSelectionToolbar folders={[folder]} workspace={props} deleteBlocker="Move 1 local draft plan out before deleting." onClear={clear} />);
+    const view = render(<FolderSelectionToolbar folders={[folder]} onDeleteFolders={props.onDeleteFolders} draft={false} deleteBlocker="Move 1 local draft plan out before deleting." onClear={clear} />);
     expect(screen.getByText('Delete selected').closest('button')?.disabled).toBe(true);
-    view.rerender(<FolderSelectionToolbar folders={[folder]} workspace={props} onClear={clear} />);
+    view.rerender(<FolderSelectionToolbar folders={[folder]} onDeleteFolders={props.onDeleteFolders} draft={false} onClear={clear} />);
     fireEvent.click(screen.getByText('Delete selected'));
     expect(props.onDeleteFolders).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Delete folders'));
@@ -283,7 +283,7 @@ describe('folder management', () => {
     const view = render(<OrganizationFolderTree workspace={{ ...props, hasLoaded: false, error }} plans={plans} dragAssets={[]} />);
     expect(screen.getByRole('alert').textContent).toBe(error);
     expect(screen.queryByText('Root plan')).toBeNull();
-    expect(screen.queryByText('No shared folders or plans yet')).toBeNull();
+    expect(screen.queryByText('Nothing added yet')).toBeNull();
 
     view.rerender(<OrganizationFolderTree workspace={{ ...props, hasLoaded: true }} plans={plans} dragAssets={[]} />);
     fireEvent.click(screen.getByRole('button', { name: 'New folder' }));

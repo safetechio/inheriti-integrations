@@ -14,6 +14,14 @@ import type { ChecklistItem } from '@modules/importer-preview/FinalStagingCheckl
 import { ImporterFlow } from '@modules/importer-preview/ImporterFlow';
 import { projectImportSources } from '@modules/importer-preview/ImporterFlow/application/import-source-projection';
 import {
+  changeImportFolderPolicy,
+  createImportSubfolder,
+  deleteImportFolders,
+  moveImportFolders,
+  renameImportFolder,
+  usedImportFolderLocations,
+} from '@modules/importer-preview/ImporterFlow/application/importer-workspace-folder-copy';
+import {
   clearWorkspaceLiterals,
   useImporterWorkspace,
 } from '@modules/importer-preview/ImporterFlow/application/importer-workspace';
@@ -88,6 +96,13 @@ function AuthenticatedImporter() {
   const [reviewRevision, setReviewRevision] = useState(0);
   const planHistory = getFolderHistoryControls(workspaceHistory, organizationId ? folders : null);
   const planWorkspace = workspaceHistory.present;
+  const plans = useMemo(() => listPlanDrafts(planWorkspace), [planWorkspace]);
+  const { drafts: importFolderDrafts, anchors: importFolderAnchors } = useMemo(
+    () => usedImportFolderLocations(planWorkspace), [planWorkspace],
+  );
+  const copiedDestinationIds = plans.flatMap((plan) =>
+    plan.copiedSourceStructure && plan.folderId ? [plan.folderId] : [],
+  );
   const importSession = useMemo(() => importSessionFromVaultState(imports.state), [imports.state]);
   const preservationRevision = useMemo(
     () => Symbol(),
@@ -123,10 +138,15 @@ function AuthenticatedImporter() {
     },
   );
   const batchController = usePlanBatchController({
-    plans: listPlanDrafts(planWorkspace),
+    plans,
     session: importSession,
     preservationReady: workspace.executionCoverage.ready,
     preservationRevision,
+    prepareDestinations: importFolderDrafts.length || copiedDestinationIds.length
+      ? (signal) => folders.prepareImportFolders(
+          importFolderDrafts, copiedDestinationIds, signal, importFolderAnchors,
+        )
+      : undefined,
     onSuccess: () => setStagingComplete(true),
   });
 
@@ -205,7 +225,30 @@ function AuthenticatedImporter() {
     ) : (
       <>
         <ImporterFlow
-          folders={folders}
+          folders={{
+            ...folders,
+            importFolderDrafts,
+            onCreateImportSubfolder: async ({ parentId, name }) => {
+              if (batchController.running) throw new Error('Wait for staging to finish before editing folders.');
+              setPlanWorkspace(createImportSubfolder(planWorkspace, folders.folders, parentId, name));
+            },
+            onRenameImportFolder: async (folder, name) => {
+              if (batchController.running) throw new Error('Wait for staging to finish before editing folders.');
+              setPlanWorkspace(renameImportFolder(planWorkspace, folders.folders, folder.id, name));
+            },
+            onMoveImportFolders: async (selection, parentId) => {
+              if (batchController.running) throw new Error('Wait for staging to finish before editing folders.');
+              setPlanWorkspace(moveImportFolders(planWorkspace, folders.folders, selection.map(({ id }) => id), parentId));
+            },
+            onChangeImportFolderPolicy: async (folder, policy, usePlanPermissions) => {
+              if (batchController.running) throw new Error('Wait for staging to finish before editing folders.');
+              setPlanWorkspace(changeImportFolderPolicy(planWorkspace, folders.folders, folder.id, policy, usePlanPermissions));
+            },
+            onDeleteImportFolders: async (selection) => {
+              if (batchController.running) throw new Error('Wait for staging to finish before editing folders.');
+              setPlanWorkspace(deleteImportFolders(planWorkspace, folders.folders, selection.map(({ id }) => id)));
+            },
+          }}
           headerActions={
             <AppHeader
               dirtyCount={0}
@@ -271,6 +314,10 @@ function AuthenticatedImporter() {
             },
             onCreatePlan: workspace.createPlan,
             onCreatePlansFromAssets: workspace.createPlansFromAssets,
+            onCopySourceStructure: (assets, options) =>
+              workspace.copySourceFolders(
+                assets, options, folders.folders, Boolean(folders.onCreateFolder),
+              ),
             onDeletePlan: workspace.deletePlan,
             onDeletePlans: workspace.deletePlans,
             onUpdatePlan: workspace.updatePlanMetadata,

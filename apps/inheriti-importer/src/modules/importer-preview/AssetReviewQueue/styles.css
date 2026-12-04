@@ -223,26 +223,23 @@
   border-bottom: 1px solid var(--gray-10, #eaecf0);
 }
 .asset-review-folder {
-  display: flex;
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.asset-review-folder-label {
   flex: 1;
   min-width: 0;
   min-height: 38px;
-  align-items: center;
-  gap: 8px;
-  border: 0;
-  background: transparent;
-  text-align: left;
   cursor: pointer;
-  font-weight: 600;
-  color: var(--importer-color-text, #101828);
 }
-.asset-review-folder-chevron {
-  width: 14px;
-  flex: none;
-  color: var(--gray-50, #a3b3bf);
-  font-size: 20px;
-  line-height: 1;
-}
+
 .asset-review-folder-name {
   min-width: 0;
   overflow: hidden;
@@ -252,6 +249,8 @@
 .asset-review-folder-count {
   white-space: nowrap;
   flex: none;
+  inline-size: 7em;
+  text-align: end;
   color: var(--gray-50, #a3b3bf);
   font-size: 12px;
   font-weight: 400;

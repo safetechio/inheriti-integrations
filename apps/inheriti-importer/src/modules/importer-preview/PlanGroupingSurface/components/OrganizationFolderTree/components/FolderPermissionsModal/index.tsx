@@ -6,7 +6,7 @@ import { useFolderChangePreview } from '../../hooks/use-folder-change-preview';
 import { TeamsSelectInput } from '@modules/organization/ui/components/TeamsSelectInput';
 import { FolderImpactSkeleton } from '../FolderImpactSkeleton';
 
-export function FolderPermissionsModal({ folder: currentFolder, workspace, onDismiss }: { folder: Folder; workspace: FolderWorkspaceProps; onDismiss: () => void }) {
+export function FolderPermissionsModal({ folder: currentFolder, workspace, draft = false, onDismiss }: { folder: Folder; workspace: FolderWorkspaceProps; draft?: boolean; onDismiss: () => void }) {
   const [folder] = useState(currentFolder);
   const stale = folder.id !== currentFolder.id || folder.revision !== currentFolder.revision;
   const [mode, setMode] = useState<'inherit' | 'own' | 'plan'>(folder.usePlanPermissions ? 'plan' : folder.parentId && folder.policy === null ? 'inherit' : 'own');
@@ -15,16 +15,18 @@ export function FolderPermissionsModal({ folder: currentFolder, workspace, onDis
   const [saving, setSaving] = useState(false);
   const policy: FolderTeamsPolicy | null = mode === 'own' ? { teams: { allow, deny: folder.policy?.teams.deny ?? [] } } : null;
   const usePlanPermissions = mode === 'plan' || folder.usePlanPermissions ? mode === 'plan' : undefined;
-  const { previews, pending, error: previewError, retry } = useFolderChangePreview({ folders: [folder], workspace, changes: { policy, usePlanPermissions }, enabled: !stale });
+  const { previews, pending, error: previewError, retry } = useFolderChangePreview({ folders: [folder], workspace, changes: { policy, usePlanPermissions }, enabled: !draft && !stale });
   const preview = previews.find((item) => item.folderId === folder.id)?.preview;
+  const updatePolicy = draft ? workspace.onChangeImportFolderPolicy : workspace.onChangeFolderPolicy;
+  const ready = !stale && !saving && (draft || Boolean(preview && !pending && !previewError && !preview.blockers.length));
   const save = async () => {
-    if (stale || saving || !preview || pending || previewError || preview.blockers.length || !workspace.onChangeFolderPolicy) return;
+    if (!ready || !updatePolicy) return;
     setSaving(true); setError('');
-    try { await workspace.onChangeFolderPolicy(folder, policy, usePlanPermissions); onDismiss(); }
+    try { await updatePolicy(folder, policy, usePlanPermissions); onDismiss(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not update permissions.'); }
     finally { setSaving(false); }
   };
-  return <BaseModal visible title={`Permissions for ${folder.name}`} titleIcon={<Icon name="shield-halved" size={20} color="primary"/>} description="Choose how permissions are set for plans in this folder." onDismiss={() => { if (!saving) onDismiss(); }} footer={<><Button title="Cancel" variant="outlined" color="gray" onPress={onDismiss} disabled={saving}/><Button title={saving ? 'Saving permissions…' : 'Save permissions'} loading={saving} disabled={stale || saving || pending || !!previewError || !preview || !!preview.blockers.length || !workspace.onChangeFolderPolicy} onPress={() => void save()}/></>}>
+  return <BaseModal visible title={`Permissions for ${folder.name}`} titleIcon={<Icon name="shield-halved" size={20} color="primary"/>} description="Choose how permissions are set for plans in this folder." onDismiss={() => { if (!saving) onDismiss(); }} footer={<><Button title="Cancel" variant="outlined" color="gray" onPress={onDismiss} disabled={saving}/><Button title={saving ? 'Saving permissions…' : 'Save permissions'} loading={saving} disabled={!ready || !updatePolicy} onPress={() => void save()}/></>}>
     <Box gap="m">
       <ChoiceGroup<'inherit' | 'own' | 'plan'>
           label="Permission policy"

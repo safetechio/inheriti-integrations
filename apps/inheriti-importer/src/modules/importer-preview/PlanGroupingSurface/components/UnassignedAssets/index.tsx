@@ -12,10 +12,11 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AssetRow } from '../AssetRow';
 import { SourceAssetTree } from '../SourceAssetTree';
+import { buildSourceTree } from '../SourceAssetTree/source-tree';
 import { SelectionHelpPopover } from '../SelectionHelpPopover';
 import { AssetViewPicker } from '../../../AssetViewPicker';
 import './styles.css';
-import type { GroupingAsset, PlanDraft } from '../../types';
+import { sourceStructureDragType, type GroupingAsset, type PlanDraft } from '../../types';
 import type { usePlanGrouping } from '../../hooks/use-plan-grouping';
 import { hasPlanCapacity } from '../../capacity';
 import type { useAssetSelection } from '../../hooks/use-asset-selection';
@@ -25,6 +26,7 @@ import { setItemDragImage } from '@modules/_shared/ui/drag/set-item-drag-image';
 const emptyAssets: GroupingAsset[] = [];
 const emptyIds: string[] = [];
 const emptyIdSet = new Set<string>();
+const sourceGroupRow = '[data-marquee-source-group]';
 
 type UnassignedAssetsProps = {
   assets: GroupingAsset[];
@@ -35,6 +37,7 @@ type UnassignedAssetsProps = {
   onAssign?: (asset: GroupingAsset, plan: PlanDraft) => void;
   selection?: ReturnType<typeof useAssetSelection>;
   folderMode?: boolean;
+  copySourceStructure?: boolean;
 };
 export function UnassignedAssets({
   assets,
@@ -45,6 +48,7 @@ export function UnassignedAssets({
   onAssign,
   selection,
   folderMode = false,
+  copySourceStructure,
 }: UnassignedAssetsProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'unassigned' | 'assigned' | 'all'>('unassigned');
@@ -63,13 +67,6 @@ export function UnassignedAssets({
   })), [candidates]);
   const selectedSource = source === 'all' || sources.some(([id]) => id === source) ? source : 'all';
   const sourceSelection = selection?.pane === 'unassigned' ? selection : undefined;
-  const marquee = useMarqueeSelection({
-    selectedIds: sourceSelection?.selectedIds ?? emptyIds,
-    onSelect: (ids) => selection?.replaceSelection(ids, 'unassigned'),
-    resetKey: `${view}\u0000${selectedSource}\u0000${query}\u0000${filter}`,
-    rowSelector: '[data-marquee-asset-id]',
-    getRowIds: (row) => [row.dataset.marqueeAssetId!],
-  });
   useEffect(() => {
     if (selectedSource !== source) setSource('all');
   }, [selectedSource, source]);
@@ -78,6 +75,45 @@ export function UnassignedAssets({
     .filter(({ sourceId, text }) => (selectedSource === 'all' || sourceId === selectedSource) && text.includes(needle))
     .map(({ asset }) => asset), [searchEntries, selectedSource, needle]);
   const filterKey = `${selectedSource}\u0000${query}\u0000${filter}`;
+  const preserveStructure = view === 'tree';
+  const sourceTree = useMemo(() => buildSourceTree(view === 'tree' ? visible : emptyAssets), [visible, view]);
+  const resetKey = `${view}\u0000${filterKey}`;
+  const selectedIds = sourceSelection?.selectedIds ?? emptyIds;
+  const assetMarquee = useMarqueeSelection({
+    selectedIds,
+    onSelect: (ids) => selection?.replaceSelection(ids, 'unassigned'),
+    resetKey,
+    rowSelector: '[data-marquee-asset-id]',
+    getRowIds: (row) => [row.dataset.marqueeAssetId!],
+    excludeSelector: sourceGroupRow,
+  });
+  const sourceGroupMarquee = useMarqueeSelection({
+    selectedIds: emptyIds,
+    onSelect: (keys) => {
+      const branch = sourceTree.nodes.get(keys[0] ?? '');
+      selection?.replaceSelection(branch?.descendants.map(({ id }) => id) ?? [], 'unassigned', branch && [branch.key]);
+    },
+    resetKey,
+    rowSelector: sourceGroupRow,
+    startSelector: sourceGroupRow,
+    getRows: (startRow, upwards) => {
+      if (!upwards) return startRow.parentElement?.querySelectorAll<HTMLElement>(sourceGroupRow) ?? [];
+      const rows: HTMLElement[] = [];
+      for (let branch = startRow.parentElement; branch; branch = branch.parentElement) {
+        const row = branch.querySelector<HTMLElement>(`:scope > ${sourceGroupRow}`);
+        if (!row) break;
+        rows.unshift(row);
+      }
+      return rows;
+    },
+    getRowIds: (row) => [row.dataset.marqueeSourceGroup!],
+  });
+  const { setContainerRef: setAssetMarqueeRef } = assetMarquee;
+  const { setContainerRef: setSourceGroupMarqueeRef } = sourceGroupMarquee;
+  const setMarqueeRef = useCallback((element: HTMLElement | null) => {
+    setAssetMarqueeRef(element);
+    setSourceGroupMarqueeRef(element);
+  }, [setAssetMarqueeRef, setSourceGroupMarqueeRef]);
   const clearSelection = selection?.clear;
   useEffect(() => {
     clearSelection?.();
@@ -85,25 +121,30 @@ export function UnassignedAssets({
   }, [filterKey, clearSelection]);
   const visibleUnassigned = selection?.visibleUnassigned;
   useLayoutEffect(() => {
-    if (visibleUnassigned) visibleUnassigned.current = visible;
-  }, [visibleUnassigned, visible]);
+    if (visibleUnassigned) visibleUnassigned.current = { assets: visible, preserveStructure };
+  }, [visibleUnassigned, visible, preserveStructure]);
 
-  const commands = useRef({ selection, grouping, selectedPlan, onAssign, visible });
+  const commands = useRef({ selection, grouping, selectedPlan, onAssign, visible, copySourceStructure });
   useLayoutEffect(() => {
-    commands.current = { selection, grouping, selectedPlan, onAssign, visible };
-  }, [selection, grouping, selectedPlan, onAssign, visible]);
+    commands.current = { selection, grouping, selectedPlan, onAssign, visible, copySourceStructure };
+  }, [selection, grouping, selectedPlan, onAssign, visible, copySourceStructure]);
   const selectAsset = useCallback<NonNullable<React.ComponentProps<typeof AssetRow>['onSelect']>>((id, rows, event) => {
     const { selection, visible } = commands.current;
     selection?.select(id, rows ?? visible, 'unassigned', event);
   }, []);
   const focusSelection = useCallback(() => commands.current.selection?.focusPane('unassigned'), []);
   const startDrag = useCallback((asset: GroupingAsset, event: DragEvent) => {
-    const { grouping, selection } = commands.current;
+    const { grouping, selection, copySourceStructure } = commands.current;
     grouping.startDrag(asset.id);
     const carriesSelection = selection?.pane === 'unassigned' && selection.selectedIdSet.has(asset.id);
-    selection?.startDrag(asset.id, carriesSelection ? undefined : [asset.id]);
+    const carriesSourceSelection = Boolean(carriesSelection && copySourceStructure && selection.sourceGroupRoots.length);
+    selection?.startDrag(asset.id, carriesSelection ? undefined : [asset.id], undefined, carriesSourceSelection);
     const count = carriesSelection ? selection.selectedIds.length : 1;
     if (event.dataTransfer) setItemDragImage(event.dataTransfer, event.currentTarget as HTMLElement, asset.name, count, `${count} ${count === 1 ? 'asset' : 'assets'}`, '[data-drag-icon]');
+    if (carriesSourceSelection && event.dataTransfer) {
+      event.dataTransfer.setData(sourceStructureDragType, 'folder');
+      event.dataTransfer.effectAllowed = 'copyMove';
+    }
   }, []);
   const endDrag = useCallback(() => {
     commands.current.grouping.endDrag();
@@ -132,25 +173,48 @@ export function UnassignedAssets({
       onAssign={asset.valid && canAssign && onAssign ? assignAsset : undefined}
     />
   );
+  const sourcePicker = (
+    <select
+      aria-label="Filter assets by source"
+      value={selectedSource}
+      onChange={(event) => setSource(event.target.value)}
+    >
+      <option value="all">All sources</option>
+      {sources.map(([sourceId, sourceName]) => (
+        <option key={sourceId} value={sourceId}>
+          {sourceName}
+        </option>
+      ))}
+    </select>
+  );
   return (
-    <Card className="plan-grouping-unassigned" style={{ flex: '1 1 260px', minWidth: 0 }}>
-      <Stack gap={folderMode ? 'm' : 's'}>
-        <Box flexDirection="row" alignItems="center" gap="xs" minHeight={folderMode ? 28 : undefined}><Text variant="heading3">{heading}</Text><SelectionHelpPopover kind="assets" /></Box>
-        {allAssets.length ? (
+    <Card className="plan-grouping-unassigned" padding={folderMode ? 0 : 'm'} style={{ flex: '1 1 260px', minWidth: 0 }}>
+      <Stack className="plan-source-content" gap={folderMode ? 'm' : 's'} padding={folderMode ? 'm' : undefined} paddingBottom={folderMode ? 0 : undefined}>
+        <Box flexDirection="row" alignItems={folderMode ? 'flex-start' : 'center'} gap="s">
+          {folderMode ? <Text className="plan-grouping-step-number" variant="importerStepNumber" color="white" aria-hidden>1</Text> : null}
+          <Box className="plan-grouping-step-labels">
+            <Box flexDirection="row" alignItems="center" gap="xs">
+              <Text variant="heading3" role="heading" aria-level={3}>{folderMode ? 'Pick assets' : heading}</Text>
+              <SelectionHelpPopover kind="assets" />
+            </Box>
+            {folderMode ? (
+              <Text variant="bodySmall" color="gray">Select assets or folders, then click Add selected or drag them to the right.</Text>
+            ) : null}
+          </Box>
+        </Box>
+        {allAssets.length || folderMode ? (
           <Box flexDirection="row" alignItems="center" gap="s" className="plan-asset-filters">
-            <select
-              aria-label="Filter assets by source"
-              value={selectedSource}
-              onChange={(event) => setSource(event.target.value)}
-            >
-              <option value="all">All sources</option>
-              {sources.map(([sourceId, sourceName]) => (
-                <option key={sourceId} value={sourceId}>
-                  {sourceName}
-                </option>
-              ))}
-            </select>
-            {searchOpen || folderMode ? (
+            {folderMode ? (
+              <Box flexDirection="row" className="source-status-filters" role="group" aria-label="Asset status">
+                {(['unassigned', 'assigned', 'all'] as const).map((status) => <FilterChip
+                  key={status}
+                  className="source-status-chip"
+                  selected={filter === status}
+                  onPress={() => setFilter(status)}
+                >{`${status === 'unassigned' ? 'Not added' : status === 'assigned' ? 'Added' : 'All'} · ${status === 'unassigned' ? assets.length : status === 'assigned' ? assigned.length : allAssets.length}`}</FilterChip>)}
+              </Box>
+            ) : sourcePicker}
+            {allAssets.length ? (searchOpen || folderMode ? (
               <Box flexDirection="row" alignItems="center" className="plan-asset-search">
                 <Icon name="magnifying-glass" size={14} color="gray" />
                 <input
@@ -191,40 +255,36 @@ export function UnassignedAssets({
               >
                 <Icon name="magnifying-glass" size={16} color="gray" />
               </button>
-            )}
+            )) : null}
           </Box>
         ) : null}
-        {folderMode ? <Box flexDirection="row" gap="s" className="source-status-filters">
-          {(['unassigned', 'assigned', 'all'] as const).map((status) => <FilterChip
-            key={status}
-            className="source-status-chip"
-            selected={filter === status}
-            onPress={() => setFilter(status)}
-          >{`${status === 'unassigned' ? 'Without a plan' : status === 'assigned' ? 'Assigned' : 'All'} · ${status === 'unassigned' ? assets.length : status === 'assigned' ? assigned.length : allAssets.length}`}</FilterChip>)}
-        </Box> : null}
-        <Box flexDirection="row" gap="s" alignItems="center" flexWrap="wrap">
-          <AssetViewPicker view={view} onChange={setView} />
+        <Box className={folderMode ? 'plan-source-toolbar' : undefined} flexDirection="row" gap="s" alignItems="center" flexWrap="wrap">
+          <AssetViewPicker view={view} onChange={(nextView) => {
+            if (nextView === 'list') selection?.clearSourceGroupSelection();
+            setView(nextView);
+          }} />
+          {folderMode && allAssets.length ? sourcePicker : null}
           <Text variant="bodySmall" color="gray">
             {visible.length} {visible.length === 1 ? 'asset' : 'assets'} · {sources.length} {sources.length === 1 ? 'source' : 'sources'}
           </Text>
           {selection ? (
-            <Tooltip content="Select all assets matching the current filters.">
+            <Box className={folderMode ? 'plan-source-select-all' : undefined}><Tooltip content="Select all assets matching the current filters.">
               <Button
                 title="Select all"
                 size="sm"
                 variant="plain"
                 disabled={!visible.length}
-                onPress={() => selection.selectAll(visible, 'unassigned')}
+                onPress={() => selection.selectAll(visible, 'unassigned', preserveStructure)}
               />
-            </Tooltip>
+            </Tooltip></Box>
           ) : null}
         </Box>
-        <Box className="plan-source-scroll" tabIndex={0} aria-label={`${heading} ${view}`} ref={marquee.setContainerRef}>
+        <Box className="plan-source-scroll" tabIndex={0} aria-label={`${heading} ${view}`} ref={setMarqueeRef}>
           {visible.length ? (
             view === 'list' ? (
               visible.slice(0, limit).map((asset) => assetRow(asset))
             ) : (
-              <SourceAssetTree assets={visible} selection={sourceSelection ?? (selection && { ...selection, selectedIdSet: emptyIdSet })} grouping={grouping} renderAsset={assetRow} />
+              <SourceAssetTree roots={sourceTree.roots} selection={sourceSelection ?? (selection && { ...selection, selectedIdSet: emptyIdSet })} grouping={grouping} renderAsset={assetRow} copySourceStructure={copySourceStructure} />
             )
           ) : (
             <NoItemsPlaceholder
@@ -244,8 +304,15 @@ export function UnassignedAssets({
             />
           </Box>
         ) : null}
-        {footer}
+        {!folderMode ? footer : null}
       </Stack>
+      {folderMode ? (
+        <Box className="plan-grouping-panel-footer" role="region" aria-label="Source selection">
+          <Box className="plan-grouping-footer-content" key={footer ? 'selected' : 'idle'}>
+            {footer ?? <Text variant="bodySmall" color="gray">Select assets to see available actions.</Text>}
+          </Box>
+        </Box>
+      ) : null}
     </Card>
   );
 }

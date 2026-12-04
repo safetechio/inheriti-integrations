@@ -24,6 +24,26 @@
   animation: importer-snackbar-enter 160ms ease-out;
 }
 
+.importer-snackbar--onboarding {
+  max-width: 680px;
+}
+
+.importer-snackbar--onboarding .importer-snackbar-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .importer-snackbar-action-arrow {
+    animation: importer-snackbar-arrow 1.25s ease-in-out infinite;
+  }
+}
+
+@keyframes importer-snackbar-arrow {
+  50% { transform: translateX(3px); }
+}
+
 .importer-snackbar-message {
   flex: 1;
   min-width: 0;
@@ -61,6 +81,16 @@
   background: var(--primary-120);
 }
 
+.importer-snackbar--onboarding .importer-snackbar-action--secondary {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.importer-snackbar--onboarding .importer-snackbar-action--secondary:hover {
+  background: var(--primary-120);
+}
+
 .importer-snackbar-dismiss {
   width: var(--importer-control-height-sm);
   background: transparent;
@@ -84,11 +114,13 @@
 }
 
 @media (max-width: 400px) {
+  .importer-snackbar--onboarding,
   .importer-snackbar:has(.importer-snackbar-action--secondary) {
     flex-wrap: wrap;
     justify-content: flex-end;
   }
 
+  .importer-snackbar--onboarding .importer-snackbar-message,
   .importer-snackbar:has(.importer-snackbar-action--secondary) .importer-snackbar-message {
     flex-basis: 100%;
   }

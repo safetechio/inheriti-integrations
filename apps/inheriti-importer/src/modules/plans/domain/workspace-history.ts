@@ -39,13 +39,22 @@ export function filterHistoryByFolderCatalog(
 
   const folderIds = new Set(catalog.folders.map(({ id }) => id));
   const sharingModel = catalog.scope === 'PERSONAL' ? 'PRIVATE' : 'SHARED';
-  const canRestore = (snapshot: WorkspaceState) =>
-    Object.values(snapshot.plansByClientId).every(
-      (plan) =>
-        plan.governance.sharingModel !== sharingModel ||
-        plan.folderId == null ||
-        folderIds.has(plan.folderId),
+  const canRestore = (snapshot: WorkspaceState) => {
+    const draftedParents = new Map(
+      snapshot.importFolderDrafts?.filter(({ scope }) => scope === catalog.scope)
+        .map(({ id, parentId }) => [id, parentId]),
     );
+    const destinations = [
+      ...Object.values(snapshot.plansByClientId)
+        .filter((plan) => plan.governance.sharingModel === sharingModel).map(({ folderId }) => folderId),
+      ...draftedParents.keys(),
+    ];
+    return destinations.every((folderId) => {
+      let id = folderId;
+      while (id != null && draftedParents.has(id)) id = draftedParents.get(id);
+      return id == null || folderIds.has(id);
+    });
+  };
   const past = history.past.filter(canRestore);
   const future = history.future.filter(canRestore);
   if (past.length === history.past.length && future.length === history.future.length) return history;

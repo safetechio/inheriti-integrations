@@ -3,6 +3,8 @@ import type {
   PlanDraft as PreviewPlanDraft,
   PlanMetadataValues,
 } from '../../PlanGroupingSurface';
+import type { CopySourceStructureOptions, CopySourceStructureResult } from '../../PlanGroupingSurface/types';
+import type { PlanFolder } from '@modules/organization/domain/plan-folder';
 import { suggestedAssetToDraft } from '@modules/mapping/application/suggestion-engine';
 import { planCapacity } from '../../PlanGroupingSurface/capacity';
 import { hasIncludedSchemaField } from '../../AssetReviewQueue/types';
@@ -26,6 +28,7 @@ import {
   autoGroupUnassigned as groupUnassigned,
   type AutoGroupSelection,
 } from '@modules/plans/domain/workspace-auto-group';
+import { copySourceStructure } from './importer-workspace-folder-copy';
 
 export function createPlanActions(context: ImporterWorkspaceContext) {
   const { session, updateWorkspace, byId, projection } = context;
@@ -109,6 +112,30 @@ export function createPlanActions(context: ImporterWorkspaceContext) {
     return ids;
   }
 
+  function copySourceFolders(
+    assets: GroupingAsset[],
+    options: CopySourceStructureOptions,
+    existingFolders: readonly PlanFolder[],
+    mayCreateFolders: boolean,
+  ): CopySourceStructureResult {
+    const reviewed = new Map(projection.assets.map((asset) => [asset.id, asset]));
+    const selected = assets.flatMap((asset) => {
+      const current = reviewed.get(asset.id);
+      const entry = selection(asset);
+      return current?.sourceId && entry
+        ? [{ ...entry, sourceId: current.sourceId, folderPath: current.folderPath ?? [] }]
+        : [];
+    });
+    if (selected.length !== assets.length)
+      return { status: 'invalid', message: 'The asset selection changed. Select the assets again.' };
+    const result = copySourceStructure(
+      context.workspace, selected, session.sources, existingFolders, mayCreateFolders, options,
+    );
+    if (result.status !== 'copied') return result;
+    updateWorkspace((current) => current === context.workspace ? result.workspace : current);
+    return { status: 'copied', planIds: result.planIds };
+  }
+
   function autoGroupUnassigned(preserveStructure: boolean) {
     const assets = projection.unassigned.filter((asset) => asset.valid);
     if (!assets.length) return;
@@ -167,6 +194,7 @@ export function createPlanActions(context: ImporterWorkspaceContext) {
     unassignAssets,
     createPlan: createNewPlan,
     createPlansFromAssets,
+    copySourceFolders,
     autoGroupUnassigned,
     deletePlan,
     deletePlans,

@@ -7,6 +7,7 @@ type Options = {
   resetKey: string;
   rowSelector: string;
   getRowIds: (element: HTMLElement) => string[];
+  getRows?: (startRow: Element, upwards: boolean) => Iterable<HTMLElement>;
   onStart?: () => void;
   allowFromRow?: boolean;
   startSelector?: string;
@@ -15,7 +16,7 @@ type Options = {
 
 const controls = 'button, input, select, textarea, a, [role="button"], [role="checkbox"], [contenteditable="true"]';
 
-export function useMarqueeSelection({ selectedIds, onSelect, resetKey, rowSelector, getRowIds, onStart, allowFromRow = true, startSelector, excludeSelector }: Options) {
+export function useMarqueeSelection({ selectedIds, onSelect, resetKey, rowSelector, getRowIds, getRows, onStart, allowFromRow = true, startSelector, excludeSelector }: Options) {
   const containerRef = useRef<HTMLElement | null>(null);
   const [container, setContainer] = useState<HTMLElement | null>(null);
   const setContainerRef = useCallback((node: HTMLElement | null) => {
@@ -27,8 +28,8 @@ export function useMarqueeSelection({ selectedIds, onSelect, resetKey, rowSelect
   const suppressClick = useRef(false);
   const cleanup = useRef<() => void>(() => {});
   const frame = useRef<number | undefined>(undefined);
-  const latest = useRef({ selectedIds, onSelect, getRowIds, onStart, rowSelector, allowFromRow, startSelector, excludeSelector });
-  latest.current = { selectedIds, onSelect, getRowIds, onStart, rowSelector, allowFromRow, startSelector, excludeSelector };
+  const latest = useRef({ selectedIds, onSelect, getRowIds, getRows, onStart, rowSelector, allowFromRow, startSelector, excludeSelector });
+  latest.current = { selectedIds, onSelect, getRowIds, getRows, onStart, rowSelector, allowFromRow, startSelector, excludeSelector };
 
   const cancel = useCallback(() => {
     if (active.current) suppressClick.current = true;
@@ -80,12 +81,14 @@ export function useMarqueeSelection({ selectedIds, onSelect, resetKey, rowSelect
       const box = { left, top, width: Math.max(0, Math.min(right, viewport.right) - left), height: Math.max(0, Math.min(bottom, viewport.bottom) - top) };
       setRectangle(box);
       const next = new Set(baseline);
-      container.querySelectorAll<HTMLElement>(latest.current.rowSelector).forEach((node) => {
-        if (!node.isConnected || !node.getClientRects().length) return;
+      const rows = (fromRow && latest.current.getRows?.(fromRow, last.y < start.y)) ??
+        container.querySelectorAll<HTMLElement>(latest.current.rowSelector);
+      for (const node of rows) {
+        if (!node.isConnected || !node.getClientRects().length) continue;
         const r = node.getBoundingClientRect();
         if (box.width > 0 && box.height > 0 && r.right > box.left && r.left < box.left + box.width && r.bottom > box.top && r.top < box.top + box.height)
           latest.current.getRowIds(node).forEach((id) => next.add(id));
-      });
+      }
       latest.current.onSelect([...next]);
     };
     const move = (pointer: globalThis.PointerEvent) => {

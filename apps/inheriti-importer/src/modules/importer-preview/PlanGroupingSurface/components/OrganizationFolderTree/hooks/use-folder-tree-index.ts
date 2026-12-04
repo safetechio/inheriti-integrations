@@ -14,6 +14,7 @@ export function useFolderTreeIndex(
   scope: Folder['scope'],
   query: string,
   withPlans: boolean,
+  copiedFolderIds: readonly string[],
 ) {
   const structure = useMemo(() => {
     const firstFolderById = new Map<string, Folder>();
@@ -80,6 +81,9 @@ export function useFolderTreeIndex(
   const search = useMemo(() => {
     const term = query.toLowerCase();
     const searchFolderIds = new Set<string>();
+    const addVisiblePath = (id: string) => {
+      for (const ancestor of structure.pathById.get(id) ?? []) searchFolderIds.add(ancestor.id);
+    };
     const matchingFolderIds = new Set<string>();
     const matchesPlanSearch = (plan: PlanDraft, value: string) => {
       const text = value.toLowerCase();
@@ -89,9 +93,9 @@ export function useFolderTreeIndex(
     if (!term) {
       if (withPlans) {
         for (const id of indexedPlans.plansByFolderId.keys()) {
-          for (const ancestor of structure.pathById.get(id ?? '') ?? [])
-            searchFolderIds.add(ancestor.id);
+          if (id !== null) addVisiblePath(id);
         }
+        for (const id of copiedFolderIds) addVisiblePath(id);
       }
       return {
         searchFolderIds, matchesPlanSearch, searchPlans: indexedPlans.visiblePlans,
@@ -108,6 +112,11 @@ export function useFolderTreeIndex(
       matchingFolderIds.add(id);
       if (!withPlans) for (const ancestor of path) searchFolderIds.add(ancestor.id);
     }
+    if (withPlans) {
+      for (const id of copiedFolderIds) {
+        if (matchingFolderIds.has(id)) addVisiblePath(id);
+      }
+    }
     const searchPlans: PlanDraft[] = [];
     const searchPlansByFolderId = new Map<string | null, PlanDraft[]>();
     for (const { plan, name } of indexedPlans.searchablePlans) {
@@ -118,7 +127,7 @@ export function useFolderTreeIndex(
       for (const ancestor of structure.pathById.get(id ?? '') ?? []) searchFolderIds.add(ancestor.id);
     }
     return { searchFolderIds, matchesPlanSearch, searchPlans, searchPlansByFolderId };
-  }, [query, withPlans, structure, indexedPlans]);
+  }, [query, withPlans, copiedFolderIds, structure, indexedPlans]);
 
   return { ...structure, ...indexedPlans, ...search };
 }

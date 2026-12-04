@@ -28,7 +28,7 @@ const list = () => screen.getByRole('region', { name: 'Asset review list' });
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const check = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name });
 
-it('keeps workspace batch undo available after leaving and remounting review', () => {
+it('keeps an explicit undo shortcut without replaying an old batch notice on remount', () => {
   const onUndoReviewBatch = vi.fn(() => ({ changedIds: ['Alpha'], skippedIds: [] }));
   const props = {
     assets: [asset('Alpha', { status: 'accepted' })],
@@ -36,11 +36,14 @@ it('keeps workspace batch undo available after leaving and remounting review', (
     onUndoReviewBatch,
   };
   const view = render(<AssetReviewQueue {...props} />);
-  expect(screen.getByRole('button', { name: 'Undo last batch' })).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('');
   view.unmount();
   render(<AssetReviewQueue {...props} />);
-  click('Undo last batch');
+  expect(screen.getByRole('status').textContent).toBe('');
+  expect(onUndoReviewBatch).not.toHaveBeenCalled();
+  fireEvent.keyDown(list(), { key: 'z', ctrlKey: true });
   expect(onUndoReviewBatch).toHaveBeenCalledOnce();
+  expect(screen.getByRole('status').textContent).toBe('1 asset restored');
 });
 
 it('keeps restore feedback and undo briefly across tab changes', () => {
@@ -314,6 +317,22 @@ it('filters exceptions with counts, clears selected assets on query and tab chan
   expect(screen.queryByRole('combobox', { name: 'Filter assets' })).toBeNull();
 });
 
+it('clears an empty Invalid assets filter when the pending assets become reviewable', () => {
+  const pending = asset('Pending');
+  const invalid = asset('Pending', {
+    schemaFields: [{ key: 'secret.password', label: 'Password', validationError: 'Required' }],
+  });
+  const onReviewAssets = vi.fn(() => stayed);
+  const view = render(<AssetReviewQueue assets={[invalid]} onReviewAssets={onReviewAssets} />);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter assets' }), { target: { value: 'invalid' } });
+  expect(screen.getByRole('heading', { name: 'Invalid assets (1)' })).toBeTruthy();
+
+  view.rerender(<AssetReviewQueue assets={[pending]} onReviewAssets={onReviewAssets} readyToSelect />);
+  expect(screen.queryByRole('heading', { name: 'Invalid assets (0)' })).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Assets (1)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Select all pending assets' })).toBeTruthy();
+});
+
 it('clears With issues after the last issue is resolved and keeps the current view', () => {
   const pending = asset('Account Alpha', { unmapped: ['token'] });
   const resolved = { ...pending, unmapped: [] };
@@ -434,6 +453,10 @@ it('shows mixed subtree selection, scopes to filtered members, and uses expansio
   );
   click('Tree');
   const source = check('Select assets in accounts.csv');
+  const sourceChevron = within(source.closest('.asset-review-group')!).getByRole('button', {
+    name: /^accounts\.csv \(\d+\)$/,
+  });
+  expect(sourceChevron.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(source.checked).toBe(false);
   fireEvent.click(check('Select Alpha'));
   const team = check('Select assets in Team');

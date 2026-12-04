@@ -54,6 +54,7 @@ export function SourceFieldResolver({
 }) {
   const [preview, setPreview] = useState<FieldOperationPreview>();
   const [exclude, setExclude] = useState<string[]>([]);
+  const cancelExclusion = () => setExclude([]);
   const [exclusionFailed, setExclusionFailed] = useState(false);
   const rows = assetSourceFieldRows(asset, fields, siblings).sort(
     (a, b) => Number(b.pending) - Number(a.pending),
@@ -126,7 +127,7 @@ export function SourceFieldResolver({
         targets={[asset]}
         resolveSourceValue={resolveSourceValue}
         operations={operations}
-        onDismiss={onDismiss}
+        onDismiss={() => setPreview(undefined)}
         onResult={onResult}
       />
     );
@@ -140,14 +141,14 @@ export function SourceFieldResolver({
           : title
       }
       titleIcon={<Icon name={exclude.length ? 'ban' : 'circle-exclamation'} size={20} label="" />}
-      onDismiss={onDismiss}
+      onDismiss={exclude.length ? cancelExclusion : onDismiss}
       bodyHeader={exclude.length ? undefined : bodyHeader}
       bodyPaneKey={exclude.length ? 'exclude' : 'fields'}
       bodyScrollRef={exclude.length ? undefined : marquee.setContainerRef}
       footer={
         exclude.length ? (
           <Box flexDirection="row" gap="s">
-            <Button title="Cancel" color="gray" variant="plain" onPress={() => setExclude([])} />
+            <Button title="Cancel" color="gray" variant="plain" onPress={cancelExclusion} />
             <Button title="Confirm exclusion" color="danger" onPress={confirmExclusion} />
           </Box>
         ) : canOrganize ? (

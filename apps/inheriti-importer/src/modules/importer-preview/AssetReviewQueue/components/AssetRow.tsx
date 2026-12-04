@@ -27,7 +27,7 @@ export const AssetRow = memo(function AssetRow({
 }: AssetRowProps) {
   const { label, tone, icon } = getReviewStatusBadge(asset.status, hasIssues);
   return (
-    <Box style={{ paddingLeft: depth * 16 }}>
+    <Box style={{ paddingLeft: depth > 0 ? depth * 20 + 28 : 0 }}>
       <Box
         dataSet={{ reviewAssetId: asset.id }}
         className={`asset-review-row-frame ${selected ? 'is-batch-selected' : ''}`}

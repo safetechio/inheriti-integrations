@@ -40,6 +40,18 @@ levels deep. It is a standalone manual review fixture.
 - Select **With issues**, open **Gateway failover operator**, and create an asset from an
   unassigned field. Check that the filter stays active and **View asset** opens the new asset.
 
+## Step 3 folder copy fixtures
+
+Import `atlas-operations.kdbx` and `beacon-operations.kdbx` together. Both use an empty
+master password and contain the path `Operations / Cloud / Europe / Production / Databases / Read replicas`.
+Atlas has 18 entries, including 12 in that leaf. Beacon has 9 entries, including 3 in the same leaf.
+Each vault also has two entries at its root. The fixtures include a folder named
+`Support / Internal tools` and a separate `Support` folder with an `Internal tools` child.
+
+Drag each source or folder in Tree view to check the separate source roots, intact folder paths,
+and plan capacity. `cedar-dashlane.csv` adds one root entry and two entries in the flat
+`Operations` category. All accounts and URLs are synthetic.
+
 ## Format references
 
 - [1Password 1PUX structure](https://support.1password.com/1pux-format/) and [export options](https://support.1password.com/export/)

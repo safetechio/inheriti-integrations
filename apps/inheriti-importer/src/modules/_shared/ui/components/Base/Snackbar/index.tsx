@@ -10,12 +10,13 @@ import './styles.css';
 
 type SnackbarProps = {
   notification: SnackbarNotification | null;
+  onboarding?: boolean;
   onDismiss: () => void;
   onPause: (reason: SnackbarPauseReason) => void;
   onResume: (reason: SnackbarPauseReason) => void;
 };
 
-export function Snackbar({ notification, onDismiss, onPause, onResume }: SnackbarProps) {
+export function Snackbar({ notification, onboarding, onDismiss, onPause, onResume }: SnackbarProps) {
   const panel = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (!panel.current?.contains(document.activeElement)) onResume('focus');
@@ -31,7 +32,7 @@ export function Snackbar({ notification, onDismiss, onPause, onResume }: Snackba
       {notification && (
         <Box
           ref={panel}
-          className="importer-snackbar"
+          className={`importer-snackbar${onboarding ? ' importer-snackbar--onboarding' : ''}`}
           backgroundColor="primary150"
           borderRadius="m"
           paddingHorizontal="m"
@@ -53,9 +54,11 @@ export function Snackbar({ notification, onDismiss, onPause, onResume }: Snackba
             <button
               type="button"
               className="importer-snackbar-action importer-snackbar-action--secondary"
+              aria-label={notification.secondaryAction.shortLabel ? notification.secondaryAction.label : undefined}
+              title={notification.secondaryAction.shortLabel ? notification.secondaryAction.label : undefined}
               onClick={notification.secondaryAction.onPress}
             >
-              {notification.secondaryAction.label}
+              {notification.secondaryAction.shortLabel ?? notification.secondaryAction.label}
             </button>
           )}
           {notification.action && (
@@ -68,6 +71,11 @@ export function Snackbar({ notification, onDismiss, onPause, onResume }: Snackba
               }}
             >
               {notification.action.label}
+              {onboarding && (
+                <Box className="importer-snackbar-action-arrow" aria-hidden>
+                  <Icon name="arrow-right" size={12} color={theme.colors.white} label="" />
+                </Box>
+              )}
             </button>
           )}
           <button

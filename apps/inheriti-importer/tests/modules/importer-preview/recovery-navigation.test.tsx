@@ -193,15 +193,14 @@ it('guides asset selection once only the import decisions remain', () => {
     />,
   );
 
-  expect(screen.getByText(/Almost there/)).toBeTruthy();
-  expect(screen.getByText('Select the assets you want to import').tagName).toBe('STRONG');
-  expect(screen.getByText('Accept selected').tagName).toBe('STRONG');
+  const snackbar = () => document.querySelector('.importer-snackbar');
+  expect(snackbar()?.textContent).toContain('Almost there!');
+  expect(snackbar()?.querySelector('.importer-snackbar-action-arrow')).toBeTruthy();
+  expect(screen.queryByText('Accept or exclude 2 assets to continue')).toBeNull();
   expect(button('Continue').getAttribute('aria-disabled')).toBe('true');
   expect(button('To review 2').getAttribute('aria-pressed')).toBe('true');
-  expect(
-    button('Select all pending assets').closest('.importer-flow-recovery.is-highlighted'),
-  ).toBeTruthy();
-  click('Select all pending assets');
+  fireEvent.click(within(snackbar()!).getByRole('button', { name: 'Select all pending assets' }));
+  expect(snackbar()).toBeNull();
   const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select Keep' });
   const leaveOutCheckbox = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select Leave out' });
   expect(document.activeElement).toBe(checkbox);
@@ -212,10 +211,9 @@ it('guides asset selection once only the import decisions remain', () => {
   click('Accept selected');
   expect(button('Accepted 1')).toBeTruthy();
   click('Accepted 1');
-  expect(screen.queryByText(/Almost there/)).toBeNull();
-  expect(screen.getByText(/1 asset left to review/).textContent).toContain(
-    'Accept or exclude it to continue.',
-  );
+  expect(screen.queryByText('Accept or exclude 1 asset to continue')).toBeNull();
+  click('Dismiss notification');
+  expect(screen.getByText('Accept or exclude 1 asset to continue')).toBeTruthy();
   expect(button('Continue').getAttribute('aria-disabled')).toBe('true');
   click('Select all pending assets');
   expect(button('To review 1').getAttribute('aria-pressed')).toBe('true');
@@ -223,14 +221,19 @@ it('guides asset selection once only the import decisions remain', () => {
     screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select Leave out' }).checked,
   ).toBe(true);
   click('Exclude selected');
-  expect(screen.queryByText(/Almost there/)).toBeNull();
+  expect(screen.queryByText(/Almost there!/)).toBeNull();
   expect(button('Continue').getAttribute('aria-disabled')).not.toBe('true');
   expect(screen.getByText('Asset review complete')).toBeTruthy();
   expect(screen.getByText('1 asset accepted for import.')).toBeTruthy();
-  expect(button('Undo')).toBeTruthy();
+  expect(snackbar()?.textContent).toContain('Your assets are ready to import');
+  expect(button('Undo').closest('.importer-snackbar')).toBe(snackbar());
+  expect(document.querySelectorAll('.importer-snackbar')).toHaveLength(1);
   click('View accepted');
   expect(button('Accepted 1').getAttribute('aria-pressed')).toBe('true');
   expect(button('Inspect Keep')).toBeTruthy();
+  expect(snackbar()?.querySelector('.importer-snackbar-action-arrow')).toBeTruthy();
+  click('Continue to create plans');
+  expect(screen.getByText('Step 3 of 4')).toBeTruthy();
 });
 
 it('blocks Continue when all assets are excluded until one is restored and accepted', () => {
@@ -283,7 +286,7 @@ it('opens the global With issues filter from the review footer', () => {
   );
   fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'beta' } });
   expect(screen.getByText(/Accept or exclude 1 asset to continue/)).toBeTruthy();
-  expect(screen.queryByText(/Almost there/)).toBeNull();
+  expect(screen.queryByText(/Almost there!/)).toBeNull();
   expect(button('Review issues').closest('.importer-flow-recovery.is-highlighted')).toBeNull();
   click('Review issues');
   expect(screen.getByRole('heading', { name: 'Assets with issues (1)' })).toBeTruthy();

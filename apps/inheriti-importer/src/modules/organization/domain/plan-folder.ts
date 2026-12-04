@@ -16,6 +16,12 @@ export interface PlanFolder {
   effectiveUsePlanPermissions?: boolean;
 }
 
+export interface ImportFolderDraft extends PlanFolder {
+  sourceId?: string;
+  sourcePath: string[];
+  customPermissions?: true;
+}
+
 export interface FolderChangePreview {
   affectedPlanIds: string[];
   addedTeamIds: string[];

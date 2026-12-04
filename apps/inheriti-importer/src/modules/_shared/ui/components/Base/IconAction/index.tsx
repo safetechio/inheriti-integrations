@@ -13,11 +13,13 @@ export function IconAction({
   label,
   onPress,
   disabled,
+  color = 'gray',
 }: {
   name: string;
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  color?: string;
 }) {
   return (
     <Pressable
@@ -35,7 +37,7 @@ export function IconAction({
         justifyContent="center"
         opacity={disabled ? 0.4 : 1}
       >
-        <Icon name={name} type="font-awesome-6" size={14} color="gray" label="" />
+        <Icon name={name} type="font-awesome-6" size={14} color={color} label="" />
       </Box>
     </Pressable>
   );

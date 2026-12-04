@@ -5,8 +5,10 @@ import type { Folder, FolderWorkspaceProps } from '../../../../types';
 import { FolderPermissionsModal } from '../FolderPermissionsModal';
 import { FolderMoveModal } from '../FolderMoveModal';
 
-export function FolderActionsMenu({ folder, workspace, canCreatePlan, onCreatePlan, onNewSubfolder, onRename, moveDraftsOut, deleteBlocker, editingPending = false, contextAnchor, onDismissContextMenu }: {
+export function FolderActionsMenu({ folder, workspace, draft = false, canCreatePlan, onCreatePlan, onNewSubfolder, onRename, moveDraftsOut, moveBlocker, deleteBlocker, editingPending = false, contextAnchor, onDismissContextMenu }: {
   folder: Folder; workspace: FolderWorkspaceProps; canCreatePlan: boolean; onCreatePlan?: () => void;
+  draft?: boolean;
+  moveBlocker?: string;
   onNewSubfolder: () => void; onRename: () => void; deleteBlocker?: string; editingPending?: boolean;
   moveDraftsOut?: { count: number; destination: string; onMove?: () => void };
   contextAnchor?: { x: number; y: number };
@@ -77,30 +79,33 @@ export function FolderActionsMenu({ folder, workspace, canCreatePlan, onCreatePl
     <button aria-label={title} aria-description={disabledReason} title={disabledReason} className={`folder-menu-item${danger ? ' is-danger' : ''}`} disabled={!enabled} onClick={() => { closeMenu(); action(); }}><Icon name={icon} size={14} color="currentColor"/>{title}</button>;
   const dismissDelete = () => { if (!deleting.current) setDialog(undefined); };
   const deleteFolder = async () => {
-    if (deleting.current || deleteBlocker) return;
+    if (deleting.current || deleteBlocker || !canDelete) return;
     deleting.current = true;
     setPending(true); setError('');
-    try { await workspace.onDeleteFolder!(folder); setDialog(undefined); }
+    try { if (draft) await workspace.onDeleteImportFolders?.([folder]); else await workspace.onDeleteFolder?.(folder); setDialog(undefined); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not delete folder.'); }
     finally { deleting.current = false; setPending(false); }
   };
+  const canDelete = Boolean(draft ? workspace.onDeleteImportFolders : workspace.onDeleteFolder);
+  const canMove = Boolean(draft ? workspace.onMoveImportFolders : workspace.onMoveFolder);
+  const canEditPermissions = Boolean(draft ? workspace.onChangeImportFolderPolicy : workspace.onChangeFolderPolicy);
   return <>
     <Box ref={anchor} className="folder-menu">
       <IconAction name="ellipsis-vertical" label={`Actions for ${folder.name}`} onPress={() => { if (open) closeMenu(); else setOpenFromButton(true); }}/>
       {open ? createPortal(<Box ref={panel} className="folder-menu-popover" style={{ ...position, maxWidth: 'calc(100vw - 16px)', overflowY: 'auto' }}>
         {item('New plan', 'file-lock', Boolean(onCreatePlan && canCreatePlan), () => onCreatePlan?.())}
-        {item('New subfolder', 'folder-plus', Boolean(workspace.onCreateFolder) && !editingPending, onNewSubfolder)}
+        {item('New subfolder', 'folder-plus', Boolean(draft ? workspace.onCreateImportSubfolder : workspace.onCreateFolder) && !editingPending, onNewSubfolder)}
         <Box className="folder-menu-separator"/>
-        {item('Rename', 'pen', Boolean(workspace.onRenameFolder) && !editingPending, onRename)}
-        {workspace.onMoveFolder ? item('Move to', 'folder-open', true, () => setDialog('move')) : null}
+        {item('Rename', 'pen', Boolean(draft ? workspace.onRenameImportFolder : workspace.onRenameFolder) && !editingPending, onRename)}
+        {draft || canMove ? item('Move to', 'folder-open', canMove && !moveBlocker, () => setDialog('move'), false, moveBlocker) : null}
         {moveDraftsOut?.count ? item('Move drafts out…', 'arrow-up', Boolean(moveDraftsOut.onMove), () => setDialog('move-drafts-out'), false,
           moveDraftsOut.onMove ? undefined : 'The parent folder must allow plans before drafts can be moved there.') : null}
-        {folder.scope === 'SHARED' && workspace.onChangeFolderPolicy ? item('Permissions', 'user-shield', true, () => setDialog('permissions')) : null}
-        {workspace.onDeleteFolder ? <><Box className="folder-menu-separator"/>{item('Delete', 'trash', !deleteBlocker, () => { setError(''); setDialog('delete'); }, true, deleteBlocker)}</> : null}
+        {folder.scope === 'SHARED' && (draft || canEditPermissions) ? item('Permissions', 'user-shield', canEditPermissions, () => setDialog('permissions')) : null}
+        {draft || canDelete ? <><Box className="folder-menu-separator"/>{item('Delete', 'trash', canDelete && !deleteBlocker, () => { setError(''); setDialog('delete'); }, true, deleteBlocker)}</> : null}
       </Box>, document.body) : null}
     </Box>
-    {dialog === 'permissions' ? <FolderPermissionsModal folder={folder} workspace={workspace} onDismiss={() => setDialog(undefined)}/> : null}
-    {dialog === 'move' ? <FolderMoveModal folder={folder} workspace={workspace} onDismiss={() => setDialog(undefined)}/> : null}
+    {dialog === 'permissions' && canEditPermissions ? <FolderPermissionsModal folder={folder} workspace={workspace} draft={draft} onDismiss={() => setDialog(undefined)}/> : null}
+    {dialog === 'move' && canMove && !moveBlocker ? <FolderMoveModal folder={folder} workspace={workspace} draft={draft} onDismiss={() => setDialog(undefined)}/> : null}
     {dialog === 'move-drafts-out' && moveDraftsOut ? (
       <BaseModal
         visible
@@ -117,6 +122,6 @@ export function FolderActionsMenu({ folder, workspace, canCreatePlan, onCreatePl
           : 'This folder has no drafts to move.'}</Text>
       </BaseModal>
     ) : null}
-    {dialog === 'delete' ? <BaseModal visible title="Delete folder?" titleIcon={<Icon name="trash" size={20} color="danger120"/>} onDismiss={dismissDelete} footer={<><Button title="Cancel" variant="outlined" color="gray" disabled={pending} onPress={dismissDelete}/><Button title={pending ? 'Deleting folder…' : 'Delete folder'} color="danger" loading={pending} disabled={pending || Boolean(deleteBlocker)} onPress={() => void deleteFolder()}/></>}><Box gap="s" backgroundColor="gray5" borderRadius="s" padding="m" style={{ borderWidth: 1, borderColor: '#e5e7eb' }}><Text variant="bodySmall" semibold>Folder to delete</Text><Text variant="bodySmall">{folder.name}</Text><Text variant="bodySmall" color="gray">Delete this folder from the organisation? This cannot be undone.</Text>{deleteBlocker ? <Text color="danger120">{deleteBlocker}</Text> : null}{error ? <Text color="danger120" accessibilityRole="alert">{error}</Text> : null}</Box></BaseModal> : null}
+    {dialog === 'delete' ? <BaseModal visible title="Delete folder?" titleIcon={<Icon name="trash" size={20} color="danger120"/>} onDismiss={dismissDelete} footer={<><Button title="Cancel" variant="outlined" color="gray" disabled={pending} onPress={dismissDelete}/><Button title={pending ? 'Deleting folder…' : 'Delete folder'} color="danger" loading={pending} disabled={pending || Boolean(deleteBlocker)} onPress={() => void deleteFolder()}/></>}><Box gap="s" backgroundColor="gray5" borderRadius="s" padding="m" style={{ borderWidth: 1, borderColor: '#e5e7eb' }}><Text variant="bodySmall" semibold>Folder to delete</Text><Text variant="bodySmall">{folder.name}</Text><Text variant="bodySmall" color="gray">{draft ? 'Remove this folder from the import? You can undo this change.' : 'Delete this folder from the organisation? This cannot be undone.'}</Text>{deleteBlocker ? <Text color="danger120">{deleteBlocker}</Text> : null}{error ? <Text color="danger120" accessibilityRole="alert">{error}</Text> : null}</Box></BaseModal> : null}
   </>;
 }

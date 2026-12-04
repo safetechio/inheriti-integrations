@@ -14,6 +14,7 @@ export function usePlanBatchStaging({
   importerToolRepo,
   preservationReady = true,
   preservationRevision,
+  prepareDestinations,
 }: {
   session: ImportSession;
   organizationId: string | undefined;
@@ -22,6 +23,7 @@ export function usePlanBatchStaging({
   importerToolRepo: ImporterToolRepo;
   preservationReady?: boolean;
   preservationRevision?: symbol;
+  prepareDestinations?: (signal: AbortSignal) => Promise<void>;
 }) {
   const latestPreservation = useRef({ preservationReady, preservationRevision });
   const submittedPlans = useRef(new Map<string, Uint8Array>());
@@ -37,6 +39,16 @@ export function usePlanBatchStaging({
   }, []);
   return useMemo(
     () => ({
+      prepare: prepareDestinations
+        ? async (items: readonly { input: PlanBatchInput }[], signal: AbortSignal) => {
+            for (const { input } of items) {
+              assertCurrentRevision(input);
+              assertPlanBatchPreflight(input, session, { organizationId });
+            }
+            await prepareDestinations(signal);
+            for (const { input } of items) assertCurrentRevision(input);
+          }
+        : undefined,
       validate: (item: { input: PlanBatchInput }) => {
         assertCurrentRevision(item.input);
         assertPlanBatchPreflight(item.input, session, { organizationId });
@@ -105,6 +117,6 @@ export function usePlanBatchStaging({
         if (!signal.aborted) assertCurrentRevision(item.input);
       },
     }),
-    [session, organizationId, currentMemberId, keyRelease, importerToolRepo, assertCurrentRevision],
+    [session, organizationId, currentMemberId, keyRelease, importerToolRepo, assertCurrentRevision, prepareDestinations],
   );
 }

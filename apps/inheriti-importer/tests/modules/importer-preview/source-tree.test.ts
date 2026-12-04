@@ -14,11 +14,11 @@ const asset = (id: string, source: string, folderPath?: string[], sourceId?: str
 
 describe('buildSourceTree', () => {
   it('returns no roots for an empty asset list', () => {
-    expect(buildSourceTree([])).toEqual([]);
+    expect(buildSourceTree([]).roots).toEqual([]);
   });
 
   it('keeps root assets and nested descendants counts separate', () => {
-    const [root, nested] = buildSourceTree([
+    const { roots: [root, nested] } = buildSourceTree([
       asset('root', 'vault.json'),
       asset('nested', 'vault.json', ['payments', 'prod']),
     ]);
@@ -41,7 +41,7 @@ describe('buildSourceTree', () => {
   });
 
   it('does not merge literal slash segments into the same path', () => {
-    const [root] = buildSourceTree([
+    const { roots: [root] } = buildSourceTree([
       asset('literal-slash', 'vault.json', ['payments/prod']),
       asset('segmented', 'vault.json', ['payments', 'prod']),
     ]);
@@ -53,7 +53,7 @@ describe('buildSourceTree', () => {
   });
 
   it('keeps identical source filenames separate when source IDs differ', () => {
-    const roots = buildSourceTree([
+    const { roots } = buildSourceTree([
       asset('first', 'export.json', ['shared'], 'source-a'),
       asset('second', 'export.json', ['shared'], 'source-b'),
     ]);

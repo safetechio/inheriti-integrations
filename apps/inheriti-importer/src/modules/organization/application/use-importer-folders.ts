@@ -8,8 +8,17 @@ import {
   getSelectedOrganizationSnapshot,
   useGetSelectedOrganizationId,
 } from '../infrastructure/selected-organization-api';
-import type { FolderChangePreview, FolderTeamsPolicy, PlanFolder, PlanFolderScope } from '../domain/plan-folder';
+import type {
+  FolderChangePreview,
+  FolderTeamsPolicy,
+  ImportFolderDraft,
+  PlanFolder,
+  PlanFolderScope,
+} from '../domain/plan-folder';
 import { useFindSelectedOrganizationPlanCreationTeamsByCriteria } from '../infrastructure/organization-resources-api';
+import { prepareImportFolders } from './prepare-import-folders';
+
+type FolderCatalog = { items: PlanFolder[]; assignments?: Array<{ folderId: string }> };
 
 export function useImporterFolders() {
   const organizationId = useGetSelectedOrganizationId();
@@ -28,7 +37,7 @@ export function useImporterFolders() {
     ? `/integrations/v1/organizations/${encodeURIComponent(organizationId)}/plan-folders`
     : null;
   const key = ['importer-folders', account, organizationId, scope];
-  const catalog = useApiQuery<{ items: PlanFolder[]; assignments?: Array<{ folderId: string }> }>(key, path, { scope });
+  const catalog = useApiQuery<FolderCatalog>(key, path, { scope });
 
   function currentPath() {
     // Fence stale inline editors after an account or organisation switch.
@@ -56,6 +65,71 @@ export function useImporterFolders() {
     await invalidate();
   }
 
+  async function readFolderCatalog(signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const result = await request<FolderCatalog>(transport, 'GET', currentPath(), undefined, { scope });
+    signal?.throwIfAborted();
+    currentPath();
+    if (!Array.isArray(result?.items)) throw new Error('Business returned an invalid folder catalog.');
+    client.setQueryData(key, result);
+    return result.items;
+  }
+
+  async function prepareFolders(
+    drafts: readonly ImportFolderDraft[],
+    destinationIds: readonly string[] = [],
+    signal?: AbortSignal,
+    expectedDestinations: readonly PlanFolder[] = [],
+  ): Promise<void> {
+    signal?.throwIfAborted();
+    if (!drafts.length && !destinationIds.length && !expectedDestinations.length) return;
+    if (drafts.length && !capabilities.canManagePlanFolders)
+      throw new Error('You need permission to manage folders before staging this import.');
+    const existing = await readFolderCatalog(signal);
+    let attemptedCreate = false;
+    try {
+      const created = await prepareImportFolders(
+        drafts,
+        existing,
+        async (folder) => {
+          signal?.throwIfAborted();
+          const createPath = currentPath();
+          attemptedCreate = true;
+          const result = await request<{ id: string }>(transport, 'POST', createPath, {
+            id: folder.id,
+            name: folder.name,
+            parentId: folder.parentId,
+            scope,
+            policy: folder.policy ?? null,
+            ...(folder.usePlanPermissions ? { usePlanPermissions: true } : {}),
+          });
+          signal?.throwIfAborted();
+          currentPath();
+          if (result?.id !== folder.id)
+            throw new Error(`Business did not confirm “${folder.name}”. Try staging again.`);
+        },
+        destinationIds,
+        signal,
+        expectedDestinations,
+      );
+      if (created) {
+        await prepareImportFolders(
+          drafts,
+          await readFolderCatalog(signal),
+          async (folder) => {
+            throw new Error(`Business did not confirm “${folder.name}”. Try staging again.`);
+          },
+          destinationIds,
+          signal,
+          expectedDestinations,
+        );
+      }
+    } catch (error) {
+      if (attemptedCreate) await readFolderCatalog().catch(() => undefined);
+      throw error;
+    }
+  }
+
   return {
     folders: catalog.data?.items ?? [],
     assignments: catalog.data?.assignments,
@@ -73,6 +147,7 @@ export function useImporterFolders() {
     onRetry: () => {
       void catalog.refetch();
     },
+    prepareImportFolders: prepareFolders,
     onCreateFolder: capabilities.canManagePlanFolders
       ? async (input: {
           name: string;

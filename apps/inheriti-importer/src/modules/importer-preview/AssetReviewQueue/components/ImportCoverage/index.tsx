@@ -129,6 +129,7 @@ export function ImportCoverage({
   const modalTitle = hasAssetContext ? 'Fields with issues' : 'Source field details';
   const [page, setPage] = useState(0);
   const [exclude, setExclude] = useState<string[]>([]);
+  const cancelExclusion = () => setExclude([]);
   const [preview, setPreview] = useState<FieldOperationPreview>();
   const [operationError, setOperationError] = useState<string>();
   const openIssues = useCallback(() => {
@@ -430,7 +431,6 @@ export function ImportCoverage({
         targetAssetId: action === 'move' ? origin.id : undefined,
       });
     }
-    setExpanded(false);
     marquee.cancel();
     setPreview(
       fieldOperations.preview({
@@ -580,18 +580,11 @@ export function ImportCoverage({
           sourceNames={sources}
           resolveSourceValue={resolveSourceValue}
           operations={fieldOperations}
-          onDismiss={() => {
-            setPreview(undefined);
-            setSource('');
-            setPage(0);
-            selection.replace([]);
-          }}
+          onDismiss={() => setPreview(undefined)}
           onResult={(result) => {
             setPreview(undefined);
-            setSource('');
-            setPage(0);
+            dismissDetails();
             onFieldResult?.(result);
-            selection.replace([]);
           }}
         />
       ) : (
@@ -604,11 +597,11 @@ export function ImportCoverage({
               : modalTitle
           }
           titleIcon={<Icon name={exclude.length ? 'ban' : 'list'} size={20} label="" />}
-          onDismiss={dismissDetails}
+          onDismiss={exclude.length ? cancelExclusion : dismissDetails}
           footer={
             exclude.length ? (
               <Box flexDirection="row" gap="s">
-                <Button title="Cancel" color="gray" variant="plain" onPress={() => setExclude([])} />
+                <Button title="Cancel" color="gray" variant="plain" onPress={cancelExclusion} />
                 <Button title="Confirm exclusion" color="danger" onPress={confirmExclusion} />
               </Box>
             ) : reviewing ? (

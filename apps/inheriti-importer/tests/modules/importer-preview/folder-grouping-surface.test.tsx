@@ -218,7 +218,7 @@ describe('folder grouping surface', () => {
         onAssignMany={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: /Assigned · 1/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Added · 1/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Assigned credential' }));
     fireEvent.dragStart(screen.getByText('Assigned credential'));
     fireEvent.drop(screen.getByText('Finance'));
