@@ -352,7 +352,7 @@
   border-radius: 50%;
   background: var(--primary);
 }
-.plan-grouping-step-labels { min-width: 0; }
+.plan-grouping-step-labels { flex: 1 1 0%; min-width: 0; }
 .folder-tree-heading > .plan-grouping-step { flex: 1 1 210px; }
 .folder-tree-title { color: var(--importer-color-ink); }
 .folder-tree-controls { min-width: 0; flex-wrap: nowrap; }
