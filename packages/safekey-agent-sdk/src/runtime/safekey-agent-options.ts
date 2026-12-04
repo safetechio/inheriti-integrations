@@ -1,3 +1,4 @@
+import type { AgentFailureDiagnostic } from '../shared/infrastructure/agent-http-error.js';
 import type { SafeKeyAgentEnvironment } from '../shared/infrastructure/safekey-agent-deployment.js';
 import type { CustodyClaimPrimitives } from '../modules/custody/domain/models/custody-claim-primitives.js';
 import type { OrganizationKeyClaimStatus } from '../modules/custody/domain/models/organization-key-claim.js';
@@ -31,6 +32,7 @@ export interface SafeKeyAgentOptions {
 export interface SafeKeyAgentHealth {
   status: 'starting' | 'unlinked' | 'ready' | 'degraded' | 'stopped';
   ready: boolean;
+  lastFailure?: AgentFailureDiagnostic;
 }
 
 export const deferAgentWork: SafeKeyAgentPolicy = { decide: () => undefined };

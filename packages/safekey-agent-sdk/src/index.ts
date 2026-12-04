@@ -94,3 +94,5 @@ export type { SafeKeyAgentOptions, SafeKeyAgentPolicy, SafeKeyAgentPolicyInput, 
 export { HttpAutomationAgentMaterialSource } from './modules/release/infrastructure/http-automation-agent-material-source.js';
 
 export { SafeKeyAgentDeployment, type SafeKeyAgentEnvironment } from './shared/infrastructure/safekey-agent-deployment.js';
+
+export { readAgentFailureDiagnostic, type AgentFailureDiagnostic } from './shared/infrastructure/agent-http-error.js';

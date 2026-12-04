@@ -9,8 +9,27 @@ export function isExplicitAutomationDenial(error: unknown): boolean {
   return ['governance_denied', 'reveal_denied'].includes(String(value?.code ?? value?.message ?? ''));
 }
 
-/** Operators see a mapped message; a stable code is kept for support without a stack trace. */
 export function messageFor(error: unknown, business = false, automationCommand?: string): string {
+  return withHttpDiagnostic(operatorMessageFor(error, business, automationCommand), error);
+}
+
+function httpStatusFor(error: unknown): number | undefined {
+  const status = (error as { status?: unknown })?.status;
+  return typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599 ? status : undefined;
+}
+
+function withHttpDiagnostic(message: string, error: unknown): string {
+  const status = httpStatusFor(error);
+  const requestId = (error as { requestId?: unknown })?.requestId;
+  const details = [];
+  if (status !== undefined) details.push(`HTTP ${status}`);
+  if (typeof requestId === 'string' && requestId.length >= 1 && requestId.length <= 128 && !/[^A-Za-z0-9._:-]/u.test(requestId)) {
+    details.push(`request ID: ${requestId}`);
+  }
+  return details.length ? `${message} (${details.join('; ')})` : message;
+}
+
+function operatorMessageFor(error: unknown, business: boolean, automationCommand?: string): string {
   if (error instanceof OrganizationChoiceRequired) return error.message;
   if (error instanceof CliConfigurationInvalid) return error.message;
   if (error instanceof UsePlanInvalid) return error.message;
@@ -31,6 +50,7 @@ export function messageFor(error: unknown, business = false, automationCommand?:
       ? 'The Organisation key is not available from SafeKey Mobile for this account.'
       : 'The Application key is not available from SafeKey Mobile for this account.';
   }
+  const httpStatus = httpStatusFor(error);
   const code = (error as { code?: unknown })?.code;
   if (code === 'plan_governance_reconfiguration_required' ||
     (error as { details?: { error?: unknown } })?.details?.error === 'plan_governance_reconfiguration_required') {
@@ -39,16 +59,20 @@ export function messageFor(error: unknown, business = false, automationCommand?:
   if (business && code === 'plan_not_found') return 'No such plan in this Organisation.';
   if (business && code === 'action_not_allowed') return 'This Organisation is not allowed to open that. Check the integration capabilities and the asset type.';
   const deviceError = (error as { message?: unknown })?.message;
-  if (typeof deviceError === 'string' && deviceError.startsWith('SAFEKEY_')) return MESSAGES[deviceError] ?? 'SafeKey PRO could not complete the operation.';
-  if (code === 'governance_denied') return (error as Error).message;
+  if (typeof deviceError === 'string' && deviceError.startsWith('SAFEKEY_')) return Object.hasOwn(MESSAGES, deviceError) ? MESSAGES[deviceError]! : 'SafeKey PRO could not complete the operation.';
+  if (code === 'governance_denied') return httpStatus === undefined ? (error as Error).message : MESSAGES.reveal_denied!;
   const reason = (error as { reason?: unknown })?.reason;
   if (code === 'plan_share_reconstruction_failed' && typeof reason === 'string') {
-    return RECONSTRUCTION_MESSAGES[reason] ?? MESSAGES.plan_share_reconstruction_failed!;
+    return Object.hasOwn(RECONSTRUCTION_MESSAGES, reason) ? RECONSTRUCTION_MESSAGES[reason]! : MESSAGES.plan_share_reconstruction_failed!;
   }
-  if (typeof code === 'string') return MESSAGES[code] ?? (automationCommand
-    ? `Automations ${automationCommand} failed (${/^automation_[a-z0-9_]+$/u.test(code) ? code : 'unrecognized error code'}). Check the command inputs and provider access.` : code);
+  if (typeof code === 'string' && Object.hasOwn(MESSAGES, code)) return MESSAGES[code]!;
+  const detailCode = (error as { details?: { error?: unknown } })?.details?.error;
+  if (httpStatus !== undefined && typeof detailCode === 'string' && Object.hasOwn(MESSAGES, detailCode)) return MESSAGES[detailCode]!;
   const message = (error as { message?: unknown })?.message;
   if (typeof message === 'string' && Object.hasOwn(MESSAGES, message)) return MESSAGES[message]!;
+  if (httpStatus !== undefined) return 'The Inheriti API request failed. Check the command inputs or contact support.';
+  if (typeof code === 'string') return automationCommand
+    ? `Automations ${automationCommand} failed (unrecognized error code). Check the command inputs and provider access.` : 'The command failed.';
   if (automationCommand) {
     if (typeof message === 'string' && /^Docker (?:build|image|run|push) failed\. Check Docker access, the Dockerfile, and registry sign-in\.$/u.test(message)) return message;
     if (typeof message === 'string' && /^Could not add Inheriti CLI to the image\. Its final stage needs npm, Node\.js and a shell(?:; this CLI version must also be published on npm)?\.$/u.test(message)) return message;
@@ -80,6 +104,10 @@ export function providerDiagnosticFor(error: unknown): string | undefined {
 }
 
 export function planCreationFailureMessage(stage: 'key' | 'context' | 'save', error: unknown): string {
+  return withHttpDiagnostic(planCreationMessageFor(stage, error), error);
+}
+
+function planCreationMessageFor(stage: 'key' | 'context' | 'save', error: unknown): string {
   const availability = availabilityCodeFor(error);
   if (availability) return MESSAGES[availability]!;
   const status = (error as { status?: unknown })?.status;
@@ -283,8 +311,19 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   plan_id_required: 'Which plan? Pass a plan id, or run this in a terminal to pick one.',
   PlanIdRequired: 'Which plan? Pass a plan id, or run this in a terminal to pick one.',
   operator_reauthentication_required: `The session expired. Run \`${CLI_COMMAND} login\` again.`,
+  operator_token_expired: `The session expired. Run \`${CLI_COMMAND} login\` again.`,
+  operator_token_malformed: `The sign-in token is malformed. Run \`${CLI_COMMAND} login\` again.`,
+  operator_token_issuer_mismatch: 'The sign-in token belongs to a different issuer. Verify the selected environment before signing in again.',
+  operator_token_issuer_unreachable: 'Could not reach the sign-in service. Check network access and service availability.',
+  operator_token_signature_invalid: 'The sign-in token could not be verified. Sign in again from the expected environment.',
+  operator_token_signing_key_unknown: 'The sign-in service returned an unknown signing key. Check the service status before signing in again.',
+  operator_token_signing_keys_unavailable: 'The sign-in service signing keys are unavailable. Check the service status.',
   operator_session_changed: 'The signed-in session changed during this command. Retry with the current account.',
   plan_not_found: 'No such plan in this Application.',
+  member_id_required: 'Pass a member ID.',
+  member_logs_unavailable: 'No logs are available for that member.',
+  organization_permission_required: 'You do not have permission to view the requested Organisation information.',
+  organization_query_unavailable: 'The requested Organisation information is unavailable.',
   plan_request_rate_limited: 'Too many requests. Try again shortly.',
   service_maintenance: 'Inheriti® Business is temporarily unavailable for maintenance. Check the service status before retrying; verify any interrupted operation first.',
   elements_api_unavailable: 'The plan service is unavailable. Try again shortly.',
@@ -293,6 +332,7 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   session_file_corrupt: 'The stored session was unreadable and has been cleared. Sign in again.',
   session_file_unreadable: 'The stored session could not be read. Check access to the CLI state folder, then retry.',
   session_permissions_widened: 'The stored session was readable by others and has been cleared. Sign in again.',
+  session_lock_timed_out: 'Timed out waiting for exclusive access to the stored session. Wait for the other CLI command to finish before retrying.',
   InteractiveTerminalRequired: 'Signing in needs an interactive terminal.',
   BrowserUnavailable: 'Could not open a browser. Open the sign-in URL printed in the terminal.',
   local_window_unavailable: 'Could not open the plan window. Check the CLI installation and try again.',
@@ -342,6 +382,7 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   plan_share_reconstruction_failed: 'The released shares could not reconstruct this plan.',
   plan_reconstruction_failed: 'The plan could not be reconstructed from the released shares.',
   plaintext_acknowledgment_required: 'Plaintext output requires --allow-plaintext-output.',
+  plaintext_github_actions_rejected: 'Plaintext resolution is unavailable in GitHub Actions. Use secrets exec or plans use.',
   plaintext_terminal_rejected: 'Plaintext output requires non-terminal stdout.',
   clipboard_ttl_invalid: 'Invalid clipboard duration.',
   clipboard_unavailable: 'The reveal succeeded, but this terminal could not access the desktop clipboard. Nothing was printed.',
@@ -359,6 +400,7 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   child_command_signaled: 'The executable was terminated by a signal. No secret was printed by Inheriti.',
   secret_delivery_failed: 'The secret could not be delivered to the approved process.',
   secret_delivery_incomplete: 'The approved process exited before receiving every mapped secret.',
+  consumed_field_missing: 'A requested field was not available for the approved operation. Check the selected asset fields.',
   use_ttl_expired: 'The approved use lifetime expired. The child process was stopped and the reveal was closed.',
   action_not_allowed: 'This Application is not allowed to open that. Check the registration\'s capabilities and the asset type.',
   operator_scope_denied: 'This login is missing a scope this command needs. Sign in again.',

@@ -57,7 +57,12 @@ export class SafeKeyAgentCommand {
         const result = await this.localRequest(url);
         if (typeof result !== 'object' || result === null || !('status' in result) || typeof result.status !== 'string' || !agentStatuses.includes(result.status) ||
             !('ready' in result) || result.ready !== (result.status === 'ready')) throw new Error();
-        terminal.write(JSON.stringify({ status: result.status, ready: result.ready }));
+        const status: { status: string; ready: boolean; lastFailure?: unknown } = { status: result.status, ready: result.ready };
+        if (result.status === 'degraded' && 'lastFailure' in result) {
+          const { readAgentFailureDiagnostic } = await import('@safetech/safekey-agent-sdk');
+          status.lastFailure = readAgentFailureDiagnostic(result.lastFailure);
+        }
+        terminal.write(JSON.stringify(status));
       }
       return 0;
     } catch {

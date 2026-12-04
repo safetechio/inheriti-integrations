@@ -1,3 +1,4 @@
+import { AgentHttpError } from '../../../shared/infrastructure/agent-http-error.js';
 import type { SafeKeyAgentEnvironment } from '../../../shared/infrastructure/safekey-agent-deployment.js';
 import { Id } from '../../../shared/domain/models/id.js';
 import { InheritiBusinessApiConnection } from '../../../shared/infrastructure/inheriti-business-api-connection.js';
@@ -18,7 +19,7 @@ export class HttpInstallationStatusClient implements InstallationStatusClient {
       tenantId: tenantId.value, memberId: memberId.value, revision,
       observedAt: proof.observedAt.toISOString(), signature: proof.signature,
     });
-    if (!response.ok) throw new Error(`Installation status check failed (HTTP ${response.status}).`);
+    if (!response.ok) throw await AgentHttpError.from(response, 'Installation status check');
 
     const reply = await response.json().catch(() => undefined) as {
       ok?: boolean;

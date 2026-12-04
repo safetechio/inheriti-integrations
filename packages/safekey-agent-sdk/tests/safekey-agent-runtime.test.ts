@@ -96,6 +96,30 @@ describe('SafeKey Agent runtime', () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it('reports safe diagnostics while degraded and clears them after recovery', async () => {
+    let unhealthy = true;
+    const request: typeof fetch = async url => {
+      if (unhealthy) return Response.json({ error: 'Bad Request', description: 'private-value' }, {
+        status: 400, headers: { 'x-request-id': 'test-request-123' },
+      });
+      if (new URL(String(url)).pathname.endsWith('/status')) return Response.json({ ok: true, result: active });
+      return Response.json({ ok: true, result: { items: [] } });
+    };
+    const runtime = await SafeKeyAgentRuntime.create(options(request, () => installation));
+    try {
+      runtime.start();
+      await vi.waitFor(() => expect(runtime.health()).toEqual({
+        status: 'degraded', ready: false, lastFailure: {
+          operation: 'Installation status check', status: 400, code: 'Bad Request', requestId: 'test-request-123',
+        },
+      }));
+      unhealthy = false;
+      await vi.waitFor(() => expect(runtime.health()).toEqual({ status: 'ready', ready: true }));
+    } finally {
+      await runtime.stop();
+    }
+  });
+
   it('retries a failed poll and recovers its readiness', async () => {
     const request = vi.fn<typeof fetch>().mockImplementation(async url => {
       if (new URL(String(url)).pathname.endsWith('/status')) return Response.json({ ok: true, result: active });

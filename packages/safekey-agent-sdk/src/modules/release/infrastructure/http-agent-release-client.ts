@@ -1,3 +1,4 @@
+import { AgentHttpError } from '../../../shared/infrastructure/agent-http-error.js';
 import type { SafeKeyAgentEnvironment } from '../../../shared/infrastructure/safekey-agent-deployment.js';
 import { Buffer } from 'node:buffer';
 import { setTimeout } from 'node:timers/promises';
@@ -171,12 +172,13 @@ export class HttpAgentReleaseClient implements AgentReleaseClient {
       ...(delivery && { envelope: delivery.envelope, envelopeDigest: delivery.envelopeDigest }),
     }, { signal: signal ?? null });
     if (!response.ok) {
+      let failure: unknown;
       if (delivery && response.status === 400) {
-        const failure: unknown = await response.json().catch(() => undefined);
+        failure = await response.json().catch(() => undefined);
         if (failure && typeof failure === 'object' && 'error' in failure &&
           this.canRetryDelivery(delivery.kind, failure.error)) return { waitingForRecipient: true };
       }
-      throw new Error(`Release request failed (HTTP ${response.status}).`);
+      throw await AgentHttpError.from(response, 'Release request', failure);
     }
     const envelope = this.object(await response.json());
     if (envelope.ok !== true) throw new Error('Invalid release response.');

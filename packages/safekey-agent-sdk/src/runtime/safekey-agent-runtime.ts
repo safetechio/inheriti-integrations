@@ -1,3 +1,4 @@
+import { AgentHttpError, readAgentFailureDiagnostic } from '../shared/infrastructure/agent-http-error.js';
 import { setTimeout } from 'node:timers/promises';
 import type { CustodyStore } from '../modules/custody/domain/repositories/custody-store.js';
 import { NodeCustodyEncryption } from '../modules/custody/infrastructure/node-custody-encryption.js';
@@ -26,6 +27,7 @@ export class SafeKeyAgentRuntime {
   #loop?: Promise<void>;
   #closing?: Promise<void>;
   #status: SafeKeyAgentHealth['status'] = 'starting';
+  #lastFailure: SafeKeyAgentHealth['lastFailure'];
 
   readonly commandBus = new InMemoryCommandBus();
   readonly queryBus = new InMemoryQueryBus();
@@ -73,7 +75,12 @@ export class SafeKeyAgentRuntime {
   }
 
   health(): SafeKeyAgentHealth {
-    return { status: this.#status, ready: this.#status === 'ready' };
+    const health: SafeKeyAgentHealth = { status: this.#status, ready: this.#status === 'ready' };
+    if (this.#status === 'degraded' && this.#lastFailure) {
+      const diagnostic = readAgentFailureDiagnostic(this.#lastFailure);
+      if (diagnostic) health.lastFailure = diagnostic;
+    }
+    return health;
   }
 
   async startLinking({ id, label, token }: LinkAgentCommand['data']) {
@@ -115,10 +122,12 @@ export class SafeKeyAgentRuntime {
         }
         if (signal.aborted) return;
         this.#status = installation ? 'ready' : 'unlinked';
+        this.#lastFailure = undefined;
         failures = 0;
-      } catch {
+      } catch (error) {
         if (signal.aborted) return;
         this.#status = 'degraded';
+        this.#lastFailure = error instanceof AgentHttpError ? error.diagnostic : { operation: 'Agent poll' };
         failures = Math.min(failures + 1, 6);
       }
       try {

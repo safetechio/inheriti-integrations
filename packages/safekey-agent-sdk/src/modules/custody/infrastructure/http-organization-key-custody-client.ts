@@ -1,3 +1,4 @@
+import { AgentHttpError } from '../../../shared/infrastructure/agent-http-error.js';
 import type { SafeKeyAgentEnvironment } from '../../../shared/infrastructure/safekey-agent-deployment.js';
 import { Buffer } from 'node:buffer';
 import { Id } from '../../../shared/domain/models/id.js';
@@ -86,7 +87,7 @@ export class HttpOrganizationKeyCustodyClient implements OrganizationKeyCustodyC
       tenantId: tenantId.value, memberId: memberId.value, installationId: installationId.value,
       revision, observedAt, signature, claimId, approved, after,
     }, { signal: signal ?? null });
-    if (!response.ok) throw new Error(`Organisation Key custody request failed (HTTP ${response.status}).`);
+    if (!response.ok) throw await AgentHttpError.from(response, 'Organisation Key custody request');
     const envelope = this.object(await response.json());
     if (envelope.ok !== true) throw new Error('Invalid custody response.');
     return envelope.result;

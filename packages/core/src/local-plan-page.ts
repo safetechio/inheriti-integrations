@@ -661,7 +661,7 @@ export function renderLocalPlanPage(options: LocalPlanPageOptions, message = '',
         if (originalMain) { window.resetPlanCreationVisual(); document.querySelector('main')?.replaceWith(originalMain); }
         if (button) button.textContent = 'Retry create plan';
         const notice = document.createElement('p'); notice.className = 'status'; notice.setAttribute('role', 'alert');
-        notice.textContent = next.querySelector('[role="alert"]')?.textContent || 'Plan creation failed. Review and retry.';
+        notice.textContent = next.querySelector(':scope > .status[role="alert"]')?.textContent || 'Plan creation failed. Review and retry.';
         document.querySelector('main')?.prepend(notice); return;
       }
       if (action === 'create' && response.ok) await window.finishPlanCreationVisual(document.querySelector('main'), next);

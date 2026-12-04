@@ -14,6 +14,18 @@ import { localPlanAssetLimit } from './asset-metadata.js';
 import type { LocalPlanClarification, LocalPlanDraft, LocalPlanHints, LocalPlanModel, LocalSource } from './local-plan-assistant.js';
 
 const limit = 100_000;
+const confirmationValidationMessages = new Map([
+  ['Invalid plan label', 'Enter a plan title and asset names of up to 200 characters.'],
+  ['Invalid asset count', 'Add at least one asset and use no more than ' + localPlanAssetLimit + ' assets.'],
+  ['Invalid asset type', 'Select a supported asset type.'],
+  ['Unknown asset type', 'Select a supported asset type.'],
+  ['Unknown or empty asset fields', 'Enter at least one supported field for each asset.'],
+  ['Invalid source value', 'Check the asset field values and their length limits.'],
+  ['Duplicate source reference', 'Review the asset fields and remove duplicate references.'],
+  ['Secret in plan metadata', 'Remove protected values from the plan title and asset names.'],
+  ['Invalid plan description', 'Use a description of up to 1,000 characters without protected values.'],
+  ['Invalid audience', 'Select an available audience.'],
+]);
 export type LocalPlanCreationPhase = 'preparing-key' | 'awaiting-key' | 'securing' | 'creating_plan' | 'encrypting' | 'generating_shares' | 'preflighting' | 'distributing' | 'configuring' | 'verifying';
 
 type BrowserOptions<T> = {
@@ -195,6 +207,7 @@ async function handleRequest<T>(request: IncomingMessage, response: ServerRespon
   if (request.method !== 'POST') { response.writeHead(405).end(); return; }
   if (request.headers.origin !== `http://127.0.0.1:${state.port}`) { response.writeHead(403).end(); return; }
   let ownsLock = false;
+  let confirming = false;
   let attemptedMessage = '';
   try {
     const chunks: Buffer[] = [];
@@ -365,6 +378,7 @@ async function handleRequest<T>(request: IncomingMessage, response: ServerRespon
       return;
     }
     if (action === 'create' && (state.draft || state.reviewAsset)) {
+      confirming = true;
       state.busy = true;
       ownsLock = true;
       const nextSources = [...state.sources];
@@ -464,11 +478,12 @@ async function handleRequest<T>(request: IncomingMessage, response: ServerRespon
       return;
     }
     const timedOut = error instanceof Error && error.message === 'local_plan_suggestion_timeout';
-    const message = timedOut ? 'Suggestion took longer than 90 seconds. Try again or set up the assets manually.'
+    const confirmationMessage = confirming && error instanceof Error ? confirmationValidationMessages.get(error.message) : undefined;
+    const message = confirmationMessage ?? (timedOut ? 'Suggestion took longer than 90 seconds. Try again or set up the assets manually.'
       : error instanceof Error && error.message === 'local_plan_out_of_scope'
       ? 'Describe the assets or provide labeled values for this plan.'
       : error instanceof Error && ['Input too large', 'Input too long', 'Text file too large', 'Enter a message or select a text file', 'Too many sources', 'Use a .env, .json, or .txt file', 'Repeated asset field; provide one value per field', 'Enter a valid Base32 TOTP key and supported expiry, length and algorithm.'].includes(error.message)
-        ? error.message : 'Unable to continue. Check your input and try again.';
+        ? error.message : 'Unable to continue. Check your input and try again.');
     response.writeHead(timedOut ? 504 : 400, { 'Content-Type': 'text/html; charset=utf-8' }).end(renderPage(state, options, message, true, attemptedMessage));
   }
 }
