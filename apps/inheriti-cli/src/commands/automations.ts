@@ -22,7 +22,7 @@ import type { CliContext } from '../session.js';
 import type { Terminal } from '../output.js';
 import { renderJson } from '../output.js';
 import { promptSelect } from '../render/select.js';
-import { cliAutomationProvider } from './automation-provider.js';
+import { cliAutomationProvider, managingTeamIdPattern } from './automation-provider.js';
 import { connectionChoice, grantChoice, operationalConnections, operationalGrants } from './automation-choices.js';
 import { automationCliTarballError, readCliTarball } from './automation-cli-tarball.js';
 import { MESSAGES } from './errors.js';
@@ -343,6 +343,11 @@ export async function automationManage(
       terminal.writeError(usage);
       return 1;
     }
+    const managingTeamId = options['--managing-team']?.toLowerCase();
+    if (managingTeamId !== undefined && !managingTeamIdPattern.test(managingTeamId)) {
+      terminal.writeError('--managing-team must be a team UUID.');
+      return 1;
+    }
     const ec2 = provider.value === 'AWS' && options['--instance'];
     const hasTarget = ['--project', '--job', '--cluster', '--service',
       '--task-definition', '--container'].some(key => options[key]);
@@ -362,7 +367,8 @@ export async function automationManage(
     };
     const details = provider.trust(resolvedOptions, id);
     if (!details || !AutomationProviderValue.from(provider.value).accepts(details)) { terminal.writeError(usage); return 1; }
-    await operations.createConnection({ id, name: options['--name'], provider: provider.value, environment: environment as 'TEST' | 'LIVE', trust: details });
+    await operations.createConnection({ id, name: options['--name'], provider: provider.value, environment: environment as 'TEST' | 'LIVE', trust: details,
+      ...(managingTeamId === undefined ? {} : { managingTeamId }) });
     terminal.write(`Connection created: ${options['--name']} (${id})`);
     const expectedAudience = AutomationProviderValue.from(provider.value).expectedAudience(id, details);
     if (expectedAudience) terminal.write(`Expected audience: ${expectedAudience}`);
@@ -532,8 +538,8 @@ export async function automationMetadata(
   const connections = all ? await operations.listConnections() : operationalConnections(await operations.listConnections());
   renderJson(terminal, {
     organizationId: context.organization!.id,
-    items: connections.map(({ id, name, provider, environment, status }) => ({
-      id, name, provider, environment, status,
+    items: connections.map(({ id, name, provider, environment, status, managingTeamId }) => ({
+      id, name, provider, environment, status, managingTeamId,
     })),
   });
   return 0;

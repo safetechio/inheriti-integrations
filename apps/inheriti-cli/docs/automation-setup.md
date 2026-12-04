@@ -32,6 +32,8 @@ No provider API key, private key, password, or identity token belongs in CLI arg
 
 Pick the provider whose identity the **running workload** will use. `--deployment-environment TEST` selects the Business connection environment; a provider's `--environment` is a separate exact-match identity field. The command prints a connection ID. For GitHub and Google Cloud it also prints the exact audience to request; copy that output into the workload configuration.
 
+Add `--managing-team TEAM_ID` to either create form when a Business team is selected. If Business offers multiple eligible teams, choose the intended team and use its UUID. Business verifies eligibility. With this flag, GitHub creation only reuses a matching active connection assigned to that team. Check a connection’s assignment with `inheriti automations list`.
+
 ### GitHub Actions
 
 Open your repository or project folder before running these commands. The CLI detects the GitHub repository and its default branch from that folder. Use the selectors above each snippet; no repository name, identity token or ID needs to be copied by hand.

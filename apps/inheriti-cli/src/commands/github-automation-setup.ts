@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { createAutomationSetupOperations, githubAutomationWorkflow, githubAutomationWorkflowLocation, githubAutomationDevWorkflow, isManagedGithubDevWorkflow, githubDevArtifactSecretName, isGithubAutomationSelector, resolveAutomationFieldMappings } from '@safetech/inheriti-elements-core/node-base';
-import type { AutomationSetupOperations } from '@safetech/inheriti-elements-core/node-base';
+import type { AutomationConnection, AutomationSetupOperations } from '@safetech/inheriti-elements-core/node-base';
 import { BUILD_DEPLOYMENT, type CliConfiguration } from '../configuration.js';
 import type { CliContext } from '../session.js';
 import type { Terminal } from '../output.js';
@@ -12,10 +12,11 @@ import { createGithubSetupPresenter } from '../render/github-setup.js';
 import { pairGithubWorkflow } from './github-workflow-pairing.js';
 import { loadGithubDevArtifact, uploadGithubDevArtifact } from './github-dev-artifact.js';
 import { connectionChoice, operationalConnections } from './automation-choices.js';
+import { managingTeamIdPattern } from './automation-provider.js';
 import { MESSAGES } from './errors.js';
 
 const usage = `Usage: ${CLI_COMMAND} automations setup github --connection ID --plan ID --field ASSET.FIELD [--apply] [--retry]`;
-const createUsage = `Usage: ${CLI_COMMAND} automations create github [--repository OWNER/REPO] [--environment GH_ENV] [--workflow FILE.yml]`;
+const createUsage = `Usage: ${CLI_COMMAND} automations create github [--repository OWNER/REPO] [--environment GH_ENV] [--workflow FILE.yml] [--managing-team ID]`;
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const workflowPattern = /^[A-Za-z0-9_.-]+\.ya?ml$/;
 const branchPattern = /^[A-Za-z0-9._/-]+$/;
@@ -214,12 +215,18 @@ export async function githubAutomationCreate(
   context: CliContext, configuration: CliConfiguration, terminal: Terminal, argv: readonly string[],
   dependencies: { run?: Gh; operations?: AutomationSetupOperations } = {},
 ): Promise<number> {
-  let options: { repository?: string; environment?: string; workflow?: string };
+  let options: { repository?: string; environment?: string; workflow?: string; 'managing-team'?: string };
   try {
     options = parseArgs({ args: [...argv], options: {
-      repository: { type: 'string' }, environment: { type: 'string' }, workflow: { type: 'string' },
+      repository: { type: 'string' }, environment: { type: 'string' }, workflow: { type: 'string' }, 'managing-team': { type: 'string' },
     }, strict: true }).values as typeof options;
   } catch { terminal.writeError(createUsage); return 1; }
+  const managingTeamId = options['managing-team']?.toLowerCase();
+  if (managingTeamId !== undefined && !managingTeamIdPattern.test(managingTeamId)) {
+    terminal.writeError('--managing-team must be a team UUID.');
+    return 1;
+  }
+  const managingTeam = managingTeamId === undefined ? {} : { managingTeamId };
   const environment = options.environment ?? 'inheriti';
   const filename = options.workflow ?? 'inheriti.yml';
   if ((options.repository && !repoPattern.test(options.repository)) || !workflowPattern.test(filename) ||
@@ -244,21 +251,21 @@ export async function githubAutomationCreate(
     if (!branchPattern.test(branch) || branch.includes('..')) throw new Error('Invalid repository default branch.');
     const trust = { method: 'GITHUB_ACTIONS_OIDC' as const, repositoryName: name, environment,
       workflow: `${name}/.github/workflows/${filename}@refs/heads/${branch}` };
-    const matches = (await operations.listConnections()).filter(item => item.provider === 'GITHUB' && item.environment === configuration.environment &&
-      item.trust.method === 'GITHUB_ACTIONS_OIDC' && item.trust.repositoryName === name && item.trust.environment === environment && item.trust.workflow === trust.workflow);
-    const active = matches.filter(item => ['PENDING_VERIFICATION', 'VERIFIED'].includes(item.status));
+    const matchesTrust = (item: AutomationConnection) => item.provider === 'GITHUB' && item.environment === configuration.environment &&
+      item.trust.method === 'GITHUB_ACTIONS_OIDC' && item.trust.repositoryName === name && item.trust.environment === environment &&
+      item.trust.workflow === trust.workflow && (managingTeamId === undefined || item.managingTeamId === managingTeamId);
+    const matches = (await operations.listConnections()).filter(matchesTrust);
+    const isActive = (item: AutomationConnection) => ['PENDING_VERIFICATION', 'VERIFIED'].includes(item.status);
+    const active = matches.filter(isActive);
     if (active.length > 1) throw new Error('Multiple active matching GitHub connections; select one explicitly for setup.');
     const disabledIds = matches.filter(item => !active.includes(item)).map(item => item.id).sort();
     const id = active[0]?.id ?? connectionIdFor(configuration.apiUrl, context.organization!.id,
-      { trust, environment: configuration.environment, ...(disabledIds.length ? { disabledIds } : {}) });
+      { trust, environment: configuration.environment, ...managingTeam, ...(disabledIds.length ? { disabledIds } : {}) });
     if (!active.length) {
-      try { await operations.createConnection({ id, name: `${name} Inheriti`, provider: 'GITHUB', environment: configuration.environment, trust }); }
+      try { await operations.createConnection({ id, name: `${name} Inheriti`, provider: 'GITHUB', environment: configuration.environment, trust, ...managingTeam }); }
       catch (error) {
         const current = await operations.getConnection(id).catch(() => undefined);
-        if (!current || current.provider !== 'GITHUB' || current.environment !== configuration.environment ||
-            current.trust.method !== 'GITHUB_ACTIONS_OIDC' || current.trust.repositoryName !== name ||
-            current.trust.environment !== environment || current.trust.workflow !== trust.workflow ||
-            !['PENDING_VERIFICATION', 'VERIFIED'].includes(current.status)) throw error;
+        if (!current || !matchesTrust(current) || !isActive(current)) throw error;
       }
     }
     terminal.write(`${active.length ? 'Reused' : 'Created'} GitHub connection ${id} for ${trust.workflow} (environment ${environment}). Use --connection ${id} for setup.`);

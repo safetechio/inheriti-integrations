@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { githubAutomationCreate, githubAutomationSetup } from '../src/commands/github-automation-setup.js';
-import type { AutomationSetupOperations } from '@safetech/inheriti-elements-core/node-base';
+import type { AutomationConnection, AutomationSetupOperations } from '@safetech/inheriti-elements-core/node-base';
 const { pairGithubWorkflow } = vi.hoisted(() => ({ pairGithubWorkflow: vi.fn(async (input: { prepare: () => Promise<void>; onProgress?: (phase: string) => void }) => {
   await input.prepare(); return { status: 'VERIFIED' as const, pairingId: 'pairing' };
 }) }));
@@ -9,7 +9,9 @@ vi.mock('../src/commands/github-workflow-pairing.js', () => ({ pairGithubWorkflo
 const id = '3a37e640-7588-433c-b922-6d0476f5caa0';
 const trust = { method: 'GITHUB_ACTIONS_OIDC' as const, repositoryName: 'owner/repo', environment: 'production',
   workflow: 'owner/repo/.github/workflows/protected.yml@refs/heads/main' };
-const selected = { id, name: 'Existing', provider: 'GITHUB' as const, environment: 'TEST' as const, status: 'VERIFIED', trust };
+const team = '9fcd3f5c-f016-44b0-9c19-024f5693bdef';
+const otherTeam = '9fcd3f5c-f016-44b0-9c19-024f5693bdee';
+const selected: AutomationConnection = { id, name: 'Existing', provider: 'GITHUB' as const, environment: 'TEST' as const, status: 'VERIFIED', trust };
 const release = { actionRepository: 'safetechio/inheriti-integrations', actionRef: 'a'.repeat(40), cliVersion: '0.0.14-dev.0' };
 const setupArgs = ['--connection', id, '--plan', id, '--field', 'account.password'];
 function fixture(opts: { connection?: typeof selected; connections?: typeof selected[]; existing?: string; empty?: boolean; releaseFails?: boolean; discoveryFails?: boolean; ghMissing?: boolean | undefined; authFails?: boolean | undefined; scopes?: string } = {}) {
@@ -48,7 +50,7 @@ function fixture(opts: { connection?: typeof selected; connections?: typeof sele
   } as unknown as AutomationSetupOperations;
   const context = { organization: { id }, core: { getAccessToken: async () => 'token',
     getPlan: async () => ({ assets: [{ id: 'one', code: 'account', fieldNames: ['password'] }] }) } } as any;
-  const configuration = { apiUrl: 'https://business.example/' } as any;
+  const configuration = { apiUrl: 'https://business.example/', environment: 'TEST' } as any;
   const terminal = { write: (s: string) => output.push(s), writeError: (s: string) => errors.push(s) } as any;
   return { run, operations, context, configuration, terminal, output, errors, writes };
 }
@@ -93,6 +95,50 @@ describe('GitHub connection creation', () => {
     expect(f.writes).toEqual([]);
     noGrants(f);
   });
+  it('rejects an invalid managing team before calling GitHub or Business', async () => {
+    const f = fixture();
+    expect(await create(f, ['--managing-team', 'invalid'])).toBe(1);
+    expect(f.errors.join()).toContain('--managing-team must be a team UUID');
+    expect(f.run).not.toHaveBeenCalled();
+    expect(f.operations.listConnections).not.toHaveBeenCalled();
+    expect(f.operations.createConnection).not.toHaveBeenCalled();
+  });
+
+  it('creates stable team-specific IDs and only reuses a match assigned to the selected team', async () => {
+    const args = ['--environment', 'production', '--workflow', 'protected.yml'];
+    const other = { ...selected, managingTeamId: otherTeam };
+    const f = fixture({ connections: [other, { ...selected, managingTeamId: null }] });
+    expect(await create(f, [...args, '--managing-team', team])).toBe(0);
+    const created = vi.mocked(f.operations.createConnection).mock.calls[0]?.[0];
+    expect(created).toEqual(expect.objectContaining({ managingTeamId: team }));
+
+    const sameTeam = { ...selected, id: created!.id, managingTeamId: team };
+    const retry = fixture({ connections: [other, sameTeam] });
+    expect(await create(retry, [...args, '--managing-team', team.toUpperCase()])).toBe(0);
+    expect(retry.output.join()).toContain(`Reused GitHub connection ${sameTeam.id}`);
+    expect(retry.operations.createConnection).not.toHaveBeenCalled();
+
+    const fresh = fixture();
+    expect(await create(fresh, [...args, '--managing-team', team])).toBe(0);
+    expect(vi.mocked(fresh.operations.createConnection).mock.calls[0]?.[0].id).toBe(created?.id);
+    const alternate = fixture();
+    expect(await create(alternate, [...args, '--managing-team', otherTeam])).toBe(0);
+    expect(vi.mocked(alternate.operations.createConnection).mock.calls[0]?.[0].id).not.toBe(created?.id);
+    const legacy = fixture();
+    expect(await create(legacy, args)).toBe(0);
+    expect(vi.mocked(legacy.operations.createConnection).mock.calls[0]?.[0]).not.toHaveProperty('managingTeamId');
+    expect(vi.mocked(legacy.operations.createConnection).mock.calls[0]?.[0].id).not.toBe(created?.id);
+  });
+
+  it.each([team, otherTeam, null])('checks assignment %s when recovering a lost create response', async managingTeamId => {
+    const f = fixture();
+    vi.mocked(f.operations.createConnection).mockRejectedValue(new Error('create response lost'));
+    vi.mocked(f.operations.getConnection).mockImplementation(async createdId => ({ ...selected, id: createdId, managingTeamId }));
+    const args = ['--environment', 'production', '--workflow', 'protected.yml', '--managing-team', team];
+    expect(await create(f, args)).toBe(managingTeamId === team ? 0 : 1);
+    expect(f.errors).toEqual(managingTeamId === team ? [] : ['create response lost']);
+  });
+
   it('reuses one exact pending connection', async () => {
     const f = fixture({ connection: { ...selected, status: 'PENDING_VERIFICATION' } });
     expect(await create(f, ['--environment', 'production', '--workflow', 'protected.yml'])).toBe(0);
