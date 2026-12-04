@@ -28,6 +28,26 @@ afterEach(() => {
 });
 
 describe('secure plan form recovery', () => {
+  it('lets the user edit or remove hinted cards and add another manual asset', () => {
+    mount(renderLocalPlanPage({ ...options, reviewAsset: { ...options.reviewAsset, additionalTypes: ['API-KEY'] } }));
+    const firstField = document.querySelector<HTMLTextAreaElement>('[name="field:text"]')!;
+    const secondType = document.querySelector<HTMLSelectElement>('[name="type:1"]')!;
+    expect(firstField.value).toBe('');
+    expect(secondType.querySelector('option[selected]')?.getAttribute('value')).toBe('API-KEY');
+    expect(document.querySelector<HTMLTextAreaElement>('[name="field:1:apiKey"]')?.value).toBe('');
+
+    firstField.value = 'synthetic-value';
+    secondType.value = 'TOTP';
+    secondType.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(document.querySelector('[name="field:1:secret"]')?.getAttribute('type')).toBe('password');
+    expect(firstField.value).toBe('synthetic-value');
+    secondType.closest('.asset-card')!.querySelector<HTMLButtonElement>('[data-remove-asset]')!.click();
+    expect(document.querySelector('[name="remove:1"]')).not.toBeNull();
+    document.querySelector<HTMLButtonElement>('[data-add-asset]')!.click();
+    expect(document.querySelector('[name="type:2"] option[selected]')?.getAttribute('value')).toBe('PLAIN-TEXT');
+    expect(document.querySelector<HTMLInputElement>('[name="manualAssetCount"]')?.value).toBe('3');
+  });
+
   it('uses masked and typed inputs when the reviewer changes a manual asset to TOTP', () => {
     mount();
     const select = document.querySelector<HTMLSelectElement>('[data-manual-type]')!;

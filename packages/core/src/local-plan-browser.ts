@@ -6,11 +6,12 @@ import { once } from 'node:events';
 import type { Socket } from 'node:net';
 import type { QuickPlanInput } from '@safetech/inheriti-client-sdk/node-base';
 import { renderLocalPlanCanceledPage, renderLocalPlanCreationFailedPage, renderLocalPlanCreationProgressPage, renderLocalPlanPage, renderLocalPlanResultPage } from './local-plan-page.js';
+import type { LocalPlanPageOptions } from './local-plan-page.js';
 import { LocalPlanAssistant, localPlanSuggestionTimeoutMs } from './local-plan-assistant.js';
 import { LocalPlanDraftValue, localPlanFieldMaxLength } from './local-plan-draft.js';
 import { LocalPlanSource, LocalPlanSources, localPlanInputLimits } from './local-plan-source.js';
 import { quickPlanAssetCatalog } from './quick-plan.js';
-import { localPlanAssetLimit } from './asset-metadata.js';
+import { assetName, localPlanAssetLimit } from './asset-metadata.js';
 import type { LocalPlanClarification, LocalPlanDraft, LocalPlanHints, LocalPlanModel, LocalSource } from './local-plan-assistant.js';
 
 const limit = 100_000;
@@ -40,6 +41,7 @@ type BrowserOptions<T> = {
   fontFile?: URL;
   logoFile?: URL;
   hints?: LocalPlanHints;
+  startWithAssetHints?: boolean;
 };
 
 type BrowserState<T> = {
@@ -50,7 +52,7 @@ type BrowserState<T> = {
   port: number;
   sources: LocalSource[];
   draft: LocalPlanDraft | null;
-  reviewAsset: { type: string; title: string; name: string; fields: readonly string[] } | null;
+  reviewAsset: NonNullable<LocalPlanPageOptions['reviewAsset']> | null;
   clarification: LocalPlanClarification | null;
   selectedTeamId: string;
   selectedAssetType: string;
@@ -75,10 +77,14 @@ export async function runLocalPlanBrowser<T>(options: BrowserOptions<T>): Promis
   const hints = { title: options.hints?.title?.trim() ?? '', description: options.hints?.description?.trim() ?? '', assetTypes: [...new Set(options.hints?.assetTypes ?? [])] };
   if (hints.title.length > 200 || hints.description.length > 1_000 || hints.assetTypes.length > localPlanAssetLimit
     || hints.assetTypes.some((type) => !quickPlanAssetCatalog.some(({ id }) => id === type))) throw new Error('Invalid plan hints');
+  const [firstType, ...additionalTypes] = hints.assetTypes;
+  const preset = options.startWithAssetHints && quickPlanAssetCatalog.find(({ id }) => id === firstType);
   const state: BrowserState<T> = {
     assistant: new LocalPlanAssistant(options.model),
     path: `/${randomBytes(24).toString('hex')}`, csrf: randomBytes(24).toString('hex'), scriptNonce: randomBytes(16).toString('hex'), port: 0,
-    sources: [], draft: null, reviewAsset: null, clarification: null,
+    sources: [], draft: null, clarification: null,
+    reviewAsset: preset ? { type: preset.id, title: hints.title || 'New plan', name: assetName(preset.id),
+      fields: preset.fields, additionalTypes } : null,
     selectedTeamId: options.teams?.find((team) => team.name.trim().toLowerCase() === 'all members')?.id ?? '', selectedAssetType: '',
     hints,
     busy: false, creating: false, creationPhase: 'securing', creationPhases: [], interruptedDuringCreate: false, done: false,

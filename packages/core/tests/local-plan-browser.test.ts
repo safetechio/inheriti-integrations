@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { request } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { runLocalPlanBrowser, type LocalPlanCreationPhase } from '../src/local-plan-browser.js';
@@ -85,6 +85,76 @@ const form = (html: string, action: string, extra = '') => `csrf=${/name="csrf" 
       await expect(result).resolves.toEqual({ id: 'created' });
     } finally { signal.abort(); }
   });
+  it.each([undefined, { title: 'Account access', description: 'Recovery' }])('keeps Describe assets first without asset hints (%j)', async hints => {
+    let url = '';
+    const signal = new AbortController();
+    const result = runLocalPlanBrowser({ model, startWithAssetHints: true, ...(hints ? { hints } : {}),
+      create: async () => ({ id: 'created' }), open: value => { url = value; }, signal: signal.signal });
+    void result.catch(() => {});
+    while (!url) await new Promise(resolve => setTimeout(resolve, 1));
+    try {
+      const initial = await (await fetch(url)).text();
+      expect(initial).toContain('<h2 id="compose-heading">Describe assets</h2>');
+      expect(initial).not.toContain('id="review-heading"');
+    } finally { signal.abort(); await expect(result).rejects.toThrow('local_plan_canceled'); }
+  });
+
+  it.each([['API-KEY'], ['API-KEY', 'USER-PSWD']].map(assetTypes => ({ assetTypes })))('opens on review for $assetTypes', async ({ assetTypes }) => {
+    let url = '';
+    const infer = vi.fn(model.infer);
+    const create = vi.fn(async () => ({ id: 'created' }));
+    const signal = new AbortController();
+    const result = runLocalPlanBrowser({ model: { infer }, create, startWithAssetHints: true,
+      hints: { title: 'Account access', description: 'Recovery', assetTypes },
+      open: value => { url = value; }, signal: signal.signal });
+    void result.catch(() => {});
+    while (!url) await new Promise(resolve => setTimeout(resolve, 1));
+    const headers = { Origin: new URL(url).origin, 'Content-Type': 'application/x-www-form-urlencoded' };
+    try {
+      const initial = await (await fetch(url)).text();
+      expect(initial).toContain('<h2 id="review-heading">Review plan</h2>');
+      expect(initial).toContain('value="Account access"');
+      expect(initial).toContain('Recovery');
+      expect(initial).toContain('Start over with a description</button>');
+      expect(initial).toContain(`name="manualAssetCount" value="${assetTypes.length}"`);
+      expect(initial).toContain('value="API-KEY" selected');
+      expect(initial).toContain('name="field:apiKey"');
+      expect(initial).not.toContain('Show value</button>');
+      if (assetTypes.length > 1) {
+        expect(initial).toContain('value="USER-PSWD" selected');
+        expect(initial).toContain('name="field:1:password"');
+      }
+      expect(infer).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+
+      const incomplete = new URLSearchParams({ title: 'Account access', manualAssetCount: String(assetTypes.length),
+        'type:0': 'API-KEY', name: 'API key', ...(assetTypes.length > 1 ? { 'type:1': 'USER-PSWD', 'name:1': 'Login' } : {}) });
+      const rejected = await fetch(url, { method: 'POST', headers, body: form(initial, 'create', `&${incomplete}`) });
+      expect(rejected.status).toBe(400);
+      expect(await rejected.text()).toContain('Enter at least one supported field for each asset.');
+      expect(create).not.toHaveBeenCalled();
+
+      if (assetTypes.length === 1) {
+        const compose = await fetch(url, { method: 'POST', headers, body: form(initial, 'restart') });
+        expect(await compose.text()).toContain('<h2 id="compose-heading">Describe assets</h2>');
+        expect((await (await fetch(url)).text())).not.toContain('id="review-heading"');
+        signal.abort();
+        await expect(result).rejects.toThrow('local_plan_canceled');
+      } else {
+        incomplete.set('field:apiKey', 'synthetic-api-key');
+        incomplete.set('field:1:password', 'synthetic-password');
+        const created = await fetch(url, { method: 'POST', headers, body: form(initial, 'create', `&${incomplete}`) });
+        expect(created.status).toBe(200);
+        await expect(result).resolves.toEqual({ id: 'created' });
+        expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ assets: [
+          expect.objectContaining({ type: 'API-KEY', secret: { apiKey: 'synthetic-api-key' } }),
+          expect.objectContaining({ type: 'USER-PSWD', secret: { password: 'synthetic-password' } }),
+        ] }), expect.any(Function));
+      }
+      expect(infer).not.toHaveBeenCalled();
+    } finally { signal.abort(); }
+  });
+
   it('shows hints in review and saves the reviewed description', async () => {
     let url = '';
     let received: { title: string; description?: string; assets: { secret: Record<string, string> }[] } | undefined;
