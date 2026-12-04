@@ -35,12 +35,19 @@ const choose = (path: string) => fireEvent.click(screen.getByRole('option', { na
 
 describe('selected assets creation destination', () => {
   it.each([
-    ['New plan', 'billing-api-key', 'Billing'],
-    ['New plan', 'grafana-api-key', '2 imported assets'],
-    ['Add selected', 'billing-api-key', '2 imported assets'],
+    ['New plan', 'billing-admin', 'Billing'],
+    ['New plan', 'grafana-api-key', 'Production Databases'],
+    ['Add selected', 'billing-admin', 'Billing'],
+    ['Add selected', 'grafana-api-key', 'Production Databases'],
+    ['Move selected assets to destination', 'billing-admin', 'Billing'],
   ])('uses the expected name for %s with %s', (action, name, expectedName) => {
     const create = vi.fn();
-    const assets = [{ ...asset, name: 'Billing-db-password' }, { ...asset, id: 'b', name }];
+    const sourceAsset = { ...asset, folderPath: ['Production Databases'] };
+    const assets = [
+      { ...sourceAsset, name: 'Billing-db-password' },
+      { ...sourceAsset, id: 'b', name: 'billing_api_key' },
+      { ...sourceAsset, id: 'c', name },
+    ];
     render(<PlanGroupingSurface unassigned={assets} plans={[]} folders={workspace} onCreatePlansFromAssets={create} />);
     fireEvent.click(screen.getByRole('button', { name: 'Select all', exact: true }));
     fireEvent.click(screen.getByRole('button', { name: action, exact: true }));
