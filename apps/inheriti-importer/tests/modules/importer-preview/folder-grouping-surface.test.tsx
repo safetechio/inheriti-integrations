@@ -40,7 +40,7 @@ describe('folder grouping surface', () => {
     expect(screen.getByRole('textbox', { name: 'Search folders or plans' })).toBeTruthy();
   });
 
-  it('shows a mixed source checkbox when only one child is selected', () => {
+  it('keeps the source unchecked when selecting an individual asset', () => {
     render(<PlanGroupingSurface unassigned={[
       { ...asset, id: 'a' },
       { ...asset, id: 'b', name: 'Other credential' },
@@ -48,8 +48,9 @@ describe('folder grouping surface', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tree' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Credential' }));
     const source = screen.getByRole('checkbox', { name: 'Select source vault.json' }) as HTMLInputElement;
-    expect(source.indeterminate).toBe(true);
-    expect(source.getAttribute('aria-checked')).toBe('mixed');
+    expect(source.checked).toBe(false);
+    expect(source.indeterminate).toBe(false);
+    expect(screen.getByRole('checkbox', { name: 'Select Credential', checked: true })).toBeTruthy();
   });
   it('closes the previous folder menu when another folder menu opens', () => {
     render(<PlanGroupingSurface unassigned={[]} plans={[]} folders={{ ...folders, folders: [
