@@ -346,6 +346,7 @@ describe('SafeKey Agent CLI enrollment', () => {
     expect(await readdir(join(root, 'data'))).toEqual(['installation.json']);
     const output = [...terminal.output, ...terminal.errors].join('\n');
     expect(output).toContain('SafeKey Agent: Agent');
+    expect(output).toContain('Installation configuration saved. Runtime readiness and overall provisioning have not been verified.');
     expect(output).toContain(`Comparison code from the Agent: ${comparisonCode}`);
     expect(output).not.toContain(token);
     expect(output).not.toContain(accessToken);
