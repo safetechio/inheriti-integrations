@@ -9,7 +9,7 @@ import {
   setActiveOrganizationAccount,
 } from '@modules/organization/infrastructure/selected-organization-api';
 import { ApiStatusError } from '@modules/_shared/domain/api-status-error';
-import type { PlanFolder } from '@modules/organization/domain/plan-folder';
+import type { ImportFolderDraft, PlanFolder } from '@modules/organization/domain/plan-folder';
 
 const capabilityState = vi.hoisted(() => ({ canManagePlanFolders: true }));
 
@@ -183,6 +183,81 @@ describe('useImporterFolders', () => {
       path: '/integrations/v1/organizations/org-1/plan-folders',
       body: { name: 'Restricted', parentId: null, scope: 'SHARED', id: 'generated-folder-id', policy },
     });
+  });
+
+  it('prepares copied folders with stable IDs and confirms them against the fresh catalog', async () => {
+    const { wrapper } = setup({ items: [] });
+    const persisted: PlanFolder[] = [];
+    const parent: ImportFolderDraft = {
+      id: 'copied-root', name: 'Source', parentId: null, scope: 'SHARED', revision: 0,
+      sourceId: 'import-file', sourcePath: [], usePlanPermissions: true,
+    };
+    const child: ImportFolderDraft = {
+      ...parent, id: 'copied-team', name: 'Team', parentId: parent.id,
+      sourcePath: ['Team'], usePlanPermissions: undefined,
+    };
+    transport.request.mockImplementation(async (request: HttpRequest) => {
+      if (request.method === 'POST') {
+        const body = request.body as PlanFolder;
+        persisted.push({ ...body, revision: 1, effectiveUsePlanPermissions: true });
+        return { status: 201, body: { result: { id: body.id } } };
+      }
+      return { status: 200, body: { result: { items: persisted.slice() } } };
+    });
+    const { result } = renderHook(() => useImporterFolders(), { wrapper });
+    await waitFor(() => expect(result.current.hasLoaded).toBe(true));
+
+    await act(() => result.current.prepareImportFolders([child, parent], [child.id]));
+    expect(requestsFor('POST').map(({ body }) => body)).toEqual([
+      { id: parent.id, name: 'Source', parentId: null, scope: 'SHARED', policy: null, usePlanPermissions: true },
+      { id: child.id, name: 'Team', parentId: parent.id, scope: 'SHARED', policy: null },
+    ]);
+    await waitFor(() => expect(result.current.folders).toEqual(persisted));
+    await act(() => result.current.prepareImportFolders([child, parent], [child.id]));
+    expect(requestsFor('POST')).toHaveLength(2);
+  });
+
+  it('rejects a create receipt when the folder is missing from the fresh catalog', async () => {
+    const { wrapper } = setup({ items: [] });
+    const draft: ImportFolderDraft = {
+      id: 'copied-root', name: 'Source', scope: 'SHARED', parentId: null, revision: 0,
+      sourceId: 'import-file', sourcePath: [], usePlanPermissions: true,
+    };
+    transport.request.mockImplementation(async ({ method }: HttpRequest) => ({
+      status: 200,
+      body: { result: method === 'POST' ? { id: draft.id } : { items: [] } },
+    }));
+    const { result } = renderHook(() => useImporterFolders(), { wrapper });
+    await waitFor(() => expect(result.current.hasLoaded).toBe(true));
+
+    await expect(result.current.prepareImportFolders([draft])).rejects.toThrow(
+      'Business did not confirm “Source”',
+    );
+    expect(requestsFor('POST')).toHaveLength(1);
+  });
+
+  it('checks approved destinations again after creating the copied folders', async () => {
+    const anchor = { ...folder, effectiveUsePlanPermissions: true };
+    const { wrapper } = setup({ items: [anchor] });
+    const draft: ImportFolderDraft = {
+      id: 'copied-team', name: 'Team', scope: 'SHARED', parentId: anchor.id, revision: 0,
+      sourceId: 'import-file', sourcePath: ['Team'], effectiveUsePlanPermissions: true,
+    };
+    let created = false;
+    transport.request.mockImplementation(async ({ method }: HttpRequest) => {
+      if (method === 'POST') {
+        created = true;
+        return { status: 201, body: { result: { id: draft.id } } };
+      }
+      const items = created ? [{ ...anchor, name: 'Moved by another user' }, draft] : [anchor];
+      return { status: 200, body: { result: { items } } };
+    });
+    const { result } = renderHook(() => useImporterFolders(), { wrapper });
+    await waitFor(() => expect(result.current.hasLoaded).toBe(true));
+
+    await expect(result.current.prepareImportFolders([draft], [draft.id], undefined, [anchor]))
+      .rejects.toThrow('The destination “Finance” changed');
+    expect(requestsFor('POST')).toHaveLength(1);
   });
 
   it('renames by folder UUID with the current revision', async () => {

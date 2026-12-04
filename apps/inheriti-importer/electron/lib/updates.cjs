@@ -59,6 +59,36 @@ async function replaceAppImage(downloaded) {
   }
 }
 
+async function relaunchAppImage(current) {
+  const env = { ...process.env };
+  delete env.APPDIR;
+  delete env.APPIMAGE;
+  delete env.LD_LIBRARY_PATH;
+
+  // Wait for the old Importer to exit before mounting its replacement.
+  const launcher = spawn('/bin/sh', [
+    '-c',
+    `attempts=0
+     while kill -0 "$1" 2>/dev/null; do
+       [ "$attempts" -lt 200 ] || exit 1
+       sleep 0.05
+       attempts=$((attempts + 1))
+     done
+     shift
+     exec "$@"`,
+    'sh',
+    String(process.pid),
+    current,
+    ...process.argv.slice(1),
+  ], { cwd: path.dirname(current), detached: true, stdio: 'ignore', env });
+  await new Promise((resolve, reject) => {
+    launcher.once('spawn', resolve);
+    launcher.once('error', reject);
+  });
+  launcher.unref();
+  app.quit();
+}
+
 async function runWindowsInstaller(destination, start = spawn) {
   const installer = start(destination, ['/S', '--force-run', '--updated'], {
     detached: true,
@@ -175,8 +205,7 @@ async function installUpdate(id, runtime) {
     if (process.platform === 'linux') {
       if (await replaceAppImage(destination)) {
         await fs.rm(directory, { recursive: true, force: true });
-        app.relaunch({ execPath: process.env.APPIMAGE, args: process.argv.slice(1) });
-        app.quit();
+        await relaunchAppImage(process.env.APPIMAGE);
         return { installed: true, relaunching: true };
       }
       throw new Error('Automatic update requires a writable AppImage location');

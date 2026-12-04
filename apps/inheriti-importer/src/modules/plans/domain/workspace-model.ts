@@ -1,4 +1,5 @@
 import type { SensitiveValue } from '@modules/import/domain/import-model';
+import type { ImportFolderDraft, PlanFolder } from '@modules/organization/domain/plan-folder';
 
 /**
  * The mapping workspace state. Bindings reference source field ids
@@ -51,6 +52,8 @@ export interface PlanDraft {
   placeholder?: true;
   /** Local grouping hint; never sent as a Business folder destination. */
   sourceGroup?: { sourceId: string; path: string[] };
+  /** Tracks folder destinations chosen during an import-structure copy. */
+  copiedSourceStructure?: true;
   type: PlanDraftType;
   name: string;
   description?: string;
@@ -65,6 +68,8 @@ export interface WorkspaceState {
   /** Plan drafts in display order. */
   planOrder: string[];
   plansByClientId: Record<string, PlanDraft>;
+  importFolderDrafts?: readonly ImportFolderDraft[];
+  importFolderAnchors?: readonly PlanFolder[];
   /** Source field ids the user explicitly excluded from mapping. */
   ignoredSourceFieldIds: string[];
   /** A monotonic revision, bumped on every command; a new revision after

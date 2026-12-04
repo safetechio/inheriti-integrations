@@ -130,7 +130,7 @@ try {
   const createDialog = page.getByRole('dialog', { name: 'Create asset' });
   await createDialog.waitFor();
   await page.screenshot({ path: '/tmp/importer-field-operations-preview.png' });
-  assert.ok(await createDialog.getByRole('status').count(), 'Create preview is missing status.');
+  await createDialog.getByText('1/1 field assigned', { exact: true }).waitFor();
   await createDialog.getByRole('button', { name: 'Confirm' }).click();
   await createDialog.waitFor({ state: 'hidden' });
   assert.equal(await page.getByRole('dialog').count(), 0, 'Confirm left a field-operation dialog open');
@@ -168,10 +168,11 @@ try {
   await page.screenshot({ path: '/tmp/importer-compact-split-preview.png' });
   await suggestDialog.getByRole('button', { name: 'Cancel' }).click();
   await suggestDialog.waitFor({ state: 'hidden' });
-  assert.equal(await page.getByRole('dialog').count(), 0, 'Cancelling reopened Issues');
+  await popover.waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 1);
+  assert.equal(await popover.getByRole('checkbox', { name: /^Select all / }).isChecked(), true);
 
   step = 'viewport reachability';
-  await page.getByRole('button', { name: 'View asset issues' }).first().click();
   const actions = popover.locator('button');
   const box = await actions.last().boundingBox();
   assert.ok(
@@ -202,17 +203,8 @@ try {
   assert.equal(await batch.getByRole('combobox', { name: 'Asset type', exact: true }).count(), 0);
   assert.equal(await page.getByRole('dialog').count(), 1, 'General action opened nested modals');
   await batch.getByRole('button', { name: 'Cancel', exact: true }).click();
-  assert.equal(await page.getByRole('dialog').count(), 0, 'Cancelling reopened Details');
-  await button('View source field details').click();
-  await coverage.getByText('0 selected', { exact: true }).waitFor();
-  await coverage
-    .locator('[data-coverage-field-id="vault-database:extra:region"]')
-    .getByRole('checkbox')
-    .click();
-  await coverage
-    .locator('[data-coverage-field-id="env-key:extra:description"]')
-    .getByRole('checkbox')
-    .click();
+  await coverage.getByText('2 selected', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 1);
   await coverage.getByRole('button', { name: 'Create assets', exact: true }).click();
   await batch.getByRole('button', { name: 'Create 2 assets', exact: true }).click();
   assert.equal(await page.getByRole('dialog').count(), 0, 'Confirm reopened Details');

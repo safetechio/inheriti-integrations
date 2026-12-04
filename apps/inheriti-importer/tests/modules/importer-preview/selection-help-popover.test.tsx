@@ -16,7 +16,7 @@ describe('selection help', () => {
     expect(screen.getByText('Asset controls')).toBeTruthy();
     expect(screen.getByText(/Drag from a gap to select nearby assets/)).toBeTruthy();
     expect(
-      screen.getByText(/Ctrl\/Cmd\+drag from an asset row adds to the selection/),
+      screen.getByText(/Ctrl\/Cmd\+drag from a folder selects its branch, or a parent/),
     ).toBeTruthy();
     expect(screen.getAllByText(/^[1-4]$/)).toHaveLength(4);
     expect(screen.getAllByRole('heading')).toHaveLength(4);

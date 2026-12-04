@@ -91,6 +91,7 @@ export function ImporterFlow({
     },
     controlled,
   );
+  const [reviewNoticeVisible, setReviewNoticeVisible] = useState(false);
   const [selectedPlanId, setSelectedPlanId] = useState<string | undefined>(plans[0]?.id);
   const [localReleaseSimulatorVisible, setLocalReleaseSimulatorVisible] = useState(false);
   const stage = flow.stage;
@@ -136,18 +137,6 @@ export function ImporterFlow({
     );
   }, [onlyDecisionsRemain, flow.assets, flow.preservation?.coverage]);
   const readyToSelect = onlyDecisionsRemain && !hasRemainingAssetIssues && Boolean(flow.reviewAssets);
-  const selectionGuidance =
-    undecided < flow.assets.length ? (
-      <>
-        {undecided} {undecided === 1 ? 'asset' : 'assets'} left to review.{' '}
-        <strong>Accept or exclude</strong> {undecided === 1 ? 'it' : 'them'} to continue.
-      </>
-    ) : (
-      <>
-        Almost there. <strong>Select the assets you want to import</strong>, then click{' '}
-        <strong>Accept selected</strong>. Exclude the rest to continue.
-      </>
-    );
   const reviewIssues = reviewBlockers
     ? [
         {
@@ -177,6 +166,7 @@ export function ImporterFlow({
       ].filter(({ count }) => count > 0)
     : [];
   const firstReviewIssue = reviewIssues[0];
+  const showReviewFooter = !readyToSelect || !reviewNoticeVisible;
   const sourceIssueGroups =
     Number(flow.files.length === 0) +
     Number(
@@ -346,6 +336,8 @@ export function ImporterFlow({
               checklist={checklist}
               flow={flow}
               recoveryRef={recoveryRef}
+              readyToSelect={readyToSelect}
+              onReviewNoticeVisibleChange={setReviewNoticeVisible}
               selectedPlanId={selectedPlanId}
               onSelectPlan={setSelectedPlanId}
               onCreatePlan={(options) => {
@@ -388,20 +380,20 @@ export function ImporterFlow({
                 ? `${flow.plans.length} draft ${flow.plans.length === 1 ? 'plan' : 'plans'} · ${flow.unassigned.length ? `${flow.unassigned.length} ${flow.unassigned.length === 1 ? 'asset' : 'assets'} without a plan` : 'All assets assigned'}`
                 : showExcludedRecovery
                   ? 'Restore and accept at least one asset to continue.'
-                  : readyToSelect
-                    ? selectionGuidance
-                    : firstReviewIssue
-                      ? reviewIssues.map(({ summary }) => summary).join(' · ')
-                      : undefined
+                  : showReviewFooter && firstReviewIssue
+                    ? reviewIssues.map(({ summary }) => summary).join(' · ')
+                    : undefined
             }
             recovery={
               showExcludedRecovery
                 ? { label: 'View excluded assets', onPress: () => recoveryRef.current?.showExcluded() }
-                : firstReviewIssue && {
-                    label: firstReviewIssue.action,
-                    highlight: readyToSelect,
-                    onPress: () => recoveryRef.current?.resolve(readyToSelect),
-                  }
+                : showReviewFooter && firstReviewIssue
+                  ? {
+                      label: firstReviewIssue.action,
+                      highlight: readyToSelect,
+                      onPress: () => recoveryRef.current?.resolve(readyToSelect),
+                    }
+                  : undefined
             }
           />
         </Box>

@@ -202,6 +202,9 @@ it('confirms field exclusions without a summary and reports a failed exclusion i
   fireEvent.click(confirm().getByRole('button', { name: 'Cancel' }));
   expect(onExcludeFields).not.toHaveBeenCalled();
   expect(issues.getByText('2 selected')).toBeTruthy();
+  fireEvent.keyDown(confirm().getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
+  expect(onExcludeFields).not.toHaveBeenCalled();
+  expect(issues.getByText('2 selected')).toBeTruthy();
 
   fireEvent.click(confirm().getByRole('button', { name: 'Confirm exclusion' }));
   expect(onExcludeFields).toHaveBeenNthCalledWith(1, ['r1', 'r2']);
@@ -370,8 +373,9 @@ it('shares the review footer and organizes exactly selected entries from general
     }),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'View source field details' }));
+  expect(details().getByText('4 selected')).toBeTruthy();
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  fireEvent.click(details().getByRole('button', { name: 'Clear' }));
   const selectDevice = () =>
     fireEvent.click(details().getByRole('checkbox', { name: 'Device from Alpha' }));
   selectDevice();
@@ -390,11 +394,8 @@ it('shares the review footer and organizes exactly selected entries from general
   expect(single.getByRole('heading', { name: 'Primary account · Alpha' })).toBeTruthy();
   expect(single.queryByRole('checkbox', { name: /compatible entries/i })).toBeNull();
   fireEvent.click(single.getByRole('button', { name: 'Cancel' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'View source field details' }));
-  expect(details().getByText('0 selected')).toBeTruthy();
+  expect(details().getByText('1 selected')).toBeTruthy();
 
-  selectDevice();
   fireEvent.click(details().getByRole('checkbox', { name: 'Recovery from Beta' }));
   fireEvent.click(details().getByRole('button', { name: 'Create assets' }));
   const several = within(screen.getByRole('dialog', { name: 'Create assets' }));
@@ -434,11 +435,7 @@ it('shares the review footer and organizes exactly selected entries from general
     }),
   );
   fireEvent.click(several.getByRole('button', { name: 'Cancel' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'View source field details' }));
-  expect(details().getByText('0 selected')).toBeTruthy();
-  selectDevice();
-  fireEvent.click(details().getByRole('checkbox', { name: 'Recovery from Beta' }));
+  expect(details().getByText('2 selected')).toBeTruthy();
   fireEvent.click(details().getByRole('button', { name: 'Map fields' }));
   expect(fieldOperations.preview).toHaveBeenLastCalledWith({
     action: 'move',
@@ -623,7 +620,7 @@ it('renames inline with an explicit save and preserves the existing name on Esca
   expect(screen.getByRole('button', { name: 'Inspect Production account' })).toBeTruthy();
 });
 
-it('keeps one dialog and closes the entire operation flow on cancel', () => {
+it('returns to asset issues with the selection intact when a field operation is cancelled', () => {
   render(
     <AssetReviewQueue
       assets={[origin]}
@@ -657,9 +654,10 @@ it('keeps one dialog and closes the entire operation flow on cancel', () => {
   const preview = screen.getByRole('dialog', { name: 'Create assets' });
   expect(screen.getAllByRole('dialog')).toEqual([preview]);
   fireEvent.click(within(preview).getByRole('button', { name: 'Cancel' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  const reopened = openFields();
-  expect(reopened.getByText('0 selected')).toBeTruthy();
+  const issues = screen.getByRole('dialog', { name: 'Primary account — Issues' });
+  expect(screen.getAllByRole('dialog')).toEqual([issues]);
+  expect(within(issues).getByText('1 selected')).toBeTruthy();
+  expect(within(issues).getByRole('checkbox', { name: 'Select Device' })).toHaveProperty('checked', true);
 });
 
 it('edits preview groups for the selected entry and cancels without committing', () => {
@@ -732,7 +730,7 @@ it('edits preview groups for the selected entry and cancels without committing',
   expect(dialog.getByText('3/3 fields assigned')).toBeTruthy();
   fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
   expect(fieldOperations.commit).not.toHaveBeenCalled();
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(within(screen.getByRole('dialog', { name: /— Issues$/ })).getByText('3 selected')).toBeTruthy();
 });
 
 it('bounds large field lists, expands selected chips, and confirms the edited selection', () => {
@@ -996,6 +994,7 @@ it('only shows pending fields when typed siblings cover the other source fields'
       <AssetReviewQueue
         assets={workspace.assets}
         selectedId={account.id}
+        readyToSelect={workspace.fieldOperations.canUndo}
         preservation={{
           coverage: workspace.coverage,
           noteSources: workspace.noteSources,
@@ -1022,14 +1021,9 @@ it('only shows pending fields when typed siblings cover the other source fields'
     'Integration — Additional 1',
   );
   fireEvent.click(single.getByRole('button', { name: 'Cancel' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  const reopenedFields = openFields();
-  fireEvent.click(reopenedFields.getByRole('checkbox', { name: 'Select recovery_hint' }));
-  fireEvent.click(
-    within(screen.getByRole('dialog', { name: /— Issues$/ })).getByRole('button', {
-      name: 'Create assets',
-    }),
-  );
+  const reopenedFields = within(screen.getByRole('dialog', { name: /— Issues$/ }));
+  expect(reopenedFields.getByText('1 selected')).toBeTruthy();
+  fireEvent.click(reopenedFields.getByRole('button', { name: 'Create assets' }));
   const several = within(screen.getByRole('dialog', { name: 'Create assets' }));
   expect(several.getByText('1/1 field assigned')).toBeTruthy();
   expect(several.queryByRole('alert')).toBeNull();
@@ -1041,18 +1035,24 @@ it('only shows pending fields when typed siblings cover the other source fields'
   ).toEqual(['Integration — Additional 1', 'Integration — Additional 2']);
 
   fireEvent.click(several.getByRole('button', { name: 'Cancel' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  const issues = openFields();
-  fireEvent.click(issues.getByRole('checkbox', { name: 'Select recovery_hint' }));
+  const issues = within(screen.getByRole('dialog', { name: /— Issues$/ }));
+  expect(issues.getByText('1 selected')).toBeTruthy();
   fireEvent.click(issues.getByRole('button', { name: 'Exclude fields' }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm exclusion' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByText('1 excluded · 0 skipped')).toBeNull();
   const undo = screen.getByRole('button', { name: 'Undo field changes' });
   expect(undo.closest('.importer-snackbar')).toBeTruthy();
+  expect(undo.textContent).toBe('Undo');
+  expect(undo.getAttribute('title')).toBe('Undo field changes');
+  const guide = screen.getByRole('button', { name: 'Select all pending assets' });
+  expect(guide.closest('.importer-snackbar--onboarding')).toBe(undo.closest('.importer-snackbar'));
+  expect(screen.getByRole('status').textContent).toMatch(/^Almost there!/);
+  expect(document.querySelectorAll('.importer-snackbar')).toHaveLength(1);
   expect(screen.getAllByRole('button', { name: 'Inspect Integration' })).toHaveLength(3);
   expect(screen.queryByRole('button', { name: 'View source field details' })).toBeNull();
   fireEvent.click(undo);
+  expect(screen.queryByRole('button', { name: 'Select all pending assets' })).toBeNull();
   expect(openFields().getByRole('checkbox', { name: 'Select recovery_hint' })).toBeTruthy();
 });
 

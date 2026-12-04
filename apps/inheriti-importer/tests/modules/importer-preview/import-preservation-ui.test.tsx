@@ -503,6 +503,10 @@ it('shows only field issues in the review badge and resolves selected fields', (
   expect(onExcludeFields).not.toHaveBeenCalled();
   expect(details.getByText('1 selected')).toBeTruthy();
   fireEvent.click(details.getByRole('button', { name: 'Exclude fields' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close Exclude 1 unresolved field?' }));
+  expect(onExcludeFields).not.toHaveBeenCalled();
+  expect(details.getByText('1 selected')).toBeTruthy();
+  fireEvent.click(details.getByRole('button', { name: 'Exclude fields' }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm exclusion' }));
   expect(onExcludeFields).toHaveBeenCalledWith(['comment']);
   expect(screen.queryByRole('dialog')).toBeNull();

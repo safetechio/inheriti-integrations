@@ -22,6 +22,8 @@ type StageContentProps = {
   checklist: ChecklistItem[];
   flow: ImporterFlowState;
   recoveryRef?: Ref<ReviewRecoveryHandle>;
+  readyToSelect: boolean;
+  onReviewNoticeVisibleChange: (visible: boolean) => void;
   selectedPlanId?: string;
   onSelectPlan: (id: string) => void;
   onCreatePlan: NonNullable<PlanGroupingSurfaceProps['onCreatePlan']>;
@@ -45,6 +47,8 @@ export function StageContent({
   checklist,
   flow,
   recoveryRef,
+  readyToSelect,
+  onReviewNoticeVisibleChange,
   selectedPlanId,
   onSelectPlan,
   onCreatePlan,
@@ -78,6 +82,9 @@ export function StageContent({
         assets={flow.assets}
         sourceFiles={flow.files}
         recoveryRef={recoveryRef}
+        readyToSelect={readyToSelect}
+        onContinue={flow.canGoNext ? flow.goNext : undefined}
+        onNoticeVisibleChange={onReviewNoticeVisibleChange}
         selectedId={flow.selectedAssetId}
         onSelect={flow.selectAsset}
         onAction={flow.reviewAsset}
@@ -113,6 +120,7 @@ export function StageContent({
         canRedo={flow.canRedoPlans}
         onCreatePlan={onCreatePlan}
         onCreatePlansFromAssets={flow.createPlansFromAssets}
+        onCopySourceStructure={flow.copySourceStructure}
         onDeletePlan={onDeletePlan}
         onDeletePlans={onDeletePlans}
         onUpdatePlan={flow.updatePlan}

@@ -1,5 +1,5 @@
 import { useMemo, useState, type KeyboardEvent } from 'react';
-import { BaseModal, Box, Button, Checkbox, Icon, PanelHeader, Stack, Text, Tooltip, theme } from '@main-components';
+import { BaseModal, Box, Button, Checkbox, Icon, IconAction, PanelHeader, Stack, Text, Tooltip, theme } from '@main-components';
 import { UnassignedAssets } from './components/UnassignedAssets';
 import { PlanDraftList } from './components/PlanDraftList';
 import { usePlanGrouping } from './hooks/use-plan-grouping';
@@ -10,8 +10,18 @@ import { OrganizationFolderTree } from './components/OrganizationFolderTree';
 import { PlanAssetsModal } from './components/PlanAssetsModal';
 import { PlanAvatar } from './components/OrganizationFolderTree/components/PlanAvatar';
 import { useAssetSelection } from './hooks/use-asset-selection';
+import { sourceRootContainsAsset, sourceStructureRoot } from './components/SourceAssetTree/source-tree';
 import { canCreatePlanAtDestination } from '@modules/organization/domain/plan-folder';
-import type { FolderWorkspaceProps, PlanGroupingSurfaceProps, PlanRevealRequest } from './types';
+import { isFolderCatalogReady } from './types';
+import type {
+  CopySourceStructureOptions,
+  CopySourceStructureResult,
+  FolderWorkspaceProps,
+  GroupingAsset,
+  PlanGroupingSurfaceProps,
+  PlanRevealRequest,
+} from './types';
+import { CopySourceStructureModal } from './components/CopySourceStructureModal';
 import './styles.css';
 
 export type {
@@ -21,6 +31,8 @@ export type {
   PlanMetadataValues,
   Folder,
   FolderWorkspaceProps,
+  CopySourceStructureOptions,
+  CopySourceStructureResult,
 } from './types';
 
 export function PlanGroupingSurface({
@@ -42,14 +54,26 @@ export function PlanGroupingSurface({
   canUndo,
   canRedo,
   onAutoGroup,
-  folders,
+  folders: folderWorkspace,
   onCreatePlansFromAssets,
+  onCopySourceStructure,
 }: PlanGroupingSurfaceProps) {
   const grouping = usePlanGrouping();
   const selection = useAssetSelection(unassigned, plans);
+  const folders = useMemo(() => {
+    if (!folderWorkspace?.importFolderDrafts?.length) return folderWorkspace;
+    const incoming = new Set(folderWorkspace.folders.map(({ id }) => id));
+    const importFolderDrafts = folderWorkspace.importFolderDrafts.filter(({ id }) => !incoming.has(id));
+    return {
+      ...folderWorkspace,
+      importFolderDrafts,
+      folders: [...folderWorkspace.folders, ...importFolderDrafts],
+    };
+  }, [folderWorkspace]);
+  const [selectedFolderAssets, setSelectedFolderAssets] = useState<GroupingAsset[]>([]);
   const [targetId, setTargetId] = useState('');
   const [preserveStructure, setPreserveStructure] = useState(true);
-  const undoHint = `Undo the last change to draft plans or asset assignments. Organisation folder changes cannot be undone here.${canUndo && onUndo ? '' : ' No draft changes to undo.'}`;
+  const undoHint = `Undo the last change to import folders, draft plans, or asset assignments. Saved organisation folder changes cannot be undone here.${canUndo && onUndo ? '' : ' No draft changes to undo.'}`;
   const redoHint = `Reapply the last draft change you undid.${canRedo && onRedo ? '' : ' No draft changes to redo.'}`;
   const groupHint = unassigned.some((asset) => asset.valid !== false)
     ? `Create draft plans from all eligible assets without a plan, grouped by ${preserveStructure ? 'source and source folder' : 'source'}.${folders ? ' New plans are created at the organisation root.' : ''}`
@@ -65,6 +89,26 @@ export function PlanGroupingSurface({
   const [revealRequest, setRevealRequest] = useState<PlanRevealRequest>();
   const revealPlan = (id: string, rename = false) => {
     setRevealRequest((previous) => ({ id, rename, sequence: (previous?.sequence ?? 0) + 1 }));
+  };
+  const [copyDialog, setCopyDialog] = useState<{
+    assets: GroupingAsset[];
+    options: CopySourceStructureOptions;
+    result: Exclude<CopySourceStructureResult, { status: 'copied' }>;
+  }>();
+  const canCopyStructure = Boolean(folders && isFolderCatalogReady(folders));
+  const copyStructure = (assets: GroupingAsset[], options: CopySourceStructureOptions) => {
+    if (!canCopyStructure) return;
+    const result = onCopySourceStructure?.(assets, options);
+    if (!result) return;
+    if (result.status === 'copied') {
+      setCopyDialog(undefined);
+      if (result.planIds[0]) revealPlan(result.planIds[0]);
+      selection.clear();
+      selection.endDrag();
+      grouping.endDrag();
+      return;
+    }
+    setCopyDialog({ assets, options, result });
   };
   const createPlansFromAssets: PlanGroupingSurfaceProps['onCreatePlansFromAssets'] =
     onCreatePlansFromAssets && ((assets, options) => {
@@ -98,6 +142,46 @@ export function PlanGroupingSurface({
   const detailsPlan = plans.find((plan) => plan.id === detailsPlanId);
   const selectedUnassigned = selection.assets.length ? unassigned.filter((asset) => selection.selectedIdSet.has(asset.id)) : [];
   const selectedAssigned = selection.assets.length ? selection.assigned.filter((asset) => selection.selectedIdSet.has(asset.id)) : [];
+  const canUseDestination = Boolean(folders && canCreatePlanAtDestination(targetFolderId, folders.scope, folders.folders));
+  const canSelectSource = Boolean(onAssignMany || onCopySourceStructure || (folders && onCreatePlansFromAssets));
+  const preserveSelectionStructure = selection.sourceGroupRoots.length > 0 && Boolean(onCopySourceStructure);
+  const canSendSelection = canCopyStructure && canUseDestination && selection.pane === 'unassigned' &&
+    (preserveSelectionStructure || Boolean(createPlansFromAssets)) &&
+    selection.assets.length > 0 && selection.assets.every((asset) => asset.valid !== false);
+  const returnAssets = selection.assets.length
+    ? selection.pane === 'organization' ? selectedAssigned : []
+    : selectedFolderAssets;
+  const canUnassignSelection = Boolean(onUnassignMany) && returnAssets.length > 0;
+  const createFlatPlansAtTarget = (assets: GroupingAsset[]) => {
+    if (!folders || !canUseDestination || !assets.length) return;
+    const first = assets[0]!;
+    const sameFolder = assets.every((asset) => asset.sourceId === first.sourceId &&
+      JSON.stringify(asset.folderPath ?? []) === JSON.stringify(first.folderPath ?? []));
+    const name = sameFolder && first.folderPath?.length
+      ? first.folderPath[first.folderPath.length - 1]!
+      : assets.length === 1 ? first.name : `${assets.length} imported assets`;
+    createPlansFromAssets?.(assets, { name, folderId: targetFolderId, scope: folders.scope });
+  };
+  const selectedSourceStructure = (assets: GroupingAsset[]) => {
+    if (selection.sourceGroupRoots === 'all') return {};
+    const sourceRoots = selection.sourceGroupRoots.map(sourceStructureRoot);
+    const standaloneAssetIds = assets
+      .filter((asset) => !sourceRoots.some((root) => sourceRootContainsAsset(root, asset)))
+      .map(({ id }) => id);
+    return { sourceRoots, ...(standaloneAssetIds.length ? { standaloneAssetIds } : {}) };
+  };
+  const sendSelection = () => {
+    if (!folders || !canSendSelection) return;
+    if (preserveSelectionStructure) {
+      copyStructure(selection.assets, {
+        folderId: targetFolderId,
+        scope: folders.scope,
+        ...selectedSourceStructure(selection.assets),
+      });
+    } else {
+      createFlatPlansAtTarget(selection.assets);
+    }
+  };
   const { allById, dragIds: selectedDragIds } = selection;
   const { draggedId } = grouping;
   const dragAssets = useMemo(() => {
@@ -128,14 +212,16 @@ export function PlanGroupingSurface({
         }
         if (event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey) && !event.shiftKey) {
           const pane = folders
-            ? (onAssignMany && target.closest('.plan-grouping-unassigned') ? 'unassigned' : undefined)
+            ? (canSelectSource && target.closest('.plan-grouping-unassigned') ? 'unassigned' : undefined)
             : selection.pane;
           if (pane) {
-            const rows = pane === 'unassigned'
-              ? selection.visibleUnassigned.current
-              : plans.find((plan) => plan.id === pane)?.assignedAssets ?? [];
             event.preventDefault();
-            selection.selectAll(rows, pane);
+            if (pane === 'unassigned') {
+              const { assets, preserveStructure } = selection.visibleUnassigned.current;
+              selection.selectAll(assets, pane, preserveStructure);
+            } else {
+              selection.selectAll(plans.find((plan) => plan.id === pane)?.assignedAssets ?? [], pane);
+            }
           }
         }
         if (
@@ -165,19 +251,18 @@ export function PlanGroupingSurface({
           selectedPlan={selectedPlan}
           grouping={grouping}
           onAssign={onAssign}
-          selection={onAssignMany ? selection : undefined}
+          selection={canSelectSource ? selection : undefined}
           folderMode={Boolean(folders)}
+          copySourceStructure={Boolean(onCopySourceStructure && folders)}
           footer={
-            folders && selection.pane !== 'organization' &&
-            (selectedUnassigned.length || selectedAssigned.length) &&
-            (onAssignMany || onUnassignMany) ? (
+            folders && selection.pane === 'unassigned' && selection.assets.length ? (
               <AssetSelectionToolbar
                 assets={selection.assets}
                 plans={plans}
                 onTarget={setTargetId}
                 onClear={selection.clear}
                 onMove={assignMany}
-                createDestination={createPlansFromAssets
+                createDestination={createPlansFromAssets || onCopySourceStructure
                   ? folderTarget(folders, targetFolderId, chooseDestination)
                   : undefined}
                 onUnassign={
@@ -188,44 +273,38 @@ export function PlanGroupingSurface({
                       }
                     : undefined
                 }
-                onCreate={
-                  selection.assets.length && createPlansFromAssets
-                    ? () => {
-                        if (
-                          !canCreatePlanAtDestination(
-                            targetFolderId,
-                            folders.scope,
-                            folders.folders,
-                          )
-                        )
-                          return;
-                        const chosen = selection.assets;
-                        const first = chosen[0]!;
-                        const sameFolder = chosen.every(
-                          (asset) =>
-                            asset.sourceId === first.sourceId &&
-                            JSON.stringify(asset.folderPath ?? []) ===
-                              JSON.stringify(first.folderPath ?? []),
-                        );
-                        const name =
-                          sameFolder && first.folderPath?.length
-                            ? first.folderPath[first.folderPath.length - 1]!
-                            : chosen.length === 1
-                              ? first.name
-                              : `${chosen.length} imported assets`;
-                        createPlansFromAssets(chosen, {
-                          name,
-                          folderId: targetFolderId,
-                          scope: folders.scope,
-                        });
-                      }
-                    : undefined
-                }
+                onCreate={createPlansFromAssets
+                  ? () => createFlatPlansAtTarget(selection.assets)
+                  : undefined}
+                addSelected={createPlansFromAssets || onCopySourceStructure
+                  ? { onPress: sendSelection, disabled: !canSendSelection }
+                  : undefined}
               />
             ) : undefined
           }
         />
-        {folders ? <Box className="plan-grouping-direction-slot"><Box className="plan-grouping-direction" aria-hidden="true" width={28} height={28} alignItems="center" justifyContent="center" borderRadius="pill" borderWidth={1} borderColor="primary30" backgroundColor="white"><Icon name="arrow-right" size={12} color={theme.colors.primary} /></Box></Box> : null}
+        {folders ? (
+          <Box className="plan-grouping-direction-slot">
+            <Box className="plan-grouping-direction" gap="xs" accessibilityRole="group" accessibilityLabel="Move assets between panels">
+              <Tooltip content="Move selected assets to the chosen destination.">
+                <Box borderRadius="pill" borderWidth={1} borderColor={canSendSelection ? 'primary' : 'primary30'} backgroundColor={canSendSelection ? 'primary' : 'white'}>
+                  <IconAction name="arrow-right" label="Move selected assets to destination" disabled={!canSendSelection} color={canSendSelection ? theme.colors.white : undefined} onPress={sendSelection} />
+                </Box>
+              </Tooltip>
+              <Tooltip content={selectedFolderAssets.length && returnAssets === selectedFolderAssets
+                ? 'Return assets in the selected folders and their subfolders to their sources.'
+                : 'Remove selected assets from their plans.'}>
+                <Box borderRadius="pill" borderWidth={1} borderColor={canUnassignSelection ? 'primary' : 'primary30'} backgroundColor={canUnassignSelection ? 'primary' : 'white'}>
+                  <IconAction name="arrow-left" label="Unassign selected assets" disabled={!canUnassignSelection} color={canUnassignSelection ? theme.colors.white : undefined} onPress={() => {
+                    if (!canUnassignSelection) return;
+                    onUnassignMany?.(returnAssets);
+                    selection.clear();
+                  }} />
+                </Box>
+              </Tooltip>
+            </Box>
+          </Box>
+        ) : null}
         <Stack gap="m" className="plan-draft-column" style={{ flex: '1 1 440px', minWidth: 0 }}>
           {!folders ? (
             <PanelHeader
@@ -238,6 +317,7 @@ export function PlanGroupingSurface({
                         title="Undo"
                         size="sm"
                         variant="plain"
+                        startIcon={<Icon name="rotate-left" size={12} color={theme.colors.primary120} label="" />}
                         disabled={!canUndo || !onUndo}
                         onPress={() => onUndo?.()}
                       /></Tooltip>
@@ -245,6 +325,7 @@ export function PlanGroupingSurface({
                         title="Redo"
                         size="sm"
                         variant="plain"
+                        startIcon={<Icon name="rotate-right" size={12} color={theme.colors.primary120} label="" />}
                         disabled={!canRedo || !onRedo}
                         onPress={() => onRedo?.()}
                       /></Tooltip>
@@ -310,10 +391,18 @@ export function PlanGroupingSurface({
               workspace={folders}
               plans={plans}
               dragAssets={dragAssets}
+              isSourceStructureDrag={Boolean(selection.draggedSourceRoot || selection.draggedSourceSelection)}
+              onCopySourceStructure={onCopySourceStructure && ((assets, options) => {
+                if (selection.draggedSourceRoot)
+                  copyStructure(assets, { ...options, sourceRoots: [selection.draggedSourceRoot] });
+                else if (selection.draggedSourceSelection)
+                  copyStructure(assets, { ...options, ...selectedSourceStructure(assets) });
+              })}
               assetSelection={onAssignMany || onUnassignMany ? selection : undefined}
               onAssetDragStart={(asset) => { selection.startDrag(asset.id, selection.pane === 'organization' ? undefined : [asset.id]); grouping.startDrag(asset.id); }}
               onAssetDragEnd={() => { selection.endDrag(); grouping.endDrag(); }}
               onUnassignMany={onUnassignMany}
+              onFolderAssetsSelected={onUnassignMany ? setSelectedFolderAssets : undefined}
               onCreatePlan={onCreatePlan && ((options) => {
                 const id = onCreatePlan(options);
                 if (id) revealPlan(id, true);
@@ -351,6 +440,7 @@ export function PlanGroupingSurface({
                         title={`Group remaining assets (${unassigned.filter((asset) => asset.valid !== false).length})`}
                         size="sm"
                         variant="outlined"
+                        startIcon={<Icon name="layer-group" size={12} color={theme.colors.primary120} label="" />}
                         disabled={!unassigned.some((asset) => asset.valid !== false)}
                         onPress={() => {
                           const id = onAutoGroup(preserveStructure);
@@ -419,6 +509,20 @@ export function PlanGroupingSurface({
           )}
         </Stack>
       </Box>
+      {copyDialog && canCopyStructure ? (
+        <CopySourceStructureModal
+          key={copyDialog.result.status === 'conflict' ? copyDialog.result.conflictKey : copyDialog.result.status}
+          result={copyDialog.result}
+          onDismiss={() => setCopyDialog(undefined)}
+          onChoose={(choice) => {
+            if (copyDialog.result.status !== 'conflict') return;
+            copyStructure(copyDialog.assets, {
+              ...copyDialog.options,
+              collisions: { ...copyDialog.options.collisions, [copyDialog.result.conflictKey]: choice },
+            });
+          }}
+        />
+      ) : null}
       {folders ? <PlanAssetsModal
         plan={detailsPlan}
         folders={folders.folders}

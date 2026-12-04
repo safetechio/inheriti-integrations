@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Box, Button, Text, Tooltip } from '@main-components';
+import { Box, Button, Icon, Text, Tooltip, theme } from '@main-components';
 import { canCreatePlanAtDestination } from '@modules/organization/domain/plan-folder';
 import { folderPathLabel } from '../../hooks/folder-path';
 import type { FolderWorkspaceProps, GroupingAsset, PlanDraft } from '../../types';
@@ -28,7 +28,7 @@ export function folderTarget(
   };
 }
 
-export function AssetSelectionToolbar({ assets, plans, onTarget, onClear, onMove, onUnassign, onCreate, createDestination, moveLabel }: {
+export function AssetSelectionToolbar({ assets, plans, onTarget, onClear, onMove, onUnassign, onCreate, createDestination, moveLabel, addSelected }: {
   assets: GroupingAsset[];
   plans: PlanDraft[];
   onTarget?: (id: string) => void;
@@ -38,6 +38,7 @@ export function AssetSelectionToolbar({ assets, plans, onTarget, onClear, onMove
   onUnassign?: (assets: GroupingAsset[]) => void;
   onCreate?: () => void;
   createDestination?: FolderTarget;
+  addSelected?: { onPress: () => void; disabled: boolean };
 }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -63,19 +64,23 @@ export function AssetSelectionToolbar({ assets, plans, onTarget, onClear, onMove
         <Text className="asset-selection-hint" variant="xSmall" color="gray">Shift+click to extend · Esc to clear</Text>
       </Box>
       <Box className="asset-selection-actions" flexDirection="row" alignItems="center" gap="s">
+        <Tooltip content="Deselect all assets. Plan assignments are kept.">
+          <Button title="Clear" size="sm" minHeight={34} variant="plain" onPress={onClear} startIcon={<Icon name="xmark" size={12} color={theme.colors.primary120} label="" />} />
+        </Tooltip>
         {onCreate ? <Tooltip content={createDestination?.blockedReason ?? createHint}>
-          <Button title={createLabel} size="sm" minHeight={34} variant="outlined" color="gray" onPress={onCreate} disabled={Boolean(createDestination?.blockedReason) || assets.some((asset) => asset.valid === false)} />
+          <Button title={createLabel} size="sm" minHeight={34} variant="outlined" color="gray" onPress={onCreate} disabled={Boolean(createDestination?.blockedReason) || assets.some((asset) => asset.valid === false)} startIcon={<Icon name="file-circle-plus" size={12} color={theme.colors.gray} label="" />} />
         </Tooltip> : null}
         <Tooltip content={assignmentHint}>
-          <button ref={anchor} type="button" className="asset-selection-assign" disabled={!onMove || !plans.length} aria-expanded={open} onClick={() => setOpen((value) => !value)}>{assignmentLabel}</button>
+          <button ref={anchor} type="button" className="asset-selection-assign" aria-label={assignmentLabel} disabled={!onMove || !plans.length} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+            <Icon name="arrow-right-arrow-left" size={12} color={theme.colors.white} label="" />
+            <Text variant="buttonSmall" color="white">{assignmentLabel}</Text>
+          </button>
         </Tooltip>
-        <Box className="asset-selection-clear">
-          <Tooltip content="Deselect all assets. Plan assignments are kept.">
-            <Button title="Clear" size="sm" minHeight={34} variant="plain" onPress={onClear} />
-          </Tooltip>
-        </Box>
         {onUnassign ? <Tooltip content="Remove the selected assets from their plans and keep them in the import.">
-          <Button title="Remove from plans" size="sm" minHeight={34} variant="plain" onPress={() => onUnassign(assets)} />
+          <Button title="Remove from plans" size="sm" minHeight={34} variant="plain" onPress={() => onUnassign(assets)} startIcon={<Icon name="link-slash" size={12} color={theme.colors.primary120} label="" />} />
+        </Tooltip> : null}
+        {addSelected ? <Tooltip content={createDestination?.blockedReason ?? 'Add the selected assets to the chosen destination.'}>
+          <Button title="Add selected" size="sm" minHeight={34} onPress={addSelected.onPress} disabled={addSelected.disabled} endIcon={<Icon name="arrow-right" size={12} color={theme.colors.white} label="" />} />
         </Tooltip> : null}
       </Box>
     </Box>

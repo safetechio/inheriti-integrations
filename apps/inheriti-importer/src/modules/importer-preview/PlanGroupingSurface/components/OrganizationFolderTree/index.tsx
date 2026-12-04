@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Box, Button, Icon, IconAction, NoItemsPlaceholder, Text, Tooltip } from '@main-components';
+import { Box, Button, Checkbox, Icon, IconAction, Text, Tooltip, theme } from '@main-components';
 import { useMarqueeSelection } from '@modules/_shared/ui/hooks/use-marquee-selection';
 import { setItemDragImage } from '@shared/ui/drag/set-item-drag-image';
 import { TREE_ICON_NAMES } from '@/assets/file-type-icons/catalog';
-import type { Folder, FolderWorkspaceProps, GroupingAsset, PlanDraft, PlanRevealRequest } from '../../types';
+import {
+  isFolderCatalogReady,
+  sourceStructureDragType,
+  type CopySourceStructureOptions,
+  type Folder,
+  type FolderWorkspaceProps,
+  type GroupingAsset,
+  type PlanDraft,
+  type PlanRevealRequest,
+} from '../../types';
 import { PlanRow } from './components/PlanRow';
 import { FolderActionsMenu } from './components/FolderActionsMenu';
 import { FolderTreeSkeleton } from './components/FolderTreeSkeleton';
@@ -26,6 +35,8 @@ type Props = {
   onTargetFolderChange?: (folderId: string | null) => void;
   plans: PlanDraft[];
   dragAssets: GroupingAsset[];
+  isSourceStructureDrag?: boolean;
+  onCopySourceStructure?: (assets: GroupingAsset[], options: CopySourceStructureOptions) => void;
   onCreatePlan?: (options?: {
     name?: string;
     folderId?: string | null;
@@ -49,6 +60,7 @@ type Props = {
   onAssetDragStart?: (asset: GroupingAsset) => void;
   onAssetDragEnd?: () => void;
   onUnassignMany?: (assets: GroupingAsset[]) => void;
+  onFolderAssetsSelected?: (assets: GroupingAsset[]) => void;
 };
 
 export function OrganizationFolderTree({
@@ -58,6 +70,8 @@ export function OrganizationFolderTree({
   onTargetFolderChange,
   plans,
   dragAssets,
+  isSourceStructureDrag,
+  onCopySourceStructure,
   onCreatePlan,
   onCreatePlansFromAssets,
   revealRequest,
@@ -74,7 +88,20 @@ export function OrganizationFolderTree({
   onAssetDragStart,
   onAssetDragEnd,
   onUnassignMany,
+  onFolderAssetsSelected,
 }: Props) {
+  const draftedFolderIds = useMemo(
+    () => new Set(workspace.importFolderDrafts?.map(({ id }) => id)),
+    [workspace.importFolderDrafts],
+  );
+  const copiedFolderIds = useMemo(
+    () => workspace.importFolderDrafts?.filter(({ sourceId }) => sourceId !== undefined).map(({ id }) => id) ?? [],
+    [workspace.importFolderDrafts],
+  );
+  const persistedWorkspace = useMemo(() => draftedFolderIds.size ? {
+    ...workspace,
+    folders: workspace.folders.filter(({ id }) => !draftedFolderIds.has(id)),
+  } : workspace, [workspace, draftedFolderIds]);
   const [expanded, setExpanded] = useState<string[]>([]);
   const [expandedPlans, setExpandedPlans] = useState<string[]>([]);
   const [collapsedSearchIds, setCollapsedSearchIds] = useState<string[]>([]);
@@ -122,6 +149,7 @@ export function OrganizationFolderTree({
   const [draggedFolderIds, setDraggedFolderIds] = useState<string[]>([]);
   const [draggedPlanIds, setDraggedPlanIds] = useState<string[]>([]);
   const [folderMove, setFolderMove] = useState<{ folders: Folder[]; destination: string | null }>();
+  const [folderMoveError, setFolderMoveError] = useState('');
   const [moveSelectedIds, setMoveSelectedIds] = useState<string[]>();
   const expandTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hoveredFolder = useRef<string | null | undefined>(undefined);
@@ -130,9 +158,13 @@ export function OrganizationFolderTree({
     clearTimeout(expandTimer.current);
     hoveredFolder.current = undefined;
   };
-  const folderRoots = (ids: string[]) => moveRoots(workspace.folders, ids);
+  const isDraftMove = (ids: string[]) => ids.every((id) => draftedFolderIds.has(id));
+  const moveCatalog = (ids: string[]) => isDraftMove(ids) ? workspace.folders : persistedWorkspace.folders;
+  const folderRoots = (ids: string[]) => moveRoots(moveCatalog(ids), ids);
   const validFolderDrop = (ids: string[], id: string | null) =>
-    Boolean(workspace.onMoveFolder && workspace.onPreviewFolderChange) && validFolderDestination(workspace.folders, folderRoots(ids), id, workspace.scope);
+    canMoveFolders(ids) &&
+    (!isDraftMove(ids) || destinationReady(id)) &&
+    validFolderDestination(moveCatalog(ids), folderRoots(ids), id, workspace.scope);
   const hoverFolder = (ids: string[], id: string | null) => {
     const valid = validFolderDrop(ids, id);
     setDropId(id); setDropValid(valid);
@@ -149,7 +181,15 @@ export function OrganizationFolderTree({
     try { ids = JSON.parse(raw ?? '[]'); } catch { /* malformed drag payload */ }
     if (Array.isArray(ids) && ids.every((item) => typeof item === 'string') && validFolderDrop(ids, id) && ids.join(',') === draggedFolderIds.join(',')) {
       if (id) setExpanded((current) => [...new Set([...current, id])]);
-      setFolderMove({ folders: folderRoots(ids).filter((folder) => folder.parentId !== id), destination: id });
+      const folders = folderRoots(ids).filter((folder) => folder.parentId !== id);
+      setFolderMoveError('');
+      if (isDraftMove(ids)) {
+        void workspace.onMoveImportFolders?.(folders, id).catch((cause: unknown) => {
+          setFolderMoveError(cause instanceof Error ? cause.message : 'Could not move import folders.');
+        });
+      } else {
+        setFolderMove({ folders, destination: id });
+      }
     }
     clearFolderDrag(); setDropId(undefined);
   };
@@ -174,15 +214,46 @@ export function OrganizationFolderTree({
   const {
     visibleFolders, visiblePlans, folderById, pathById, roots, childrenById, readyDestinations,
     draftIndexesByFolderId, plansByFolderId, searchFolderIds, searchPlans, searchPlansByFolderId, matchesPlanSearch,
-  } = useFolderTreeIndex(workspace.folders, plans, workspace.scope, query, withPlans);
+  } = useFolderTreeIndex(workspace.folders, plans, workspace.scope, query, withPlans, copiedFolderIds);
+  const draftAncestorIds = useMemo(() => {
+    const ancestors = new Set<string>();
+    for (const id of draftedFolderIds) {
+      for (const ancestor of pathById.get(id) ?? []) {
+        if (ancestor.id !== id) ancestors.add(ancestor.id);
+      }
+    }
+    return ancestors;
+  }, [draftedFolderIds, pathById]);
+  const canMoveFolders = (ids: string[]) =>
+    ids.length > 0 && (isDraftMove(ids)
+      ? Boolean(workspace.onMoveImportFolders)
+      : Boolean(workspace.onMoveFolder && workspace.onPreviewFolderChange) &&
+        ids.every((id) => !draftedFolderIds.has(id) && !draftAncestorIds.has(id)));
   const assignedFolderIds = useMemo(
     () => new Set(workspace.assignments?.map(({ folderId }) => folderId)),
     [workspace.assignments],
   );
+  useLayoutEffect(() => {
+    if (!onFolderAssetsSelected) return;
+    const indexes = new Set(selectedFolderIds.flatMap((id) => draftIndexesByFolderId.get(id) ?? []));
+    const assetsById = new Map<string, GroupingAsset>();
+    for (const index of indexes) {
+      const plan = plans[index];
+      if (plan && (plan.sharingModel === 'PRIVATE' ? 'PERSONAL' : 'SHARED') === workspace.scope) {
+        for (const asset of plan.assignedAssets ?? []) assetsById.set(asset.id, asset);
+      }
+    }
+    onFolderAssetsSelected([...assetsById.values()]);
+  }, [draftIndexesByFolderId, onFolderAssetsSelected, plans, selectedFolderIds, workspace.scope]);
   const selectedFolders = visibleFolders.filter((folder) => selectedFolderIds.includes(folder.id));
+  const selectedDraftsOnly = isDraftMove(selectedFolders.map(({ id }) => id));
   const selectedFolderSet = new Set(selectedFolders.map(({ id }) => id));
 
   function deleteBlocker(ids: ReadonlySet<string>, draftCount: number) {
+    const folderIds = [...ids];
+    if (folderIds.some((id) => draftedFolderIds.has(id)) && !isDraftMove(folderIds)) {
+      return 'Select pending import folders or organisation folders to delete together.';
+    }
     if (draftCount > 0) {
       return `Move ${draftCount} local draft ${draftCount === 1 ? 'plan' : 'plans'} out before deleting.`;
     }
@@ -277,15 +348,30 @@ export function OrganizationFolderTree({
     readyDestinations.has(folderId);
   const canCreateFromAssets = (assets: GroupingAsset[], folderId: string | null) =>
     Boolean(onCreatePlansFromAssets && destinationReady(folderId) && assets.length && assets.every((asset) => asset.valid !== false));
+  const hasStructureType = (event: DragEvent) =>
+    event.dataTransfer?.types?.includes(sourceStructureDragType);
+  const canCopyStructure = (event: DragEvent, folderId: string | null) =>
+    Boolean(
+      isSourceStructureDrag && hasStructureType(event) && onCopySourceStructure &&
+      isFolderCatalogReady(workspace) &&
+      destinationReady(folderId) && dragAssets.length && dragAssets.every((asset) => asset.valid !== false),
+    );
   const plansBeingDragged = () => draggedPlanIds.map((id) => plans.find((plan) => plan.id === id));
   const canDropPlans = (folderId: string | null) => draggedPlanIds.length > 0 &&
     plansBeingDragged().every((plan) => plan && (plan.sharingModel === 'PRIVATE' ? 'PERSONAL' : 'SHARED') === workspace.scope) &&
     plansBeingDragged().some((plan) => plan?.folderId !== folderId) && destinationReady(folderId) &&
     Boolean(onMovePlans || (draggedPlanIds.length === 1 && onMovePlan));
   const hoverContent = (event: DragEvent, folderId: string | null) => {
-    const valid = draggedPlanIds.length || event.dataTransfer?.types?.includes('text/plan-id') ? canDropPlans(folderId) : canCreateFromAssets(dragAssets, folderId);
+    const structure = isSourceStructureDrag || hasStructureType(event);
+    const valid = structure ? canCopyStructure(event, folderId)
+      : draggedPlanIds.length || event.dataTransfer?.types?.includes('text/plan-id')
+        ? canDropPlans(folderId)
+        : canCreateFromAssets(dragAssets, folderId);
     setDropId(folderId); setDropValid(valid);
-    if (valid) event.preventDefault();
+    if (valid) {
+      event.preventDefault();
+      if (structure && event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    }
     else if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
   };
   useEffect(() => {
@@ -333,14 +419,28 @@ export function OrganizationFolderTree({
     assetSelection?.clear();
     setSelectedFolderIds((current) => current.includes(folder.id) ? current.filter((id) => id !== folder.id) : [...current, folder.id].slice(0, 100));
   };
-  const marquee = useMarqueeSelection({ selectedIds: selectedPlanIds, onSelect: (ids) => { setSelectedFolderIds([]); assetSelection?.clear(); setSelectedPlanIds(ids.slice(0, 100)); }, resetKey: `${workspace.scope}:${query}:${withPlans}`, rowSelector: '[data-plan-row-id]', getRowIds: (element) => [element.dataset.planRowId!], onStart: () => setSelectedFolderIds([]), excludeSelector: '[data-assigned-asset-id]' });
+  const marquee = useMarqueeSelection({ selectedIds: selectedPlanIds, onSelect: (ids) => { setSelectedFolderIds([]); assetSelection?.clear(); setSelectedPlanIds(ids.slice(0, 100)); }, resetKey: `${workspace.scope}:${query}:${withPlans}`, rowSelector: '[data-plan-row-id]', getRowIds: (element) => [element.dataset.planRowId!], onStart: () => setSelectedFolderIds([]), excludeSelector: '[data-assigned-asset-id], [data-organization-folder-id]' });
   const assetMarquee = useMarqueeSelection({ selectedIds: assetSelection?.pane === 'organization' ? assetSelection.selectedIds : [], onSelect: (ids) => { setSelectedPlanIds([]); setSelectedFolderIds([]); assetSelection?.replaceSelection(ids, 'organization'); }, resetKey: `${workspace.scope}:${query}:${withPlans}`, rowSelector: '[data-assigned-asset-id]', startSelector: '[data-assigned-asset-id]', getRowIds: (element) => [element.dataset.assignedAssetId!], onStart: () => { setSelectedPlanIds([]); setSelectedFolderIds([]); } });
+  const folderMarquee = useMarqueeSelection({
+    selectedIds: selectedFolderIds,
+    onSelect: (ids) => {
+      setSelectedPlanIds([]);
+      assetSelection?.clear();
+      setSelectedFolderIds(ids.slice(0, 100));
+    },
+    resetKey: `${workspace.scope}:${query}:${withPlans}`,
+    rowSelector: '[data-organization-folder-id]',
+    startSelector: '[data-organization-folder-id]',
+    getRowIds: (element) => [element.dataset.organizationFolderId!],
+  });
   const { setContainerRef: setPlanMarqueeRef } = marquee;
   const { setContainerRef: setAssetMarqueeRef } = assetMarquee;
+  const { setContainerRef: setFolderMarqueeRef } = folderMarquee;
   const setMarqueeRef = useCallback((element: HTMLElement | null) => {
     setPlanMarqueeRef(element);
     setAssetMarqueeRef(element);
-  }, [setPlanMarqueeRef, setAssetMarqueeRef]);
+    setFolderMarqueeRef(element);
+  }, [setPlanMarqueeRef, setAssetMarqueeRef, setFolderMarqueeRef]);
   const movePlans = (plansToMove: PlanDraft[], folderId: string | null) => {
     setDropId(undefined);
     if (!plansToMove.length || !destinationReady(folderId) || plansToMove.some((plan) => (plan.sharingModel === 'PRIVATE' ? 'PERSONAL' : 'SHARED') !== workspace.scope)) return;
@@ -355,8 +455,12 @@ export function OrganizationFolderTree({
     onTargetFolderChange?.(folderId);
   };
 
+  const renameFolder = (id: string) =>
+    draftedFolderIds.has(id) ? workspace.onRenameImportFolder : workspace.onRenameFolder;
+  const createFolder = (parentId: string | null) =>
+    parentId && draftedFolderIds.has(parentId) ? workspace.onCreateImportSubfolder : workspace.onCreateFolder;
   const begin = (parentId: string | null, folder?: Folder) => {
-    if (saving.current) return;
+    if (saving.current || (!folder && !createFolder(parentId))) return;
     if (parentId) {
       setExpanded((current) => current.includes(parentId) ? current : [...current, parentId]);
       setCollapsedSearchIds((current) =>
@@ -375,8 +479,8 @@ export function OrganizationFolderTree({
       !editing ||
       saving.current ||
       cancelled.current ||
-      (!editing.folder && !workspace.onCreateFolder) ||
-      (editing.folder && !workspace.onRenameFolder)
+      (!editing.folder && !createFolder(editing.parentId)) ||
+      (editing.folder && !renameFolder(editing.folder.id))
     )
       return;
     const next = name.trim();
@@ -387,9 +491,9 @@ export function OrganizationFolderTree({
     try {
       saving.current = true;
       setPending(true);
-      if (editing.folder) await workspace.onRenameFolder?.(editing.folder, next);
+      if (editing.folder) await renameFolder(editing.folder.id)?.(editing.folder, next);
       else
-        await workspace.onCreateFolder?.({
+        await createFolder(editing.parentId)?.({
           name: next,
           parentId: editing.parentId,
           scope: workspace.scope,
@@ -432,8 +536,13 @@ export function OrganizationFolderTree({
     });
     if (folderId) setExpanded((current) => [...new Set([...current, folderId])]);
   };
-  const drop = (folderId: string | null) => {
-    createFromAssets(dragAssets, folderId);
+  const drop = (event: DragEvent, folderId: string | null) => {
+    if (isSourceStructureDrag || hasStructureType(event)) {
+      if (canCopyStructure(event, folderId) && event.dataTransfer?.getData(sourceStructureDragType) === 'folder')
+        onCopySourceStructure?.(dragAssets, { folderId, scope: workspace.scope });
+    } else {
+      createFromAssets(dragAssets, folderId);
+    }
     setDropId(undefined);
   };
   const getBranch = (id: string, searchOnly: boolean) => {
@@ -480,6 +589,9 @@ export function OrganizationFolderTree({
   };
   const row = (folder: Folder, depth: number): React.ReactNode => {
     if (!isFolderVisible(folder.id)) return null;
+    const draft = draftedFolderIds.has(folder.id);
+    const dragSelection = selectedFolderIds.includes(folder.id) ? selectedFolderIds : [folder.id];
+    const canDragFolder = canMoveFolders(dragSelection);
     const children = childrenById.get(folder.id) ?? [];
     const folderPlans = searchPlansByFolderId.get(folder.id) ?? [];
     const directDrafts = plansByFolderId.get(folder.id) ?? [];
@@ -499,6 +611,7 @@ export function OrganizationFolderTree({
       <Box key={folder.id}>
         <Box
           className={`folder-tree-row ${dropId === folder.id ? dropValid ? 'over-valid' : 'over-invalid' : ''} ${targetFolderId === folder.id && open ? 'is-target' : ''} ${selectedFolderIds.includes(folder.id) ? 'is-selected' : ''}`}
+          dataSet={{ organizationFolderId: folder.id }}
           role="treeitem" tabIndex={0} aria-expanded={open} aria-selected={selectedFolderIds.includes(folder.id)}
           onContextMenu={(event: MouseEvent) => {
             const row = event.currentTarget;
@@ -514,10 +627,13 @@ export function OrganizationFolderTree({
           alignItems="center"
           gap="xs"
           style={{ paddingLeft: depth * 28 + 16 }}
-          draggable={Boolean(workspace.onMoveFolder && workspace.onPreviewFolderChange)}
+          draggable={canDragFolder}
           onDragStart={(event: DragEvent) => {
-            if (!workspace.onMoveFolder || !workspace.onPreviewFolderChange || !event.dataTransfer) return;
-            const ids = folderRoots(selectedFolderIds.includes(folder.id) ? selectedFolderIds : [folder.id]).map((item) => item.id);
+            if (!canDragFolder || !event.dataTransfer) {
+              event.preventDefault();
+              return;
+            }
+            const ids = folderRoots(dragSelection).map((item) => item.id);
             event.dataTransfer.setData('text/folder-ids', JSON.stringify(ids));
             event.dataTransfer.effectAllowed = 'move';
             setDraggedFolderIds(ids);
@@ -545,7 +661,7 @@ export function OrganizationFolderTree({
             );
             if (plan && canDropPlans(folder.id)) {
               movePlans(selectedPlanIds.includes(plan.id) ? visiblePlans.filter((item) => selectedPlanIds.includes(item.id)) : [plan], folder.id);
-            } else if (!event.dataTransfer?.types?.includes('text/plan-id')) drop(folder.id);
+            } else if (!event.dataTransfer?.types?.includes('text/plan-id')) drop(event, folder.id);
             setDraggedPlanIds([]);
           }}
         >
@@ -554,6 +670,18 @@ export function OrganizationFolderTree({
             label={open ? 'Collapse' : 'Expand'}
             onPress={() => toggleFolder(folder.id, open)}
           />
+          {onFolderAssetsSelected ? (
+            <Checkbox
+              aria-label={`Select folder ${folder.name}`}
+              data-marquee-row-control=""
+              checked={selectedFolderIds.includes(folder.id)}
+              readOnly
+              onClick={(event) => {
+                event.stopPropagation();
+                selectFolder(folder, { toggle: true });
+              }}
+            />
+          ) : null}
           <Box className="folder-tree-icon"><Icon
             name={open ? TREE_ICON_NAMES.folderOpen : TREE_ICON_NAMES.folder}
             size={20}
@@ -562,7 +690,7 @@ export function OrganizationFolderTree({
           <Box
             flex={1}
 
-            onDoubleClick={() => workspace.onRenameFolder && begin(folder.parentId, folder)}
+            onDoubleClick={() => renameFolder(folder.id) && begin(folder.parentId, folder)}
           >
             <Text className="folder-tree-name" variant="bodySmall">{folder.name}</Text>
           </Box>
@@ -582,7 +710,9 @@ export function OrganizationFolderTree({
           </Text>
           <FolderActionsMenu
             folder={folder}
-            workspace={workspace}
+            workspace={draft ? workspace : persistedWorkspace}
+            draft={draft}
+            moveBlocker={draftAncestorIds.has(folder.id) ? 'This folder contains pending import folders.' : undefined}
             moveDraftsOut={onMovePlans || (directDrafts.length === 1 && onMovePlan) ? {
               count: directDrafts.length,
               destination: moveDraftDestination ? folderById.get(moveDraftDestination)?.name ?? 'Parent folder' : 'Organisation root',
@@ -641,7 +771,7 @@ export function OrganizationFolderTree({
       onToggle={() => { if (expandedPlanIds.has(plan.id)) clearClosedSelection(new Set(), new Set([plan.id])); setExpandedPlans((current) => current.includes(plan.id) ? current.filter((id) => id !== plan.id) : [...current, plan.id]); }}
       onToggleSelection={(event) => selectPlan(plan, event)}
       onDragStart={(event) => { if (!event.dataTransfer) return; const ids = selectedPlanIds.includes(plan.id) ? selectedPlanIds : [plan.id]; const count = ids.length; setDraggedPlanIds(ids); event.dataTransfer.setData('text/plan-id', plan.id); setItemDragImage(event.dataTransfer, event.currentTarget as HTMLElement, plan.name, count, `${count} ${count === 1 ? 'plan' : 'plans'}`, '.plan-mosaic'); }}
-      dragAssets={dragAssets}
+      dragAssets={isSourceStructureDrag ? [] : dragAssets}
       onSelect={onSelectPlan}
       onEdit={onEditPlan}
       onDelete={onDeletePlan}
@@ -660,8 +790,15 @@ export function OrganizationFolderTree({
     />
   );
 
+  const footerMode = assetSelection?.pane === 'organization' && assetSelection.assets.length
+    ? 'assets'
+    : selectedPlanIds.length ? 'plans' : selectedFolders.length ? 'folders' : 'idle';
+  const hasShownFolders = query || withPlans ? searchFolderIds.size > 0 : visibleFolders.length > 0;
+  const emptyDestination = isFolderCatalogReady(workspace) && !hasShownFolders && !searchPlans.length;
+  const showEmptyDestination = emptyDestination && !editing;
+
   return (
-    <Box className="organization-folder-tree" gap="s">
+    <Box className={`organization-folder-tree${emptyDestination ? ' is-empty-destination' : ''}`} gap="s">
       <FolderTreeHeader
         searchRef={searchRef}
         onNewFolder={() => begin(null)}
@@ -674,12 +811,14 @@ export function OrganizationFolderTree({
         targetPath={pathById.get(targetFolderId ?? '')?.map((folder) => folder.name).join(' / ') || 'Your organisation'}
         destinationWarning={!destinationReady(targetFolderId)}
       />
-      <Box className="folder-tree-columns" flexDirection="row" alignItems="center">
+      {folderMoveError ? <Text color="danger120" accessibilityRole="alert">{folderMoveError}</Text> : null}
+      {emptyDestination && toolbar ? <Box className="plan-grouping-idle-actions">{toolbar}</Box> : null}
+      {!showEmptyDestination ? <Box className="folder-tree-columns" flexDirection="row" alignItems="center">
         <Text variant="bodySmall" color="gray">Folder</Text>
         <Text variant="bodySmall" color="gray">Assets</Text>
         <Box width={40} />
-      </Box>
-      <Box className={`organization-folder-scroll ${dropId === null ? (dropValid ? 'over-valid' : 'over-invalid') : ''}`} role="tree" tabIndex={0} aria-label="Organisation folders" ref={setMarqueeRef}
+      </Box> : null}
+      <Box className={`organization-folder-scroll ${showEmptyDestination ? 'is-empty-destination' : ''} ${dropId === null ? (dropValid ? 'over-valid' : 'over-invalid') : ''}`} role="tree" tabIndex={0} aria-label="Organisation folders" ref={setMarqueeRef}
         onDragOver={(event: DragEvent) => {
           if ((event.target as HTMLElement).closest('[role="treeitem"]')) return;
           if (draggedFolderIds.length) {
@@ -695,7 +834,7 @@ export function OrganizationFolderTree({
           event.preventDefault();
           const plan = plans.find((item) => item.id === event.dataTransfer?.getData('text/plan-id'));
           if (plan && canDropPlans(null)) movePlans(selectedPlanIds.includes(plan.id) ? visiblePlans.filter((item) => selectedPlanIds.includes(item.id)) : [plan], null);
-          else if (!event.dataTransfer?.types?.includes('text/plan-id')) drop(null);
+          else if (!event.dataTransfer?.types?.includes('text/plan-id')) drop(event, null);
           setDraggedPlanIds([]);
         }}
       >
@@ -718,73 +857,76 @@ export function OrganizationFolderTree({
             {editor(null)}
             {roots.map((folder) => row(folder, 0))}
             {searchPlansByFolderId.get(null)?.map((plan) => planRow(plan, 0))}
-            {withPlans && !workspace.error && !searchPlans.length && !editing ? (
-              <Box padding="m">
-                <Text variant="bodySmall" color="gray">
-                  {query ? 'No draft plans match this search.' : 'No draft plans in this view.'}
+            {showEmptyDestination ? (
+              <Box className="folder-tree-empty-dropzone" flex={1} alignItems="center" justifyContent="center" gap="s" padding="m">
+                <Icon name={TREE_ICON_NAMES.folder} size={24} color="gray" label="" />
+                <Text variant="bodyRegular" semibold align="center">
+                  {query ? (withPlans ? 'No draft plans match this search.' : 'No folders or plans match this search.') : 'Nothing added yet'}
                 </Text>
-              </Box>
-            ) : null}
-            {!withPlans && !workspace.error && !visibleFolders.length && !visiblePlans.length && !editing ? (
-              <Box flex={1} minHeight={220} alignItems="center" justifyContent="center" padding="m">
-                <NoItemsPlaceholder
-                  iconName={TREE_ICON_NAMES.folder}
-                  title={workspace.scope === 'PERSONAL' ? 'No private folders or plans yet' : 'No shared folders or plans yet'}
-                  description={workspace.scope === 'PERSONAL'
-                    ? 'Create a folder, or drag assets here to create a private plan.'
-                    : 'Create a folder, or drag assets here to create a shared plan.'}
-                />
+                <Text variant="bodySmall" color="gray" align="center" style={{ maxWidth: 280 }}>
+                  {query ? 'Try a different search.' : 'Select assets or folders on the left and click the right arrow, or drag them here.'}
+                </Text>
               </Box>
             ) : null}
           </>
         ) : null}
       </Box>
-      {toolbar ? <Box className="folder-tree-footer">{toolbar}</Box> : null}
-      {selectedPlanIds.length ? (
-        <Box className="folder-tree-selection" flexDirection="row" alignItems="center" gap="s">
-          <Text variant="bodySmall">{selectedPlanIds.length} {selectedPlanIds.length === 1 ? 'plan' : 'plans'} selected</Text>
-          <Tooltip content="Choose a destination folder for the selected plans.">
-            <Button title="Move to folder" size="sm" disabled={!onMovePlans || !visiblePlans.some((plan) => selectedPlanIds.includes(plan.id))} onPress={() => setMoveSelectedIds(selectedPlanIds)} />
-          </Tooltip>
-          <Tooltip content="Deselect all plans.">
-            <Button title="Clear selection" size="sm" variant="plain" onPress={() => setSelectedPlanIds([])} />
-          </Tooltip>
-          {onDeletePlans ? (
-            <Tooltip content="Review and confirm deleting the selected draft plans. Their assets stay in the import without a plan.">
-              <Button title="Delete selected" size="sm" color="danger" variant="plain" disabled={!visiblePlans.some((plan) => selectedPlanIds.includes(plan.id))} onPress={() => onDeletePlans(visiblePlans.filter((plan) => selectedPlanIds.includes(plan.id)))} />
-            </Tooltip>
+      {!emptyDestination ? <Box className="plan-grouping-panel-footer" role="region" aria-label="Destination selection">
+        <Box className="plan-grouping-footer-content" key={footerMode}>
+          {footerMode === 'idle' ? (
+            <Box className="plan-grouping-idle-actions" flexDirection="row" alignItems="center" gap="s">
+              <Text variant="bodySmall" color="gray">Select folders, plans, or assets to see available actions.</Text>
+              {toolbar}
+            </Box>
+          ) : null}
+          {footerMode === 'plans' ? (
+            <Box className="folder-tree-selection" flexDirection="row" alignItems="center" gap="s">
+              <Text variant="bodySmall">{selectedPlanIds.length} {selectedPlanIds.length === 1 ? 'plan' : 'plans'} selected</Text>
+              <Tooltip content="Deselect all plans.">
+                <Button title="Clear selection" size="sm" variant="plain" onPress={() => setSelectedPlanIds([])} startIcon={<Icon name="xmark" size={12} color={theme.colors.primary120} label="" />} />
+              </Tooltip>
+              <Tooltip content="Choose a destination folder for the selected plans.">
+                <Button title="Move to folder" size="sm" disabled={!onMovePlans || !visiblePlans.some((plan) => selectedPlanIds.includes(plan.id))} onPress={() => setMoveSelectedIds(selectedPlanIds)} startIcon={<Icon name="folder-open" size={12} color={theme.colors.white} label="" />} />
+              </Tooltip>
+              {onDeletePlans ? (
+                <Tooltip content="Review and confirm deleting the selected draft plans. Their assets stay in the import without a plan.">
+                  <Button title="Delete selected" size="sm" color="danger" variant="plain" disabled={!visiblePlans.some((plan) => selectedPlanIds.includes(plan.id))} onPress={() => onDeletePlans(visiblePlans.filter((plan) => selectedPlanIds.includes(plan.id)))} startIcon={<Icon name="trash" size={12} color={theme.colors.danger120} label="" />} />
+                </Tooltip>
+              ) : null}
+            </Box>
+          ) : null}
+          {footerMode === 'folders' ? (
+            <Box className="folder-tree-selection">
+              <FolderSelectionToolbar
+                folders={selectedFolders}
+                onDeleteFolders={selectedDraftsOnly ? workspace.onDeleteImportFolders : workspace.onDeleteFolders}
+                draft={selectedDraftsOnly}
+                deleteBlocker={deleteBlocker(
+                  selectedFolderSet,
+                  new Set(selectedFolders.flatMap(({ id }) => draftIndexesByFolderId.get(id) ?? [])).size,
+                )}
+                onClear={() => setSelectedFolderIds([])}
+              />
+            </Box>
+          ) : null}
+          {footerMode === 'assets' && assetSelection ? (
+            <AssetSelectionToolbar
+              assets={assetSelection.assets}
+              plans={visiblePlans}
+              onClear={assetSelection.clear}
+              onMove={onAssignMany}
+              moveLabel="Move to plan"
+              createDestination={onCreatePlansFromAssets ? folderTarget(workspace, targetFolderId, chooseTarget) : undefined}
+              onCreate={onCreatePlansFromAssets ? () => createFromAssets(assetSelection.assets, targetFolderId) : undefined}
+              onUnassign={onUnassignMany ? (assets) => {
+                onUnassignMany(assets);
+                assetSelection.clear();
+              } : undefined}
+            />
           ) : null}
         </Box>
-      ) : null}
-      {selectedFolders.length ? (
-        <Box className="folder-tree-selection">
-          <FolderSelectionToolbar
-            folders={selectedFolders}
-            workspace={workspace}
-            deleteBlocker={deleteBlocker(
-              selectedFolderSet,
-              new Set(selectedFolders.flatMap(({ id }) => draftIndexesByFolderId.get(id) ?? [])).size,
-            )}
-            onClear={() => setSelectedFolderIds([])}
-          />
-        </Box>
-      ) : null}
-      {assetSelection?.pane === 'organization' && assetSelection.assets.length ? (
-        <AssetSelectionToolbar
-          assets={assetSelection.assets}
-          plans={visiblePlans}
-          onClear={assetSelection.clear}
-          onMove={onAssignMany}
-          moveLabel="Move to plan"
-          createDestination={onCreatePlansFromAssets ? folderTarget(workspace, targetFolderId, chooseTarget) : undefined}
-          onCreate={onCreatePlansFromAssets ? () => createFromAssets(assetSelection.assets, targetFolderId) : undefined}
-          onUnassign={onUnassignMany ? (assets) => {
-            onUnassignMany(assets);
-            assetSelection.clear();
-          } : undefined}
-        />
-      ) : null}
-      {folderMove ? <FolderMoveModal folder={folderMove.folders[0]!} folders={folderMove.folders} workspace={workspace} initialParentId={folderMove.destination} onDismiss={() => setFolderMove(undefined)} /> : null}
+      </Box> : null}
+      {folderMove && canMoveFolders(folderMove.folders.map(({ id }) => id)) ? <FolderMoveModal folder={folderMove.folders[0]!} folders={folderMove.folders} workspace={persistedWorkspace} initialParentId={folderMove.destination} onDismiss={() => setFolderMove(undefined)} /> : null}
       {moveSelectedIds ? <MovePlansModal planIds={moveSelectedIds} plans={plans} workspace={workspace} initialFolderId={targetFolderId} canMove={Boolean(onMovePlans)} onDismiss={() => setMoveSelectedIds(undefined)} onConfirm={(selected, folderId) => { movePlans(selected, folderId); setMoveSelectedIds(undefined); }} /> : null}
     </Box>
   );

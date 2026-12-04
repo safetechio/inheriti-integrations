@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { Box, Checkbox, IconAction, Text } from '@main-components';
 import { TREE_ICON_NAMES } from '@/assets/file-type-icons/catalog';
 import { planCapacity, planUsage } from '../../../../capacity';
-import type { GroupingAsset, PlanDraft } from '../../../../types';
+import { sourceStructureDragType, type GroupingAsset, type PlanDraft } from '../../../../types';
 import { PlanNameEditor } from '../PlanNameEditor';
 import { PlanAvatar } from '../PlanAvatar';
 import { PlanAssetTreeRow } from '../PlanAssetTreeRow';
@@ -49,6 +49,7 @@ export function PlanRow({ plan, depth, active, dropValid, selected, open, reveal
   const hasAssets = Boolean(plan.assignedAssets?.length);
   const additions = dragAssets.filter((asset) => !plan.assignedAssets?.some((assigned) => assigned.id === asset.id));
   const canDrop = (event: DragEvent) => !event.dataTransfer?.types?.includes('text/folder-ids') && !event.dataTransfer?.types?.includes('text/plan-id') &&
+    !event.dataTransfer?.types?.includes(sourceStructureDragType) &&
     additions.length > 0 && additions.every((asset) => asset.valid !== false) && planUsage(plan) + additions.length <= planCapacity(plan) &&
     Boolean(onAssignMany || (additions.length === 1 && onAssign));
   const handleDragOver = (event: DragEvent) => {
@@ -87,8 +88,8 @@ export function PlanRow({ plan, depth, active, dropValid, selected, open, reveal
       onDragOver={handleDragOver}
       onDragLeave={() => onDropEnd()}
       onDrop={handleDrop}>
-      <Checkbox aria-label={`Select ${plan.name}`} checked={selected} readOnly onClick={(event) => onToggleSelection({ shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, toggle: true })} />
       <IconAction name={open ? TREE_ICON_NAMES.collapse : TREE_ICON_NAMES.expand} label={open ? `Collapse ${plan.name}` : `Expand ${plan.name}`} onPress={onToggle} />
+      <Checkbox aria-label={`Select ${plan.name}`} checked={selected} readOnly onClick={(event) => onToggleSelection({ shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, toggle: true })} />
       <PlanAvatar id={plan.id} />
       {onRename ? <PlanNameEditor initialName={plan.name} onFinish={(name, reason) => {
         restoreFocus.current = reason === 'keyboard';

@@ -9,6 +9,7 @@ import type {
 } from '../../AssetReviewQueue/types';
 import type { SensitiveValue } from '@modules/import/domain/import-model';
 import type { GroupingAsset, PlanDraft, PlanMetadataValues } from '../../PlanGroupingSurface';
+import type { PlanGroupingSurfaceProps } from '../../PlanGroupingSurface/types';
 import type { ImportFile } from '../../SourceImportStatus';
 import { flowReducer, type FlowState } from './flow-reducer';
 import { getReviewBatchResult } from './flow-review-batch';
@@ -69,6 +70,7 @@ export type ImporterFlowCallbacks = {
     assets: GroupingAsset[],
     options: { name: string; folderId: string | null; scope: 'SHARED' | 'PERSONAL' },
   ) => string[];
+  onCopySourceStructure?: PlanGroupingSurfaceProps['onCopySourceStructure'];
   onDeletePlan?: (plan: PlanDraft) => void;
   onDeletePlans?: (plans: PlanDraft[]) => void;
   onUpdatePlan?: (plan: PlanDraft, values: PlanMetadataValues) => void;
@@ -262,6 +264,7 @@ export function useImporterFlow(initial: InitialState, controlled?: ControlledIm
       dispatch({ type: 'create-plan', id, options });
       return id;
     },
+    copySourceStructure: controlled?.callbacks.onCopySourceStructure,
     createPlansFromAssets: (
       selected: GroupingAsset[],
       options: { name: string; folderId: string | null; scope: 'SHARED' | 'PERSONAL' },

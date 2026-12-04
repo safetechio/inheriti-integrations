@@ -68,6 +68,9 @@ function reviewMessage(count: number, label: string, skipped = 0) {
 export function AssetReviewQueue({
   assets,
   recoveryRef,
+  readyToSelect,
+  onContinue,
+  onNoticeVisibleChange,
   sourceFiles,
   selectedId,
   onSelect,
@@ -82,7 +85,12 @@ export function AssetReviewQueue({
   onMapField,
   onEditPlainText,
   preservation,
-}: AssetReviewQueueProps & { preservation?: ImportReviewControls }) {
+}: AssetReviewQueueProps & {
+  preservation?: ImportReviewControls;
+  readyToSelect?: boolean;
+  onContinue?: () => void;
+  onNoticeVisibleChange?: (visible: boolean) => void;
+}) {
   const {
     source,
     setSource,
@@ -195,6 +203,9 @@ export function AssetReviewQueue({
   const [localInspectedId, setLocalInspectedId] = useState<string>();
   const [revealId, setRevealId] = useState<string>();
   const { notification, notify, dismiss, pause, resume } = useNotify();
+  const guidanceKind = onContinue ? 'continue' : readyToSelect ? 'select' : undefined;
+  const [dismissedGuidance, setDismissedGuidance] = useState<typeof guidanceKind>();
+  useEffect(() => setDismissedGuidance(undefined), [guidanceKind]);
   const [fieldError, setFieldError] = useState<string>();
   const [noticeAssetId, setNoticeAssetId] = useState<string>();
   const fieldOperations = preservation?.fieldOperations;
@@ -211,14 +222,6 @@ export function AssetReviewQueue({
       : 'Review changes undone.';
     notify({ message: message || 'No review changes to undo.' });
   }, [notify]);
-  useEffect(() => {
-    if (hasBatchUndo.current && undoCommands.current.onUndoReviewBatch) {
-      notify({
-        message: 'You can undo your last review batch.',
-        action: { label: 'Undo last batch', onPress: undoReviewBatch },
-      });
-    }
-  }, [notify, undoReviewBatch]);
   const [pendingInspection, setPendingInspection] = useState<{
     ids: string[];
     focus?: 'selection';
@@ -268,7 +271,7 @@ export function AssetReviewQueue({
     setOpenGlobalNotes(false);
     if (source === 'all') openNotes.current?.();
   }, [openGlobalNotes, source]);
-  useImperativeHandle(recoveryRef, () => ({
+  const recovery = {
     showExcluded() {
       changeFilter(() => {
         setFilter('excluded');
@@ -319,11 +322,40 @@ export function AssetReviewQueue({
         openCoverage.current?.(blockers.invalidFieldCount ? 'invalid' : 'pending');
       }
     },
-  }));
+  };
+  useImperativeHandle(recoveryRef, () => recovery);
   const selectedAssets = useMemo(
     () => navigableAssets.filter((asset) => selection.selectedIdsSet.has(asset.id)),
     [navigableAssets, selection.selectedIdsSet],
   );
+  const selectionGuideVisible =
+    guidanceKind === 'select' && guidanceKind !== dismissedGuidance && !selectedAssets.length;
+  const onboarding = selectionGuideVisible
+    ? {
+        message: 'Almost there! Accept what you want to import and exclude the rest.',
+        action: {
+          label: 'Select all pending assets',
+          onPress: () => recovery.resolve(true),
+        },
+      }
+    : guidanceKind === 'continue' && guidanceKind !== dismissedGuidance && onContinue
+      ? {
+          message: 'Your assets are ready to import. Continue to organise them into draft plans.',
+          action: { label: 'Continue to create plans', onPress: onContinue },
+        }
+      : null;
+  useLayoutEffect(() => {
+    if (readyToSelect && exception === 'invalid' && exceptionCounts.invalid === 0)
+      setException(undefined);
+  }, [readyToSelect, exception, exceptionCounts.invalid, setException]);
+  const guidanceVisible = Boolean(onboarding);
+  const [supersededFeedback, setSupersededFeedback] = useState<typeof notification>(null);
+  useLayoutEffect(() => {
+    if (guidanceVisible || !notification) setSupersededFeedback(notification);
+  }, [guidanceVisible, notification]);
+  const feedback = notification === supersededFeedback ? null : notification;
+  const noticeVisible = Boolean(feedback || onboarding);
+  useLayoutEffect(() => onNoticeVisibleChange?.(noticeVisible), [noticeVisible, onNoticeVisibleChange]);
   const selectedReviewActions = {
     accept: selectedAssets.some((asset) => canReviewAsset('accept', asset)),
     exclude: selectedAssets.some((asset) => canReviewAsset('exclude', asset)),
@@ -689,6 +721,15 @@ export function AssetReviewQueue({
         }
         return;
       }
+      if (
+        key === 'z' && command && !event.shiftKey &&
+        onUndoReviewBatch && (canUndoReviewBatch ?? hasBatchUndo.current) &&
+        target && marquee.containerRef.current?.contains(target)
+      ) {
+        event.preventDefault();
+        undoReviewBatch();
+        return;
+      }
       if (command || event.shiftKey || !selected) return;
       if (key === 'a' || key === 'x') {
         const action = key === 'a' ? 'accept' : 'exclude';
@@ -712,6 +753,12 @@ export function AssetReviewQueue({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
+
+  const undoAction =
+    (notification?.action?.onPress === undoField && !fieldOperations?.canUndo) ||
+    (notification?.action?.onPress === undoReviewBatch && canUndoReviewBatch === false)
+      ? undefined
+      : notification?.action;
 
   return (
     <Stack gap="m" className="asset-review-surface" style={{ gap: 12 }}>
@@ -1040,22 +1087,24 @@ export function AssetReviewQueue({
       </Box>
       <Snackbar
         notification={
-          notification && {
-            ...notification,
-            action:
-              (notification.action?.onPress === undoField && !fieldOperations?.canUndo) ||
-              (notification.action?.onPress === undoReviewBatch && canUndoReviewBatch === false)
-                ? undefined
-                : notification.action,
-            secondaryAction:
-              noticeAssetId &&
-              assetsById.has(noticeAssetId) &&
-              !visible.some(({ id }) => id === noticeAssetId)
-                ? notification.secondaryAction
-                : undefined,
-          }
+          onboarding
+            ? {
+                ...onboarding,
+                secondaryAction: undoAction && { ...undoAction, shortLabel: 'Undo' },
+              }
+            : feedback && {
+                ...feedback,
+                action: undoAction,
+                secondaryAction:
+                  noticeAssetId &&
+                  assetsById.has(noticeAssetId) &&
+                  !visible.some(({ id }) => id === noticeAssetId)
+                    ? feedback.secondaryAction
+                    : undefined,
+              }
         }
-        onDismiss={dismiss}
+        onboarding={Boolean(onboarding)}
+        onDismiss={onboarding ? () => setDismissedGuidance(guidanceKind) : dismiss}
         onPause={pause}
         onResume={resume}
       />

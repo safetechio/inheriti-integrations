@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { OrganizationFolderTree } from '@modules/importer-preview/PlanGroupingSurface/components/OrganizationFolderTree';
 import type {
   FolderWorkspaceProps,
@@ -42,6 +42,8 @@ describe('right folder tree', () => {
     expect(screen.getByText('First plan')).toBeTruthy();
     expect(screen.queryByText(/Draft/)).toBeNull();
     const planRow = screen.getByRole('treeitem', { name: /First plan/ });
+    expect(planRow.firstElementChild).toBe(within(planRow).getByRole('button', { name: 'Expand First plan' }));
+    expect(planRow.firstElementChild?.nextElementSibling).toBe(within(planRow).getByRole('checkbox'));
     fireEvent.click(planRow);
     expect(screen.getByText('Credential')).toBeTruthy();
     expect(select).not.toHaveBeenCalled();
@@ -81,6 +83,40 @@ describe('right folder tree', () => {
     fireEvent.click(finance, { ctrlKey: true });
     expect(finance.getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('1 folder selected')).toBeTruthy();
+  });
+
+  it('selects only folder rows on Ctrl+drag and leaves normal folder drag available', async () => {
+    const second = { ...folder, id: 'g', name: 'Engineering' };
+    const preview = vi.fn();
+    const move = vi.fn();
+    renderTree({
+      workspace: { ...workspace, folders: [folder, second], onMoveFolder: move, onPreviewFolderChange: preview },
+      onFolderAssetsSelected: vi.fn(),
+    });
+    const tree = screen.getByRole('tree');
+    const finance = within(tree).getByRole('treeitem', { name: /Finance/ });
+    const engineering = within(tree).getByRole('treeitem', { name: /Engineering/ });
+    const box = (top: number, bottom: number) => ({ left: 0, top, right: 300, bottom }) as DOMRect;
+    vi.spyOn(tree, 'getBoundingClientRect').mockReturnValue(box(0, 180));
+    [finance, engineering].forEach((row, index) => {
+      vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(box(index * 60, index * 60 + 40));
+      vi.spyOn(row, 'getClientRects').mockReturnValue({ length: 1 } as DOMRectList);
+    });
+    const transfer = { setData: vi.fn(), setDragImage: vi.fn() };
+    const checkbox = within(finance).getByRole('checkbox', { name: 'Select folder Finance' });
+    fireEvent.pointerDown(checkbox, { pointerType: 'mouse', button: 0, ctrlKey: true, clientX: 30, clientY: 20 });
+    expect(fireEvent.dragStart(finance, { dataTransfer: transfer, ctrlKey: true })).toBe(false);
+    fireEvent.pointerMove(document, { clientX: 130, clientY: 90 });
+    fireEvent.pointerUp(document);
+    expect(finance.getAttribute('aria-selected')).toBe('true');
+    expect(engineering.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('2 folders selected')).toBeTruthy();
+    expect(transfer.setData).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(finance, { pointerType: 'mouse', button: 0, clientX: 30, clientY: 20 });
+    fireEvent.dragStart(finance, { dataTransfer: transfer });
+    expect(transfer.setData).toHaveBeenCalledWith('text/folder-ids', JSON.stringify(['f', 'g']));
+    await waitFor(() => expect(screen.queryByTestId('item-drag-preview')).toBeNull());
   });
 
   it('clears a folder drop highlight on mouseup, drop, and dragend', () => {

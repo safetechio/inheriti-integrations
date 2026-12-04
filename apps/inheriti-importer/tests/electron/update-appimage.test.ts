@@ -34,8 +34,14 @@ function loadUpdates(isPackaged: boolean) {
   const app = { isPackaged, getVersion: () => '0.1.1', quit: vi.fn(), relaunch: vi.fn() };
   const shell = { openPath: vi.fn(async () => ''), showItemInFolder: vi.fn() };
   const bearerApiFetch = vi.fn();
+  const launcher = Object.assign(new EventEmitter(), { unref: vi.fn() });
+  const spawn = vi.fn((_command: string, _args: string[], _options: import('node:child_process').SpawnOptions) => {
+    queueMicrotask(() => launcher.emit('spawn'));
+    return launcher;
+  });
   Module._load = function (id: string, parent: unknown, isMain: boolean) {
     if (id === 'electron') return { app, shell };
+    if (id === 'node:child_process') return { spawn };
     if (id === './api-transport.cjs' || id.endsWith('/electron/lib/api-transport.cjs'))
       return { bearerApiFetch };
     return originalLoad.call(this, id, parent, isMain);
@@ -43,7 +49,7 @@ function loadUpdates(isPackaged: boolean) {
   delete require.cache[updatesPath];
   const updates = require(updatesPath);
   Module._load = originalLoad;
-  return { app, shell, bearerApiFetch, updates };
+  return { app, shell, bearerApiFetch, launcher, spawn, updates };
 }
 
 afterEach(() => {
@@ -54,6 +60,7 @@ afterEach(() => {
   if (originalEnvironment === undefined) delete process.env.INHERITI_ENV;
   else process.env.INHERITI_ENV = originalEnvironment;
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   Object.defineProperty(process, 'platform', { value: originalPlatform });
 });
 
@@ -200,7 +207,7 @@ it('starts the verified Windows installer with explicit post-update relaunch bef
   expect(harness.app.quit).toHaveBeenCalledOnce();
 });
 
-it('relaunches the verified replacement AppImage and blocks unwritable locations', async () => {
+it('relaunches the verified replacement AppImage without the old mount environment', async () => {
   if (process.platform !== 'linux') return;
   process.env.INHERITI_ENV = 'dev';
   const harness = loadUpdates(true);
@@ -232,16 +239,26 @@ it('relaunches the verified replacement AppImage and blocks unwritable locations
   try {
     await writeFile(current, 'previous');
     process.env.APPIMAGE = current;
+    vi.stubEnv('APPDIR', '/tmp/.mount_previous');
+    vi.stubEnv('LD_LIBRARY_PATH', '/tmp/.mount_previous/usr/lib');
     harness.bearerApiFetch.mockResolvedValueOnce(catalog).mockResolvedValueOnce(link);
     await expect(harness.updates.installUpdate(item.id, runtime())).resolves.toMatchObject({
       installed: true,
       relaunching: true,
     });
     expect(await readFile(current, 'utf8')).toBe(payload);
-    expect(harness.app.relaunch).toHaveBeenCalledWith({
-      execPath: current,
-      args: process.argv.slice(1),
-    });
+    const [[command, args, options]] = harness.spawn.mock.calls;
+    expect(command).toBe('/bin/sh');
+    expect(args[1]).toContain('kill -0 "$1"');
+    expect(args.slice(3)).toEqual([String(process.pid), current, ...process.argv.slice(1)]);
+    expect(options.cwd).toBe(directory);
+    expect(options.detached).toBe(true);
+    for (const key of ['APPDIR', 'APPIMAGE', 'LD_LIBRARY_PATH']) {
+      expect(Object.hasOwn(options.env!, key)).toBe(false);
+    }
+    expect(process.env.APPDIR).toBe('/tmp/.mount_previous');
+    expect(harness.launcher.unref).toHaveBeenCalledOnce();
+    expect(harness.app.relaunch).not.toHaveBeenCalled();
     expect(harness.app.quit).toHaveBeenCalledOnce();
 
     process.env.APPIMAGE = path.join(directory, 'missing.AppImage');
@@ -249,7 +266,7 @@ it('relaunches the verified replacement AppImage and blocks unwritable locations
     await expect(harness.updates.installUpdate(item.id, runtime())).rejects.toThrow(
       'writable AppImage',
     );
-    expect(harness.app.relaunch).toHaveBeenCalledOnce();
+    expect(harness.spawn).toHaveBeenCalledOnce();
     expect(harness.app.quit).toHaveBeenCalledOnce();
   } finally {
     await rm(directory, { recursive: true, force: true });

@@ -36,7 +36,17 @@ export function FolderTreeHeader({
   return (
     <Box className="folder-tree-header" gap="m">
       <Box className="folder-tree-heading" flexDirection="row" justifyContent="space-between" alignItems="flex-start" gap="s">
-        <Box flexDirection="row" alignItems="center" gap="xs"><Text variant="heading3" className="folder-tree-title">Your organisation</Text><SelectionHelpPopover kind="organisation" /><FolderPendingStatus active={refreshing || filtering} label={filtering ? 'Filtering folders…' : 'Refreshing…'} /></Box>
+        <Box className="plan-grouping-step" flexDirection="row" alignItems="flex-start" gap="s">
+          <Text className="plan-grouping-step-number" variant="importerStepNumber" color="white" aria-hidden>2</Text>
+          <Box className="plan-grouping-step-labels">
+            <Box flexDirection="row" alignItems="center" gap="xs">
+              <Text variant="heading3" className="folder-tree-title" role="heading" aria-level={3}>Your organisation</Text>
+              <SelectionHelpPopover kind="organisation" />
+              <FolderPendingStatus active={refreshing || filtering} label={filtering ? 'Filtering folders…' : 'Refreshing…'} />
+            </Box>
+            <Text variant="bodySmall" color="gray">Add folders in Tree to keep their structure. You can move draft plans before staging.</Text>
+          </Box>
+        </Box>
         <Button
           title="New folder"
           size="sm"
@@ -61,7 +71,7 @@ export function FolderTreeHeader({
             }}
           />
         </Box>
-        <Tooltip content="Show folders with draft plans, including plans in subfolders.">
+        <Tooltip content="Show folders with draft plans and keep copied folders visible.">
           <FilterChip
             accessibilityLabel="With plans"
             icon={<Icon name="filter" size={12} color={theme.colors.gray} label="" />}

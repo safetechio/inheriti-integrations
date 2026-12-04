@@ -59,6 +59,7 @@ export function usePlanBatchController({
   onSuccess,
   preservationReady = true,
   preservationRevision,
+  prepareDestinations,
   telemetry = createNoopTelemetrySink(),
 }: {
   plans: PlanDraft[];
@@ -66,6 +67,7 @@ export function usePlanBatchController({
   onSuccess: () => void;
   preservationReady?: boolean;
   preservationRevision?: symbol;
+  prepareDestinations?: (signal: AbortSignal) => Promise<void>;
   telemetry?: ImportTelemetrySink;
 }): PlanBatchControllerState {
   const context = usePlanBatchContext();
@@ -93,6 +95,7 @@ export function usePlanBatchController({
     importerToolRepo,
     preservationReady,
     preservationRevision,
+    prepareDestinations,
   });
   const batch = usePlanBatch<PlanBatchInput>(callbacks);
   const actions = usePlanBatchExecution({ entries, batch, telemetry, keyRelease });

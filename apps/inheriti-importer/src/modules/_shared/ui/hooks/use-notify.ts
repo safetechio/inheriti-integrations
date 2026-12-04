@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export type SnackbarNotification = {
   message: string;
   action?: { label: string; onPress: () => void };
-  secondaryAction?: { label: string; onPress: () => void };
+  secondaryAction?: { label: string; shortLabel?: string; onPress: () => void };
 };
 
 export type SnackbarPauseReason = 'hover' | 'focus' | 'manual';

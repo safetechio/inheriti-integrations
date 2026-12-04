@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { TREE_ICON_NAMES } from '@/assets/file-type-icons/catalog';
 import { Box, Checkbox, Icon, IconAction, Text, Tooltip, theme } from '@main-components';
 import { reviewBranchKeys, type ReviewRow } from '../../review-tree';
 
@@ -28,9 +29,24 @@ export function ReviewGroupRow({
       className="asset-review-group"
       flexDirection="row"
       alignItems="center"
-      gap="s"
-      style={{ paddingLeft: row.depth * 16 }}
+      gap="xs"
+      style={{ paddingLeft: row.depth * 20 }}
     >
+      <button
+        type="button"
+        className="asset-review-folder"
+        aria-label={`${label} (${assetIds.length})`}
+        aria-expanded={expanded}
+        onClick={onExpand}
+      >
+        <Icon
+          name={expanded ? TREE_ICON_NAMES.collapse : TREE_ICON_NAMES.expand}
+          type="font-awesome-6"
+          size={14}
+          color="gray"
+          label=""
+        />
+      </button>
       {onToggle ? (
         <Checkbox
           aria-label={`Select assets in ${label}`}
@@ -40,21 +56,18 @@ export function ReviewGroupRow({
           onClick={onToggle}
         />
       ) : null}
-      <button
-        type="button"
-        className="asset-review-folder"
-        aria-label={`${label} (${assetIds.length})`}
-        aria-expanded={expanded}
+      <Box
+        className="asset-review-folder-label"
+        flexDirection="row"
+        alignItems="center"
+        gap="s"
         onClick={onExpand}
       >
-        <Text className="asset-review-folder-chevron" color="gray50" aria-hidden="true">
-          {expanded ? '⌄' : '›'}
-        </Text>
         <Icon name="folder" type="font-awesome-6" size={18} color={theme.colors.gray} />
         <Text className="asset-review-folder-name" color="gray120" semibold>
           {label}
         </Text>
-      </button>
+      </Box>
       <Tooltip content={action}>
         <IconAction
           name={branchOpen ? 'angles-up' : 'angles-down'}

@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Box, Button, Checkbox, Icon, Text, theme } from '@main-components';
+import { Box, Button, Checkbox, Icon, Text } from '@main-components';
 import type { GroupingAsset } from '../../types';
 import { getAssetTypeDisplayName } from '@modules/_shared/domain/asset-type-display-name';
 
@@ -53,13 +53,13 @@ export const AssetRow = memo(function AssetRow({
       flexDirection="row"
       justifyContent="space-between"
       alignItems="center"
-      gap="m"
+      gap={selectionRows ? 'xs' : showTypeIcon ? 's' : 'm'}
     >
       {onSelect ? (
-        <Box flexDirection="row" alignItems="center" gap="xs" style={{ flexShrink: 0 }}>
-          <Icon name="grip-dots-vertical" size={12} color={theme.colors.gray50} />
+        <Box style={{ flexShrink: 0 }}>
           <Checkbox
             aria-label={`Select ${asset.name}`}
+            data-marquee-row-control=""
             checked={selected}
             onFocus={onFocusSelect}
             onClick={(event) => {
@@ -74,10 +74,12 @@ export const AssetRow = memo(function AssetRow({
             readOnly
           />
         </Box>
-      ) : (
-        <Icon name="grip-dots-vertical" size={12} color={theme.colors.gray50} />
-      )}
-      {showTypeIcon ? <Box dataSet={{ dragIcon: '' }}><Icon name={asset.iconName ?? 'key'} size={16} color="gray" /></Box> : null}
+      ) : null}
+      {showTypeIcon ? (
+        <Box className="plan-asset-type-icon" dataSet={{ dragIcon: '' }} alignItems="center" justifyContent="center">
+          <Icon name={asset.iconName ?? 'key'} size={18} color="gray" />
+        </Box>
+      ) : null}
       <Box
         gap="xxs"
         flex={1}
@@ -86,13 +88,13 @@ export const AssetRow = memo(function AssetRow({
       >
         <Text
           selectable={false}
-          variant="importerAssetRowTitle"
+          variant={showTypeIcon ? 'bodySmall' : 'importerAssetRowTitle'}
           className="plan-asset-row-name"
           title={asset.name}
         >
           {asset.name}
         </Text>
-        <Text className="plan-asset-row-type" selectable={false} variant="smallUppercase" color="gray">
+        <Text className="plan-asset-row-type" selectable={false} variant={showTypeIcon ? 'xSmall' : 'smallUppercase'} color={showTypeIcon ? 'gray50' : 'gray'}>
           {getAssetTypeDisplayName(asset.type)}
         </Text>
         {asset.valid === false ? (

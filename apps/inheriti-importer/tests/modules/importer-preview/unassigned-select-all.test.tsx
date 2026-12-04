@@ -65,7 +65,7 @@ it('selects every matching asset across list pages and tree branches using the s
   fireEvent.keyDown(selectAll, { key: 'a', ctrlKey: true });
   expect(screen.getByText('101 selected')).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Assigned · 1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Added · 1' }));
   fireEvent.click(selectAll);
   expect(screen.getByText('1 selected')).toBeTruthy();
 

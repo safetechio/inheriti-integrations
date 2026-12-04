@@ -1,4 +1,14 @@
-import type { GroupingAsset } from '../../types';
+import type { GroupingAsset, SourceStructureRoot } from '../../types';
+
+export function sourceStructureRoot(key: string): SourceStructureRoot {
+  const [sourceId, ...path] = JSON.parse(key) as [string, ...string[]];
+  return { sourceId, path };
+}
+
+export function sourceRootContainsAsset(root: SourceStructureRoot, asset: GroupingAsset): boolean {
+  return root.sourceId === (asset.sourceId ?? asset.source ?? 'Unknown source') &&
+    root.path.every((segment, index) => asset.folderPath?.[index] === segment);
+}
 
 export interface SourceTreeNode {
   key: string;
@@ -9,7 +19,7 @@ export interface SourceTreeNode {
   descendants: GroupingAsset[];
 }
 
-export function buildSourceTree(assets: GroupingAsset[]): SourceTreeNode[] {
+export function buildSourceTree(assets: GroupingAsset[]) {
   const roots: SourceTreeNode[] = [];
   const nodes = new Map<string, SourceTreeNode>();
   for (const asset of assets) {
@@ -37,5 +47,5 @@ export function buildSourceTree(assets: GroupingAsset[]): SourceTreeNode[] {
     }
     node!.assets.push(asset);
   }
-  return roots;
+  return { roots, nodes };
 }
