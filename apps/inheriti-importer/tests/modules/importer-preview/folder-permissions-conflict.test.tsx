@@ -61,7 +61,7 @@ it('submits the opening revision and retains the draft if the API reports a conf
   expect((await screen.findByRole('alert')).textContent).toBe('Revision conflict');
   expect(props.onChangeFolderPolicy).toHaveBeenCalledExactlyOnceWith(initial, {
     teams: { allow: ['current', 'other'], deny: ['denied'] },
-  });
+  }, undefined);
   expect(screen.getByRole('button', { name: 'Remove Other team' })).toBeTruthy();
   expect(onDismiss).not.toHaveBeenCalled();
 });
