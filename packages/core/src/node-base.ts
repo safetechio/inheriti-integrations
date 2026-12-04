@@ -200,3 +200,5 @@ export type { AutomationSetupResult, LocalAutomationSetupBrowserOptions } from '
 
 export { createAutomationStatusReader, parseAutomationStatus } from './automation-status.js';
 export type { AutomationStatusSnapshot, AutomationStatusAction } from './automation-status.js';
+
+export { businessAvailabilityCode, businessAvailabilityError } from './business-availability.js';

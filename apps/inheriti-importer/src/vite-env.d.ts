@@ -26,7 +26,7 @@ interface InheritiDesktop {
       query?: Record<string, unknown>;
       body?: unknown;
       organizationId?: string;
-    }) => Promise<{ status: number; body: unknown }>;
+    }) => Promise<{ status: number; body: unknown; headers?: Record<string, string | string[] | undefined> }>;
   };
   development: {
     deliverMasterKey: (request: {

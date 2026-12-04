@@ -135,6 +135,21 @@ afterEach(() => {
 });
 
 describe('AuthGate — restore / sign-in / cancel', () => {
+  it('offers a read-only recovery action rather than signing in during maintenance', async () => {
+    const restoreSession = vi.fn().mockRejectedValueOnce(new Error('Error invoking remote method: Error: service_maintenance'))
+      .mockResolvedValueOnce(undefined);
+    const provider = makeAuthProvider({ restoreSession });
+    useAuthProvider.mockReturnValue(provider);
+    stubAuthState({ authInitialized: true, isLoggedIn: false });
+    render(<AuthGate>content</AuthGate>);
+    expect(await screen.findByText(/Inheriti® Business is undergoing maintenance/)).toBeTruthy();
+    expect(screen.queryByText('Sign in with SafeID')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Check availability' }));
+    await waitFor(() => expect(restoreSession).toHaveBeenCalledTimes(2));
+    expect(provider.login).not.toHaveBeenCalled();
+    expect(provider.logout).not.toHaveBeenCalled();
+  });
+
   it('calls restoreSession on mount', () => {
     const provider = makeAuthProvider();
     useAuthProvider.mockReturnValue(provider);

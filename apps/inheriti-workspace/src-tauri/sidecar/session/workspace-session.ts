@@ -1,3 +1,4 @@
+import { businessAvailabilityCode } from '../../../../../packages/core/src/business-availability.js';
 import { BUSINESS_DEPLOYMENTS, BUSINESS_INTERACTIVE_CLIENT_ID } from '../../../../../packages/core/src/deployment.js';
 import { createNodeIntegrationCore } from '../../../../../packages/core/src/node-base.js';
 import type { BusinessOrganization, NodeIntegrationCore, NodeIntegrationCoreOptions } from '../../../../../packages/core/src/node-base.js';
@@ -102,7 +103,9 @@ export class WorkspaceSession {
     try {
       await pending;
       return true;
-    } catch {
+    } catch (error) {
+      const detail = error && typeof error === 'object' ? error as { status?: number; code?: string } : undefined;
+      if (businessAvailabilityCode(detail?.status, typeof detail?.code === 'string' ? detail.code : undefined)) throw error;
       return false;
     } finally {
       clearTimeout(timeout);

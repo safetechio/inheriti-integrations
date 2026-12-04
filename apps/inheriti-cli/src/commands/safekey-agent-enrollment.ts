@@ -1,3 +1,5 @@
+import { businessAvailabilityError } from '@safetech/inheriti-elements-core';
+import { messageFor } from './errors.js';
 import { createHash, createPrivateKey, createPublicKey, randomBytes } from 'node:crypto';
 import { link, lstat, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -161,7 +163,10 @@ export class SafeKeyAgentEnrollmentCommand {
     if (response.status === 401) throw new EnrollmentRequestError('Sign in before managing SafeKey Agents.');
     if (response.status === 402) throw new EnrollmentRequestError('Check the organisation subscription in Inheriti® Business.');
     if (response.status === 403 || response.status === 404) throw new EnrollmentRequestError('Check the organisation and your SafeKey Agent administration permissions.');
-    if (!response.ok) throw new EnrollmentRequestError('Inheriti® Business could not complete the SafeKey Agent request.');
+    if (!response.ok) {
+      const availability = await businessAvailabilityError(response);
+      throw new EnrollmentRequestError(availability ? messageFor(availability, true) : 'Inheriti® Business could not complete the SafeKey Agent request.');
+    }
     const payload: unknown = await response.json();
     if (!this.record(payload) || payload.ok !== true) throw new Error();
     if (method !== 'GET') return {};

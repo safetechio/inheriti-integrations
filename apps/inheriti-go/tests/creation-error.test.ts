@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { creationErrorMessage } from '../src/modules/quick-plan/main/creation-error.js';
-import { trayMessages as messages } from '../src/messages.js';
+import { availabilityMessage, sessionErrorMessage, trayMessages as messages } from '../src/messages.js';
 
 describe('creation errors', () => {
+  it('distinguishes maintenance from other service failures and session expiry', () => {
+    const outage = Object.assign(new Error('SERVICE_MAINTENANCE'), { status: 503, code: 'SERVICE_MAINTENANCE' });
+    expect(creationErrorMessage(outage)).toBe(messages.serviceMaintenance);
+    expect(sessionErrorMessage(outage, '')).toBe(messages.serviceMaintenance);
+    expect(availabilityMessage(new Error("Error invoking remote method 'tray:inbox-conversations': Error: service_maintenance"))).toBe(messages.serviceMaintenance);
+    expect(creationErrorMessage(Object.assign(new Error('Unavailable'), { status: 503 }))).toBe(messages.serviceUnavailable);
+    expect(creationErrorMessage(Object.assign(new Error('Unauthorized'), { status: 401 }))).toBe(messages.sessionExpired);
+  });
+
   it('preserves safe Core field validation and maps recovery errors', () => {
     expect(creationErrorMessage(new Error('Validation failed at "assets[0].secret.email" → Invalid email')))
       .toContain('assets[0].secret.email');

@@ -8,7 +8,7 @@ import {
 import type { LocalPlanHints } from '@safetech/inheriti-elements-core/node-base';
 import { ensureLocalAssistant } from '../plan-assistant.js';
 import type { MetadataTools } from '../server.js';
-import { coded } from './errors.js';
+import { coded, lifecycleMessages, safeErrorCode } from './errors.js';
 
 export async function createPlanWithAssistant(this: MetadataTools, hints?: LocalPlanHints) {
   const version = this.selectionVersion;
@@ -104,7 +104,9 @@ export async function createPlanWithAssistant(this: MetadataTools, hints?: Local
     if (job.status === 'WAITING') job.status = 'CREATED';
     job.phase = 'COMPLETE';
   })()
-    .catch(() => {
+    .catch((error) => {
+      const code = safeErrorCode(error);
+      if (['service_maintenance', 'elements_api_unavailable'].includes(code)) job.code = code;
       job.status = windowState.unavailable
         ? 'FAILED'
         : controller.signal.aborted && !job.planId
@@ -128,5 +130,6 @@ export async function planCreationStatus(this: MetadataTools, jobId: string, can
     job.controller.abort();
     await job.done;
   }
-  return { jobId: job.id, status: job.status, phase: job.phase, ...(job.planId ? { planId: job.planId } : {}) };
+  return { jobId: job.id, status: job.status, phase: job.phase, ...(job.planId ? { planId: job.planId } : {}),
+    ...(job.code ? { code: job.code, message: lifecycleMessages[job.code] } : {}) };
 }

@@ -1,5 +1,6 @@
 import type { ListMemberLogsInput, ListPlanLogsInput, ListPlansInput, MemberLogPage, PlanDetail, PlanLogPage, PlanPage, ListOrganizationMembersInput, OrganizationMemberPage, ListOrganizationAuditTrailInput, OrganizationAuditPage, OrganizationInsightsInput, OrganizationInsights, PlanResponsibilities } from '@safetech/inheriti-client-sdk';
 import type { PlanFacade } from './index.js';
+import { businessAvailabilityCode } from './business-availability.js';
 
 /** The read surface of the SDK client, which is all a host needs to list and open plans. */
 export interface SdkPlanReader {
@@ -133,8 +134,9 @@ export function asPlanRequestFailed(error: unknown): PlanRequestFailed {
   if (status === 401) return new PlanRequestFailed('operator_reauthentication_required', status, requestId);
   if (status === 403 || status === 404) return new PlanRequestFailed('plan_not_found', status, requestId);
   if (status === 429) return new PlanRequestFailed('plan_request_rate_limited', status, requestId);
+  const availability = businessAvailabilityCode(status, code);
+  if (availability) return new PlanRequestFailed(availability, status, requestId);
   if (code) return new PlanRequestFailed(code, status, requestId);
-  if (status && status >= 500) return new PlanRequestFailed('elements_api_unavailable', status, requestId);
   return new PlanRequestFailed('plan_request_failed', status, requestId);
 }
 

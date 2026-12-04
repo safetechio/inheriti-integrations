@@ -86,3 +86,20 @@ it('does not replay an old account request after a concurrent account switch', a
   expect(transport).toHaveBeenCalledOnce();
   expect(operator.refresh).not.toHaveBeenCalled();
 });
+
+it.each(['GET', 'POST'])('does not refresh credentials or replay a maintenance %s', async method => {
+  const first = token('operator-1', 'family-1', 1);
+  const operator = auth(() => first, () => undefined);
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ error: 'SERVICE_MAINTENANCE' }, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 200 }));
+  const fetch = businessApiTransport('https://business.test/integrations/', operator, transport);
+  const url = new URL('https://business.test/integrations/v1/plans');
+  const response = await fetch(url, { method, headers: { authorization: `Bearer ${first}` } });
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ error: 'SERVICE_MAINTENANCE' });
+  expect(transport).toHaveBeenCalledOnce();
+  expect(operator.refresh).not.toHaveBeenCalled();
+  expect(operator.clear).not.toHaveBeenCalled();
+  expect((await fetch(url, { method: 'GET', headers: { authorization: `Bearer ${first}` } })).status).toBe(200);
+  expect(transport).toHaveBeenCalledTimes(2);
+});

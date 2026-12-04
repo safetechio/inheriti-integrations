@@ -2,7 +2,7 @@ import {
   useGetSelectedOrganization,
   useSelectedOrganizationMemberCapabilities,
 } from '@modules/organization/infrastructure/importer-api';
-import { isAccessDenial } from '@modules/_shared/domain/api-status-error';
+import { availabilityMessage, isAccessDenial } from '@modules/_shared/domain/api-status-error';
 
 export interface SelectableOrganizationState {
   organizationId?: string;
@@ -37,6 +37,11 @@ export default function useSelectableOrganization(): SelectableOrganizationState
       blockedReason: 'This account no longer has access to this organisation.',
       loading: false,
     };
+  }
+
+  const unavailable = availabilityMessage(organization.error) ?? availabilityMessage(capabilitiesError);
+  if (unavailable && (!organizationId || !canAccessStagedItems)) {
+    return { organizationId, canUse: false, blockedReason: unavailable, loading: false };
   }
 
   if (!organizationId) {

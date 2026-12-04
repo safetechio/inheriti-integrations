@@ -22,6 +22,17 @@ function session() {
 }
 
 describe('Workspace host protocol', () => {
+  it.each([
+    [503, 'SERVICE_MAINTENANCE', 'service_maintenance'],
+    [503, undefined, 'elements_api_unavailable'],
+    [401, 'SERVICE_MAINTENANCE', 'operation_failed'],
+  ])('preserves only stable availability codes across the protocol (%s, %s)', async (status, code, expected) => {
+    const host = session();
+    host.inspectStartupFile.mockRejectedValueOnce(Object.assign(new Error('private provider detail'), { status, code }));
+    const result = await handleLine(JSON.stringify({ id: 'viewer', op: 'inspectStartupFile' }), host as unknown as WorkspaceSession);
+    expect(result).toEqual({ id: 'viewer', ok: false, code: expected });
+    expect(host.openStartupFile).not.toHaveBeenCalled();
+  });
   it('inspects sealed MIME without opening file access', async () => {
     const host = session();
     expect(await handleLine(JSON.stringify({ id: 'viewer', op: 'inspectStartupFileMime' }), host as unknown as WorkspaceSession))

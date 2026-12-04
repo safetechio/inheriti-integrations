@@ -27,6 +27,16 @@ describe('Tray Inbox identity', () => {
     await expect(identity.prepare('org-1')).rejects.toThrow('inbox_identity_http_401');
   });
 
+  it('reports temporary maintenance without enrolling a new device or discarding identity', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'SERVICE_MAINTENANCE' }), { status: 503 }));
+    vi.stubGlobal('fetch', fetcher);
+    const identity = new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => token('login-a'), principal);
+    expect(await identity.prepare('org-1')).toEqual({ status: 'error', message: 'Inheriti® Business is undergoing maintenance. Try again later.' });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher.mock.calls[0]?.[1]?.method).toBe('GET');
+    expect(stored.size).toBe(0);
+  });
+
   it.each(['cancelPreparation', 'clear'] as const)('does not forward a stale authentication failure after %s', async (cancel) => {
     let rejectToken!: (error: Error) => void;
     const pendingToken = new Promise<string>((_resolve, reject) => { rejectToken = reject; });

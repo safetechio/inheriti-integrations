@@ -1,7 +1,7 @@
 import { createNodePlanEventListener, createPlanEditOperations } from '@safetech/inheriti-elements-core/node';
 import type { QuickPlanEditPhase, QuickPlanEditApprovalProgress, QuickPlanInput } from '@safetech/inheriti-elements-core/node';
 import { ProtectedCheckpoint } from '../../launcher/main/protected-checkpoint.js';
-import { trayMessages as messages } from '../../../messages.js';
+import { availabilityMessage, trayMessages as messages } from '../../../messages.js';
 import { PlanEditSessionCoordinator } from './plan-edit-session.js';
 import type { EditAttempt } from './plan-edit-session.js';
 
@@ -232,7 +232,7 @@ export class TrayPlanEdit {
       const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
       const reason = error instanceof Error ? error.message : '';
       this.needsSignIn = status === 401 || code === 'reauthentication_required' || reason === 'operator_reauthentication_required' || reason === 'reauthentication_required';
-      this.message = this.needsSignIn ? messages.sessionExpired : status === 403 ? messages.editListDenied : messages.editListFailed;
+      this.message = this.needsSignIn ? messages.sessionExpired : status === 403 ? messages.editListDenied : availabilityMessage(error) ?? messages.editListFailed;
     }
     onChange();
   }
@@ -447,7 +447,7 @@ export class TrayPlanEdit {
       if (error.status === 409) return messages.editConflict;
       if (error.status === 410) return messages.editExpired;
     }
-    return messages.editSaveFailed;
+    return availabilityMessage(error) ?? messages.editSaveFailed;
   }
 
   private restorePrewriteGovernanceAttempt(error: unknown, startedWriteThisCall: boolean): void {

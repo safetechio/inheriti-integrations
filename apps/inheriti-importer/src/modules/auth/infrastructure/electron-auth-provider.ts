@@ -1,3 +1,5 @@
+import { businessAvailabilityCode } from '@safetech/inheriti-elements-core';
+import { ApiStatusError, availabilityMessage } from '@modules/_shared/domain/api-status-error';
 import type { AuthProviderInstance } from '@shared/infrastructure/importer-api';
 import {
   setActiveOrganizationAccount,
@@ -159,8 +161,10 @@ export function createElectronAuthProvider(
             method: 'GET',
             path: '/integrations/v1/importer/organizations',
           });
-          const result = (response?.body as { result?: { items?: Array<{ id?: string }> } })
-            ?.result;
+          const body = response?.body as { error?: unknown; result?: { items?: Array<{ id?: string }> } } | undefined;
+          const code = businessAvailabilityCode(response?.status, typeof body?.error === 'string' ? body.error : undefined);
+          if (code && response) throw new ApiStatusError(availabilityMessage({ status: response.status, code }) ?? code, response.status, code);
+          const result = body?.result;
           if (
             response?.status !== 200 ||
             !result?.items?.some((organization) => organization.id === organizationId)
@@ -171,6 +175,12 @@ export function createElectronAuthProvider(
         }
         provider.dispatch?.({ type: 'SIGN_IN', userData: session });
       } catch (error) {
+        const unavailable = availabilityMessage(error);
+        if (unavailable) {
+          await syncActiveAccount();
+          provider.dispatch?.({ type: 'NOTICE', userData: unavailable });
+          throw error;
+        }
         let session = null;
         if (previous && previous.key !== key) {
           session = await auth.activate(previous.key).catch(() => null);

@@ -1,3 +1,4 @@
+import { availabilityMessage, trayMessages as messages } from '../../../../messages.js';
 import { useEffect, useRef, useState } from 'react';
 import { INBOX_MESSAGE_EXPIRY_DAYS } from '../inboxSettings.js';
 import { useInboxReadActions } from './useInboxReadActions.js';
@@ -14,6 +15,8 @@ export function isOrganisationKeyUnavailable(failure) {
 
 export function fileSendErrorMessage(failure) {
   if (isOrganisationKeyUnavailable(failure)) return ORGANISATION_KEY_UNAVAILABLE;
+  const availability = availabilityMessage(failure);
+  if (availability) return availability;
   if (String(failure).includes('INBOX_UNAVAILABLE'))
     return 'Secure Chat storage is unavailable. Ask an owner or manager to check InheritiChain, Inheriti® Vault, and Inheriti® HSM.';
   if (String(failure).includes('inbox_file_too_large')) return 'Could not send the file. The 10 MB limit was exceeded.';
@@ -38,9 +41,9 @@ async function settled(operation) {
     // Hiding an earlier reveal can abort a queued metadata read; retry after cancellation settles.
     if (/AbortError|inbox_identity_not_ready/.test(String(error))) {
       try { return { status: 'fulfilled', value: await operation() }; }
-      catch { /* Report the page failure below. */ }
+      catch (failure) { return { status: 'rejected', error: failure }; }
     }
-    return { status: 'rejected' };
+    return { status: 'rejected', error };
   }
 }
 
@@ -172,7 +175,7 @@ export function useInboxMessages(onClose) {
           !((normalPage.status === 'fulfilled' && normalPage.value.items.some(item => item.parentId === message.parentId)) ||
             (parentPage.status === 'fulfilled' && parentPage.value.items.some(item => item.parentId === message.parentId)))));
         if (protectedPage.status === 'rejected' || (normalPage.status === 'rejected' && parentPage.status === 'rejected'))
-          setError('Could not load all messages. Try again.');
+          setError([protectedPage, normalPage, parentPage].map(page => availabilityMessage(page.error)).find(Boolean) ?? 'Could not load all messages. Try again.');
       }
     } catch {
       if (generation.current === current && request.current === latest) setError('Could not load messages. Try again.');
@@ -204,8 +207,8 @@ export function useInboxMessages(onClose) {
           !((normalPage.status === 'fulfilled' && normalPage.value.items.some(item => item.parentId === message.parentId)) ||
             (parentPage.status === 'fulfilled' && parentPage.value.items.some(item => item.parentId === message.parentId)))));
         if (protectedPage.status === 'rejected' || (normalPage.status === 'rejected' && parentPage.status === 'rejected'))
-          setError('Could not refresh all messages. Try again.');
-        else setError(previous => previous.startsWith('Could not refresh') ? '' : previous);
+          setError([protectedPage, normalPage, parentPage].map(page => availabilityMessage(page.error)).find(Boolean) ?? 'Could not refresh all messages. Try again.');
+        else setError(previous => previous.startsWith('Could not refresh') || previous === messages.serviceMaintenance || previous === messages.serviceUnavailable ? '' : previous);
       }
     } catch {
       if (generation.current === current && request.current === latest) setError('Could not refresh messages. Try again.');
@@ -236,8 +239,8 @@ export function useInboxMessages(onClose) {
       setPendingMessages(messages => messages.filter(message => message.conversationId !== id));
       setAcceptedMessages(messages => messages.filter(message => message.conversationId !== id));
       await refresh();
-    } catch {
-      if (generation.current === current) setError('Could not clear your history. Try again.');
+    } catch (failure) {
+      if (generation.current === current) setError(availabilityMessage(failure) ?? 'Could not clear your history. Try again.');
     } finally {
       if (generation.current === current) setBusy('');
     }
@@ -271,8 +274,8 @@ export function useInboxMessages(onClose) {
       if (String(failure).toLowerCase().includes('inbox_parent_failed')) clearPendingSend(pending);
       if (session.current === sendSession && pendingSends.current.get(clientId) === pending) setPendingMessages(messages => messages.map(message => message.clientId === clientId
         ? { ...message, status: 'failed', error: isOrganisationKeyUnavailable(failure) ? ORGANISATION_KEY_UNAVAILABLE
-          : String(failure).includes('INBOX_UNAVAILABLE') ? 'Secure Chat storage is unavailable. Try again later.'
-            : 'Could not send. Try again.' } : message));
+          : availabilityMessage(failure) ?? (String(failure).includes('INBOX_UNAVAILABLE') ? 'Secure Chat storage is unavailable. Try again later.'
+            : 'Could not send. Try again.') } : message));
     } finally { pending.inFlight = false; }
   }
 
@@ -341,7 +344,7 @@ export function useInboxMessages(onClose) {
       }
     } catch (failure) {
       if (generation.current === current && !String(failure).includes('inbox_file_save_cancelled') && !String(failure).includes('AbortError'))
-        setError(isOrganisationKeyUnavailable(failure) ? ORGANISATION_KEY_UNAVAILABLE : 'Could not save this protected file. Try again while it is available.');
+        setError(availabilityMessage(failure) ?? (isOrganisationKeyUnavailable(failure) ? ORGANISATION_KEY_UNAVAILABLE : 'Could not save this protected file. Try again while it is available.'));
     } finally {
       if (generation.current === current) { setBusy(''); setTransfer(null); setOpeningMessageId(''); }
     }
@@ -363,8 +366,8 @@ export function useInboxMessages(onClose) {
       }
     } catch (failure) {
       if (generation.current === current && !String(failure).includes('inbox_file_save_cancelled') && !String(failure).includes('AbortError'))
-        setError(isOrganisationKeyUnavailable(failure) ? ORGANISATION_KEY_UNAVAILABLE
-          : 'Could not save the protected .inheriti file. Try again while the message is available.');
+        setError(availabilityMessage(failure) ?? (isOrganisationKeyUnavailable(failure) ? ORGANISATION_KEY_UNAVAILABLE
+          : 'Could not save the protected .inheriti file. Try again while the message is available.'));
     } finally {
       if (generation.current === current) { setBusy(''); setTransfer(null); setOpeningMessageId(''); }
     }
@@ -392,8 +395,9 @@ export function useInboxMessages(onClose) {
       planFile.current = null;
     } catch (failure) {
       if (generation.current === current && !String(failure).includes('AbortError'))
-        setError(planFile.current?.file ? 'This file was opened, but the plan could not be started.' : isOrganisationKeyUnavailable(failure)
-          ? ORGANISATION_KEY_UNAVAILABLE : 'Could not open this protected file as a plan. Try again while it is available.');
+        setError(planFile.current?.file ? 'This file was opened, but the plan could not be started.'
+          : availabilityMessage(failure) ?? (isOrganisationKeyUnavailable(failure)
+            ? ORGANISATION_KEY_UNAVAILABLE : 'Could not open this protected file as a plan. Try again while it is available.'));
       planFile.current = null;
     } finally {
       if (generation.current === current) { setBusy(pendingAck ? 'plan-pending' : ''); setTransfer(null); setOpeningMessageId(''); }
@@ -416,8 +420,8 @@ export function useInboxMessages(onClose) {
       if (!pending.onCreatePlanFromFile(pending.file)) throw new Error('Could not create a file plan');
       planFile.current = null;
       setRevealed(null);
-    } catch {
-      if (planFile.current === pending) setError('Could not confirm this read. Retry while this window remains open.');
+    } catch (failure) {
+      if (planFile.current === pending) setError(availabilityMessage(failure) ?? 'Could not confirm this read. Retry while this window remains open.');
     } finally { if (planFile.current === pending) setBusy('plan-pending'); else setBusy(''); }
   }
 

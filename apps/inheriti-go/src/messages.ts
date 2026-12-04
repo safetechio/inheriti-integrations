@@ -1,3 +1,5 @@
+import { businessAvailabilityCode } from '@safetech/inheriti-elements-core';
+
 export const trayMessages = Object.freeze({
   appName: 'Inheriti® Go',
   openLauncher: 'Open launcher',
@@ -190,6 +192,8 @@ export const trayMessages = Object.freeze({
   cancelSignIn: 'Cancel sign-in',
   chooseOrganization: 'Choose an organisation',
   signedOut: 'Sign in to choose an organisation.',
+  serviceMaintenance: 'Inheriti® Business is undergoing maintenance. Try again later.',
+  serviceUnavailable: 'Inheriti® Business is temporarily unavailable. Try again shortly.',
   sessionUnavailable: 'Could not check your saved session. Try again.',
   signInAgain: 'Your saved sign-in can no longer be used. Sign in again to continue.',
   retrySession: 'Retry session',
@@ -231,8 +235,23 @@ export const trayMessages = Object.freeze({
   comingLater: (action: string) => `${action} is coming in the next release.`,
 });
 
+export function availabilityMessage(error: unknown): string | undefined {
+  const detail = error instanceof Error ? error.message : '';
+  const failure = error as { status?: number; code?: string } | undefined;
+  const code = businessAvailabilityCode(failure?.status, failure?.code);
+  if (failure?.status !== undefined && !code) return undefined;
+  // Electron IPC can preserve only the normalized error in the message.
+  if (code === 'service_maintenance' || /^(?:Error invoking remote method '[^']+': Error: )?service_maintenance$/u.test(detail))
+    return trayMessages.serviceMaintenance;
+  if (code === 'elements_api_unavailable' || /^(?:Error invoking remote method '[^']+': Error: )?elements_api_unavailable$/u.test(detail))
+    return trayMessages.serviceUnavailable;
+  return undefined;
+}
+
 export function sessionErrorMessage(error: unknown, fallback: string): string {
   const detail = error instanceof Error ? error.message : '';
+  const availability = availabilityMessage(error);
+  if (availability) return availability;
   if (/OperatorReauthenticationRequired|operator_reauthentication_required|reauthentication_required|\bUnauthorized\b|elements_api_request_failed_401/iu.test(detail)) return trayMessages.signInAgain;
   return detail.startsWith('Error invoking remote method') ? fallback : detail || fallback;
 }

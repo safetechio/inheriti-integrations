@@ -86,3 +86,13 @@ describe('codeOf', () => {
     expect(messageFor('plan_governance_reconfiguration_required')).toContain('Update Moderators in Inheriti Business plan settings');
   });
 });
+
+it.each([
+  [503, 'SERVICE_MAINTENANCE', 'service_maintenance'],
+  [503, undefined, 'elements_api_unavailable'],
+  [401, 'SERVICE_MAINTENANCE', 'operator_reauthentication_required'],
+])('maps availability and authentication without collapsing the view at HTTP %s (%s)', async (status, wireCode, code) => {
+  const failing = coreWith({ listPlans: async () => { throw Object.assign(new Error('private diagnostic'), { status, code: wireCode }); } });
+  await expect(loadPlans(failing)).resolves.toEqual({ kind: 'ERROR', code });
+  expect(messageFor(code)).not.toContain('private diagnostic');
+});

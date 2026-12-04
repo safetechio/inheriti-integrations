@@ -1,3 +1,5 @@
+import { businessAvailabilityCode } from '@safetech/inheriti-elements-core';
+import { MESSAGES } from './errors.js';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import type { Terminal } from '../output.js';
@@ -50,6 +52,10 @@ export class SafeKeyAgentPlanAccessCommand {
         });
         const data: unknown = await response.json().catch(() => undefined);
         if (!response.ok || typeof data !== 'object' || data === null || !('ok' in data) || data.ok !== true) {
+          const detail = typeof data === 'object' && data !== null && 'error' in data && typeof data.error === 'string' ? data.error : undefined;
+          const availability = businessAvailabilityCode(response.status, detail);
+          if (availability) throw new Error(MESSAGES[availability]);
+          if (response.status === 401) throw new Error('Sign in before granting SafeKey Agent plan access.');
           if (typeof data === 'object' && data !== null && 'error' in data && data.error === 'safekey_agent_plan_access_explicitly_denied') {
             throw new Error('This plan explicitly denies access to the SafeKey Agent.');
           }

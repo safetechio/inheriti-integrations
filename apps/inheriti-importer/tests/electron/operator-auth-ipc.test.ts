@@ -1,3 +1,4 @@
+import { businessAvailabilityCode } from '@safetech/inheriti-elements-core';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +9,7 @@ const originalLoad = Module._load;
 const authPath = resolve(process.cwd(), 'electron/ipc/auth.cjs');
 
 type Runtime = {
+  sdk: { businessAvailabilityCode: typeof businessAvailabilityCode };
   accounts: string[];
   activeSubject?: string;
   environment: string;
@@ -53,6 +55,7 @@ function baseRuntime(): Runtime {
   const runtime: Runtime = {
     accounts: ['alice', 'bob'],
     activeSubject: 'alice',
+    sdk: { businessAvailabilityCode },
     environment: 'TEST',
     capture: () => ({ subject: runtime.activeSubject, generation }),
     isCurrent: (capture) => capture.generation === generation && capture.subject === runtime.activeSubject,
@@ -81,6 +84,17 @@ afterEach(() => {
 });
 
 describe('operator auth IPC', () => {
+  it.each([['SERVICE_MAINTENANCE', 'service_maintenance'], [undefined, 'elements_api_unavailable']])(
+    'retains saved accounts on temporary profile failure (%s)', async (error, code) => {
+      const runtime = baseRuntime();
+      const harness = loadAuth(runtime, () => ({ status: 503, body: error ? { error } : '<html>Unavailable</html>' }));
+      await expect(harness.handlers.get('auth:session')!()).rejects.toThrow(code);
+      await expect(harness.handlers.get('auth:activate')!(undefined, 'bob')).rejects.toThrow(code);
+      expect(runtime.activeSubject).toBe('alice');
+      expect(runtime.accounts).toEqual(['alice', 'bob']);
+      expect(harness.disconnect).not.toHaveBeenCalled();
+    },
+  );
   it('returns a non-secret session descriptor and sends the operator bearer token only in main', async () => {
     const runtime = baseRuntime();
     const harness = loadAuth(runtime, (request) => {

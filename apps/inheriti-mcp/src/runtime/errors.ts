@@ -1,6 +1,9 @@
+import { businessAvailabilityCode } from '@safetech/inheriti-elements-core';
 export const coded = (code: string) => Object.assign(new Error(code), { code });
 
 export const lifecycleMessages: Record<string, string> = {
+  service_maintenance: 'Inheriti® Business is temporarily unavailable for maintenance. Check service status before retrying; verify any interrupted operation first.',
+  elements_api_unavailable: 'The plan service is temporarily unavailable. Check service status before retrying.',
   integration_tester_required: 'You are not an integration tester. Contact developer support.',
   local_window_unavailable:
     'The secure window could not open. Check the desktop installation, then start a new reveal.',
@@ -112,7 +115,11 @@ const safeCodes = new Set([
   'google_secret_publication_outcome_unknown',
 ]);
 export function safeErrorCode(error: unknown): string {
-  const value = error as { code?: unknown; details?: { error?: unknown } } | null;
+  const value = error as { status?: number; code?: unknown; details?: { error?: unknown } } | null;
+  const detail = value?.details?.error ?? value?.code;
+  const availability = businessAvailabilityCode(value?.status, typeof detail === 'string' ? detail : undefined);
+  if (availability) return availability;
+  if (value?.status === 401) return 'operator_reauthentication_required';
   for (const code of [value?.code, value?.details?.error]) {
     if (typeof code === 'string' && (safeCodes.has(code) || Object.hasOwn(lifecycleMessages, code))) return code;
   }

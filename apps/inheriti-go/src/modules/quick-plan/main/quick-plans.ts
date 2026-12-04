@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createQuickPlanOperations } from '@safetech/inheriti-elements-core/node';
 import type { QuickPlanInput } from '@safetech/inheriti-elements-core/node';
 import { creationErrorMessage } from './creation-error.js';
-import { trayMessages as messages } from '../../../messages.js';
+import { availabilityMessage, trayMessages as messages } from '../../../messages.js';
 
 type Operations = ReturnType<typeof createQuickPlanOperations>;
 type CreationPhase = 'creating_plan' | 'encrypting' | 'generating_shares' | 'preflighting' | 'distributing' | 'configuring' | 'verifying';
@@ -172,10 +172,10 @@ export class TrayQuickPlans {
       if (version !== this.selectionVersion) return;
       this.teams = teams;
       this.message = undefined;
-    } catch {
+    } catch (error) {
       if (version !== this.selectionVersion) return;
       this.teams = [];
-      this.message = messages.teamsUnavailable;
+      this.message = availabilityMessage(error) ?? messages.teamsUnavailable;
     }
   }
 }

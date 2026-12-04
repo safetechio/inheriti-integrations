@@ -271,3 +271,13 @@ describe('automation setup', () => {
     expect(await promise).toEqual({ action: 'done' });
   });
 });
+
+it('reports maintenance for automation management without replaying a grant mutation', async () => {
+  const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ error: 'SERVICE_MAINTENANCE', retryAfterSeconds: 300 }, { status: 503, headers: { 'x-request-id': 'req' } }))
+    .mockResolvedValueOnce(Response.json({ ok: true, result: [] }));
+  const operations = createAutomationSetupOperations({ apiUrl: 'http://localhost:3400/integrations/', organizationId: org, environment: 'TEST', getBearerToken: async () => 'jwt', fetchImpl });
+  await expect(operations.activateGrant(id, id)).rejects.toMatchObject({ code: 'service_maintenance', status: 503, requestId: 'req', retryAfterSeconds: 300 });
+  expect(fetchImpl).toHaveBeenCalledOnce();
+  await expect(operations.listConnections()).resolves.toEqual([]);
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+});

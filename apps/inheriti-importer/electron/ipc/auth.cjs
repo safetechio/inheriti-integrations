@@ -7,6 +7,11 @@ function register(runtimeReady, runtime) {
   let pendingController;
   let pendingLogin;
 
+  function requireAvailability(response) {
+    const code = runtime.sdk.businessAvailabilityCode(response?.status, typeof response?.body?.error === 'string' ? response.body.error : undefined);
+    if (code) throw new Error(code);
+  }
+
   async function requestFor(subject, path) {
     const token = await runtime.getAccountAccessToken(subject);
     if (!token) return null;
@@ -29,6 +34,7 @@ function register(runtimeReady, runtime) {
     });
     if (!runtime.isCurrent(capture)) return null;
     if (response.status === 401 || response.status === 403) return null;
+    requireAvailability(response);
     if (response.status !== 200) throw new Error('AUTH_PROFILE_UNAVAILABLE');
     const userId = response.body?.result?.id;
     if (typeof userId !== 'string' || !userId) return null;
@@ -78,6 +84,7 @@ function register(runtimeReady, runtime) {
       const organizations = await requestFor(subject, '/integrations/v1/importer/organizations');
       if (!organizations || organizations.status === 401 || organizations.status === 403)
         return { accountKey: subject, subject, status: 'sign_in_required', organizations: [] };
+      requireAvailability(organizations);
       if (organizations.status !== 200 || !Array.isArray(organizations.body?.result?.items))
         throw new Error('AUTH_DESTINATIONS_FAILED');
       const profile = await requestFor(subject, '/integrations/v1/importer/profile');
@@ -98,6 +105,7 @@ function register(runtimeReady, runtime) {
   handle('auth:activate', async (_event, subject) => {
     await runtimeReady;
     const response = await requestFor(subject, '/integrations/v1/importer/profile');
+    requireAvailability(response);
     if (response?.status !== 200) throw new Error('AUTH_SESSION_EXPIRED');
     disconnectBusinessSocket();
     runtime.activate(subject);

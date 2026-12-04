@@ -47,7 +47,7 @@ export default function SessionProofGate({
   onSignOut: () => void;
 }) {
   const uiTheme = useTheme();
-  const { status: cookieStatus, confirmSession } = useAuthenticatedCookieSession();
+  const { status: cookieStatus, confirmSession, availabilityNotice } = useAuthenticatedCookieSession();
   const isOnline = useOnlineStatus();
   const previousCookieStatusRef = useRef<AuthSessionStatus | null>(null);
   const proofStatus = deriveSessionProofStatus({
@@ -59,7 +59,9 @@ export default function SessionProofGate({
     previousCookieStatusRef.current = cookieStatus;
   }, [cookieStatus]);
   if (proofStatus === 'ready') return <>{children}</>;
-  const view = SESSION_PROOF_COPY[proofStatus];
+  const view = proofStatus === 'error' && availabilityNotice
+    ? { title: 'Service temporarily unavailable', message: availabilityNotice, action: 'retry' }
+    : SESSION_PROOF_COPY[proofStatus];
   return (
     <Box
       flex={1}

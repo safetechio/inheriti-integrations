@@ -1,3 +1,4 @@
+import { businessAvailabilityCode } from '@safetech/inheriti-elements-core';
 import { CLI_COMMAND } from '../install-identity.js';
 import { CliConfigurationInvalid } from '../configuration.js';
 import { OrganizationChoiceRequired } from '../organizations.js';
@@ -13,6 +14,9 @@ export function messageFor(error: unknown, business = false, automationCommand?:
   if (error instanceof OrganizationChoiceRequired) return error.message;
   if (error instanceof CliConfigurationInvalid) return error.message;
   if (error instanceof UsePlanInvalid) return error.message;
+  const availability = availabilityCodeFor(error);
+  if (availability) return MESSAGES[availability]!;
+  if ((error as { status?: unknown })?.status === 401) return MESSAGES.operator_reauthentication_required!;
   const networkCode = (error as { cause?: { code?: unknown } })?.cause?.code;
   if (networkCode === 'ECONNREFUSED' || networkCode === 'ENOTFOUND' || networkCode === 'ETIMEDOUT' || networkCode === 'UND_ERR_CONNECT_TIMEOUT') {
     return 'Cannot connect to the Inheriti API.';
@@ -62,6 +66,12 @@ export function messageFor(error: unknown, business = false, automationCommand?:
   return typeof name === 'string' && name !== 'Error' ? MESSAGES[name] ?? name : 'The command failed.';
 }
 
+export function availabilityCodeFor(error: unknown) {
+  const value = error as { status?: number; code?: unknown; details?: { error?: unknown } } | null;
+  const detail = value?.details?.error ?? value?.code;
+  return businessAvailabilityCode(value?.status, typeof detail === 'string' ? detail : undefined);
+}
+
 export function providerDiagnosticFor(error: unknown): string | undefined {
   const descriptor = error && typeof error === 'object'
     ? Object.getOwnPropertyDescriptor(error, 'providerDiagnostic') : undefined;
@@ -70,6 +80,8 @@ export function providerDiagnosticFor(error: unknown): string | undefined {
 }
 
 export function planCreationFailureMessage(stage: 'key' | 'context' | 'save', error: unknown): string {
+  const availability = availabilityCodeFor(error);
+  if (availability) return MESSAGES[availability]!;
   const status = (error as { status?: unknown })?.status;
   if (status === 401) return MESSAGES.operator_reauthentication_required!;
   if (status === 402) return 'The Organisation has reached its plan capacity.';
@@ -274,6 +286,7 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   operator_session_changed: 'The signed-in session changed during this command. Retry with the current account.',
   plan_not_found: 'No such plan in this Application.',
   plan_request_rate_limited: 'Too many requests. Try again shortly.',
+  service_maintenance: 'Inheriti® Business is temporarily unavailable for maintenance. Check the service status before retrying; verify any interrupted operation first.',
   elements_api_unavailable: 'The plan service is unavailable. Try again shortly.',
   plan_request_failed: 'Could not reach the plan service.',
   plan_governance_reconfiguration_required: 'This plan needs more independent moderators or a valid approval threshold. Update Moderators in Inheriti Business plan settings, or ask a plan editor to do it.',

@@ -48,8 +48,8 @@ export function createCore(
 }
 
 export async function loadPlans(core: BrowserIntegrationCore): Promise<PanelState> {
-  if (!(await core.getAccessToken())) return { kind: 'SIGNED_OUT' };
   try {
+    if (!(await core.getAccessToken())) return { kind: 'SIGNED_OUT' };
     const page = await core.listPlans({ assetType: 'USER-PSWD' });
     return page.items.length === 0
       ? { kind: 'EMPTY', reason: 'no-autofill-plans' }

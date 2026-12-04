@@ -1,4 +1,4 @@
-import { trayMessages as messages } from '../../../messages.js';
+import { availabilityMessage, trayMessages as messages } from '../../../messages.js';
 
 export function creationErrorMessage(error: unknown): string {
   const { message, code, status } = error instanceof Error
@@ -26,6 +26,6 @@ export function creationErrorMessage(error: unknown): string {
     case status === 413 || status === 507 || code === 'plan_storage_capacity_exceeded' || code === 'media_storage_capacity_exceeded':
       return messages.fileTooLarge;
     default:
-      return messages.retryError;
+      return availabilityMessage(error) ?? messages.retryError;
   }
 }

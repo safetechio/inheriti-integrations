@@ -39,6 +39,19 @@ it.each([Object.assign(new Error('forbidden'), { status: 403 }), new Error('netw
     expect(publish).not.toHaveBeenCalled();
   });
 
+it.each([
+  [Object.assign(new Error('Unavailable'), { status: 503 }), 'elements_api_unavailable'],
+  [Object.assign(new Error('Unavailable'), { status: 503, code: 'SERVICE_MAINTENANCE' }), 'service_maintenance'],
+])('returns a stable outage without signing out or replaying a read', async (error, code) => {
+  const session = { listInboxConversations: vi.fn().mockRejectedValueOnce(error).mockResolvedValue({ items: [] }), signOut: vi.fn() };
+  registerInboxIpc(session as unknown as TraySession, vi.fn());
+
+  await expect(handlers.get('tray:inbox-conversations')!({})).rejects.toThrow(code as string);
+  expect(session.listInboxConversations).toHaveBeenCalledOnce();
+  expect(session.signOut).not.toHaveBeenCalled();
+  await expect(handlers.get('tray:inbox-conversations')!({})).resolves.toEqual({ items: [] });
+});
+
 it('keeps the current session when a canceled Inbox preparation reports late token expiry', async () => {
   let rejectToken!: (error: Error) => void;
   const token = new Promise<string>((_resolve, reject) => { rejectToken = reject; });

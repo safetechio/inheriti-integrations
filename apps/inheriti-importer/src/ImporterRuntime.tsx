@@ -47,10 +47,17 @@ export function ImporterRuntime({ children }: { children: ReactNode }) {
             path: `${url.pathname}${url.search}`,
             body: typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body,
             signal: init?.signal ?? undefined,
+            returnErrorResponse: true,
           });
-          return new Response(JSON.stringify(response.body ?? null), {
+          const headers = new Headers({ 'content-type': 'application/json' });
+          for (const name of ['retry-after', 'x-request-id']) {
+            const value = response.headers?.[name];
+            const first = typeof value === 'string' ? value : value?.[0];
+            if (first) headers.set(name, first);
+          }
+          return new Response(response.status === 204 ? null : JSON.stringify(response.body ?? null), {
             status: response.status,
-            headers: { 'content-type': 'application/json' },
+            headers,
           });
         },
       }),

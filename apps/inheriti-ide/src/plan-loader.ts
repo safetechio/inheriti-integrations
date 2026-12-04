@@ -1,3 +1,4 @@
+import { businessAvailabilityCode } from '@safetech/inheriti-elements-core';
 import type { NodeIntegrationCore } from '@safetech/inheriti-elements-core/node';
 import type { PlanSummary } from '@safetech/inheriti-elements-core';
 import type { PlanViewState } from './plan-view-model.js';
@@ -48,7 +49,11 @@ const STABLE_CODE = /^[a-z][a-z0-9_]{2,63}$/u;
 
 export function codeOf(error: unknown): string {
   if (error instanceof ExtensionConfigurationInvalid) return error.code;
-  const value = error as { code?: unknown; details?: { error?: unknown } } | null;
+  const value = error as { status?: number; code?: unknown; details?: { error?: unknown } } | null;
+  const detail = value?.details?.error ?? value?.code;
+  const availability = businessAvailabilityCode(value?.status, typeof detail === 'string' ? detail : undefined);
+  if (availability) return availability;
+  if (value?.status === 401) return 'operator_reauthentication_required';
   if (typeof value?.code === 'string' && STABLE_CODE.test(value.code)) return value.code;
   const detailCode = value?.details?.error;
   return typeof detailCode === 'string' && STABLE_CODE.test(detailCode) ? detailCode : 'plan_request_failed';

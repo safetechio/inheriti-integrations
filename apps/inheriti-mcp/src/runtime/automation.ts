@@ -9,7 +9,7 @@ import {
 } from '@safetech/inheriti-elements-core/node-base';
 import type { AutomationProvider, AutomationTrust } from '@safetech/inheriti-elements-core/node-base';
 import type { MetadataTools, AutomationTrustInput } from '../server.js';
-import { coded } from './errors.js';
+import { coded, lifecycleMessages, safeErrorCode } from './errors.js';
 
 const automationTrust = (input: AutomationTrustInput, connectionId: string): AutomationTrust =>
   input.method === 'GOOGLE_CLOUD_SERVICE_ACCOUNT_OIDC'
@@ -227,7 +227,9 @@ export async function startAutomationSetup(this: MetadataTools, connectionId: st
     job.status = result.action === 'verified' ? 'COMPLETE' : 'CANCELED';
     job.phase = job.status;
   })()
-    .catch(() => {
+    .catch((error) => {
+      const code = safeErrorCode(error);
+      if (['service_maintenance', 'elements_api_unavailable'].includes(code)) job.code = code;
       job.status = windowState.unavailable ? 'FAILED' : controller.signal.aborted ? 'CANCELED' : 'FAILED';
       job.phase = windowState.unavailable ? 'WINDOW_UNAVAILABLE' : job.status;
     })
@@ -259,5 +261,6 @@ export async function automationSetupStatus(this: MetadataTools, jobId: string, 
     job.controller.abort();
     await job.done;
   }
-  return { jobId: job.id, status: job.status, phase: job.phase };
+  return { jobId: job.id, status: job.status, phase: job.phase,
+    ...(job.code ? { code: job.code, message: lifecycleMessages[job.code] } : {}) };
 }

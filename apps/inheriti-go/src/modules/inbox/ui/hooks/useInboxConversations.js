@@ -1,3 +1,4 @@
+import { availabilityMessage } from '../../../../messages.js';
 import { useEffect, useRef, useState } from 'react';
 
 const CACHE_MS = 2 * 60_000;
@@ -25,7 +26,7 @@ export function useInboxConversations(organizationId, memberId) {
     const latest = ++request.current;
     window.inheritiTray.inboxConversations()
       .then((page) => { if (generation.current === current && request.current === latest) remember(page.items); })
-      .catch(() => { if (generation.current === current && request.current === latest) setError('Could not load conversations. Try again.'); })
+      .catch(error => { if (generation.current === current && request.current === latest) setError(availabilityMessage(error) ?? 'Could not load conversations. Try again.'); })
       .finally(() => { if (generation.current === current && request.current === latest) setBusy(''); });
     return () => { generation.current++; };
   }, []);
@@ -38,8 +39,8 @@ export function useInboxConversations(organizationId, memberId) {
     try {
       const page = await window.inheritiTray.inboxConversations();
       if (generation.current === current && request.current === latest) remember(page.items);
-    } catch {
-      if (generation.current === current && request.current === latest) setError('Could not load conversations. Try again.');
+    } catch (error) {
+      if (generation.current === current && request.current === latest) setError(availabilityMessage(error) ?? 'Could not load conversations. Try again.');
     } finally {
       if (generation.current === current && request.current === latest) setBusy('');
     }
@@ -59,8 +60,8 @@ export function useInboxConversations(organizationId, memberId) {
         return next;
       });
       return conversation;
-    } catch {
-      if (generation.current === current) setError('Could not start the conversation. Try again.');
+    } catch (error) {
+      if (generation.current === current) setError(availabilityMessage(error) ?? 'Could not start the conversation. Try again.');
     } finally {
       if (generation.current === current) setBusy('');
     }
@@ -82,9 +83,9 @@ export function useInboxConversations(organizationId, memberId) {
         });
       }
       return true;
-    } catch {
+    } catch (error) {
       if (generation.current === current) {
-        setError('Could not change members. The conversation may have changed; review the refreshed list and try again.');
+        setError(availabilityMessage(error) ?? 'Could not change members. The conversation may have changed; review the refreshed list and try again.');
         try {
           const page = await window.inheritiTray.inboxConversations();
           if (generation.current === current) remember(page.items);

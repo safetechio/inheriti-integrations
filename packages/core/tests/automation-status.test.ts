@@ -54,3 +54,14 @@ it('preserves a denied access without suggesting another approval', () => {
   expect(parseAutomationStatus(denied, plan, connection).executions.items[0])
     .toMatchObject({ stage: 'DENIED', status: 'FAILED', nextAction: null });
 });
+
+it('distinguishes automation status maintenance from outage and ordinary authentication failure', async () => {
+  const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ error: 'SERVICE_MAINTENANCE' }, { status: 503, headers: { 'retry-after': '300' } }))
+    .mockResolvedValueOnce(new Response('<html>Unavailable</html>', { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 401 }));
+  const read = createAutomationStatusReader({ apiUrl: 'http://localhost:3400/integrations/', organizationId: org, environment: 'TEST', getBearerToken: async () => 'token', fetchImpl });
+  await expect(read(plan, connection)).rejects.toMatchObject({ code: 'service_maintenance', status: 503, retryAfterSeconds: 300 });
+  await expect(read(plan, connection)).rejects.toMatchObject({ code: 'elements_api_unavailable', status: 503 });
+  await expect(read(plan, connection)).rejects.toThrow('automation_status_authentication_required');
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
+});

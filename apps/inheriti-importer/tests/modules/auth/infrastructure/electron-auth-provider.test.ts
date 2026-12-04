@@ -105,6 +105,34 @@ describe('createElectronAuthProvider account transitions', () => {
     });
   });
 
+  it('revalidates the active account after maintenance without replaying the account switch', async () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    });
+    let active = 'account-a';
+    const auth = {
+      activate: vi.fn(async (key: string) => { active = key; return { userId: 'B' }; }),
+      session: vi.fn(async () => ({ userId: 'B' })),
+      accounts: vi.fn(async () => ['account-a', 'account-b'].map(key => ({ key, subject: key, active: key === active }))),
+    };
+    const api = { request: vi.fn(async () => ({ status: 503, body: { error: 'SERVICE_MAINTENANCE' } })) };
+    // @ts-expect-error test-only bridge stub
+    globalThis.window.inheriti = { auth, api };
+    const provider = createElectronAuthProvider(async () => {});
+    provider.dispatch = vi.fn();
+    await expect(provider.activateAccount('account-b', 'org-b')).rejects.toMatchObject({ code: 'service_maintenance' });
+    expect(active).toBe('account-b');
+    expect(values.get('selectedOrganizationId:account-b')).toBeUndefined();
+    expect(auth.activate).toHaveBeenCalledTimes(1);
+    await provider.restoreSession();
+    expect(auth.activate).toHaveBeenCalledTimes(1);
+    expect(auth.session).toHaveBeenCalledTimes(1);
+    expect(provider.dispatch).toHaveBeenCalledWith({ type: 'SIGN_IN', userData: { userId: 'B' } });
+  });
+
   it('does not save an inaccessible cross-account organization', async () => {
     const values = new Map<string, string>();
     vi.stubGlobal('localStorage', {

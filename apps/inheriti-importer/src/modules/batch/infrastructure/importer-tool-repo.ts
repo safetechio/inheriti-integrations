@@ -1,3 +1,5 @@
+import { businessAvailabilityCode } from '@safetech/inheriti-elements-core';
+import { availabilityMessage } from '@modules/_shared/domain/api-status-error';
 import type { ElectronHttpTransport } from '@modules/_shared/infrastructure/transport/electron-http-transport';
 import type { MaterialisedAsset } from '@modules/plans/domain/asset-materializer';
 
@@ -190,8 +192,9 @@ export class ImporterToolRequestError extends Error {
   constructor(status: number, body: unknown) {
     const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : undefined;
     const description = typeof record?.description === 'string' ? record.description : undefined;
-    const code = typeof record?.error === 'string' ? record.error : undefined;
-    super(description || code || `The staging request failed (${status}).`);
+    const wireCode = typeof record?.error === 'string' ? record.error : undefined;
+    const code = businessAvailabilityCode(status, wireCode) ?? wireCode;
+    super(availabilityMessage({ status, code }) || description || code || `The staging request failed (${status}).`);
     this.code = code;
     this.status = status;
   }

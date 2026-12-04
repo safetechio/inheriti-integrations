@@ -370,3 +370,18 @@ describe('AWS automation secret session', () => {
     expect(proofs[0]?.region).toBe('us-east-1');
   });
 });
+
+it.each([
+  [503, 'SERVICE_MAINTENANCE', 'service_maintenance'],
+  [503, undefined, 'elements_api_unavailable'],
+  [401, 'SERVICE_MAINTENANCE', 'automation_job_denied'],
+])('does not replay a job request after status %s (%s)', async (status, wireCode, code) => {
+  const transport = vi.fn(async (input: RequestInfo | URL) => {
+    if (new URL(String(input)).hostname === 'token.actions.githubusercontent.com') return Response.json({ value: 'proof' });
+    return wireCode ? Response.json({ ok: false, error: wireCode }, { status }) : new Response('Unavailable', { status });
+  });
+  const work = vi.fn();
+  await expect(withAutomationSecrets('https://business.example/api', environment, work, transport)).rejects.toThrow(code);
+  expect(work).not.toHaveBeenCalled();
+  expect(transport.mock.calls.filter(([input]) => new URL(String(input)).hostname === 'business.example')).toHaveLength(1);
+});

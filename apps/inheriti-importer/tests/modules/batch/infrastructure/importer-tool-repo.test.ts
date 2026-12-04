@@ -331,6 +331,14 @@ describe('ImporterToolRepo', () => {
     ).rejects.toThrow('STAGED_PLAN_MISSING_NAME');
   });
 
+  it('does not interpret an unavailable staged-item lookup as permission to create again', async () => {
+    const request = vi.fn().mockResolvedValue({ status: 503, body: { error: 'SERVICE_MAINTENANCE' } });
+    const repo = new ImporterToolRepo({ request } as never);
+    await expect(repo.isStaged('org-1', 'plan-1')).rejects.toMatchObject({ status: 503, code: 'service_maintenance' });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]?.[0]).toMatchObject({ method: 'GET' });
+  });
+
   it('isStaged() returns true on 2xx, false on staged_item_not_found, and throws on any other error', async () => {
     const found = new ImporterToolRepo(
       fakeTransport(() => ({ status: 200, body: { result: { id: 'plan-1' } } })),

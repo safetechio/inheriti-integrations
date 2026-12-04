@@ -20,6 +20,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
   reauthentication_required: 'Session expired — sign in again',
   operator_reauthentication_required: 'Session expired — sign in again',
   plan_request_rate_limited: 'Too many requests — try again shortly',
+  service_maintenance: 'Inheriti® Business is temporarily unavailable for maintenance — check availability before retrying',
   elements_api_unavailable: 'The plan service is unavailable — try again shortly',
   plan_request_failed: 'Could not reach the plan service',
   plan_governance_reconfiguration_required: 'This plan needs more independent moderators or a valid approval threshold. Update Moderators in Inheriti Business plan settings, or ask a plan editor to do it.',

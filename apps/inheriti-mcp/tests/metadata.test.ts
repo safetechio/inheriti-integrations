@@ -43,3 +43,17 @@ describe('model-facing metadata', () => {
     expect(JSON.stringify(result)).not.toContain('private diagnostic');
   });
 });
+
+it.each([
+  [503, 'SERVICE_MAINTENANCE', 'service_maintenance'],
+  [503, undefined, 'elements_api_unavailable'],
+])('returns a safe structured availability failure for %s (%s)', async (status, wireCode, code) => {
+  const result = await safeResult(async () => { throw Object.assign(new Error('private diagnostic'), { status, code: wireCode }); })({});
+  expect(result).toMatchObject({ isError: true, structuredContent: { code, message: expect.stringContaining('unavailable') } });
+  expect(JSON.stringify(result)).not.toContain('private diagnostic');
+});
+
+it('does not confuse a 401 with maintenance', async () => {
+  const result = await safeResult(async () => { throw Object.assign(new Error('private diagnostic'), { status: 401, code: 'SERVICE_MAINTENANCE' }); })({});
+  expect(result).toMatchObject({ isError: true, content: [{ text: 'operator_reauthentication_required' }] });
+});

@@ -86,3 +86,17 @@ it('waits for an in-flight create before reporting cancellation', async () => {
   finishCreate({ planId: 'plan-2', status: 'READY' });
   expect(await cancellation).toEqual({ jobId, status: 'CREATED', phase: 'COMPLETE', planId: 'plan-2' });
 });
+
+it('reports temporary maintenance from asynchronous plan creation', async () => {
+  mock.runBrowser.mockReset().mockRejectedValue(Object.assign(new Error('private diagnostic'), {
+    status: 503, code: 'SERVICE_MAINTENANCE',
+  }));
+  const tools = Object.assign(new MetadataTools(), { config: { deployment: 'local' } }) as any;
+  tools.config = { apiUrl: 'https://example.test', environment: 'TEST', deployment: 'local' };
+  tools.selected = async () => ({ organizationId: 'org', core: { getAccessToken: async () => 'token' } });
+  const { jobId } = await tools.createPlanWithAssistant();
+  await vi.waitFor(async () => expect(await tools.planCreationStatus(jobId)).toMatchObject({
+    jobId, status: 'FAILED', code: 'service_maintenance', message: expect.stringContaining('temporarily unavailable'),
+  }));
+  expect(mock.runBrowser).toHaveBeenCalledOnce();
+});

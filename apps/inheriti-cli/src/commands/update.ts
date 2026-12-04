@@ -1,3 +1,4 @@
+import { availabilityCodeFor, messageFor } from './errors.js';
 import { createHash } from 'node:crypto';
 import { mkdtemp, open, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -20,6 +21,7 @@ export async function requireCliUpdate(context: CliContext, terminal: Terminal, 
   catch (error) {
     const failure = error as { status?: unknown; code?: unknown } | null;
     const status = failure?.status;
+    if (availabilityCodeFor(error)) { terminal.writeError(messageFor(error, true)); return 1; }
     if (status === 401) throw Object.assign(new Error('operator_reauthentication_required'), { code: 'operator_reauthentication_required' });
     if (status === 403 || ['operator_reauthentication_required', 'operator_not_signed_in', 'reauthentication_required'].includes(String(failure?.code))) throw error;
     terminal.writeError('Could not check for a required update. Retry when Inheriti Business is available.');
