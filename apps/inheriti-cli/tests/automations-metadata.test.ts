@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { cliTarball } from './fixtures/cli-tarball.js';
 
 const { listConnections, listGrants, proofBrowser, createConnection, createGrant, activateGrant, disableConnection, changeTrust, revokeGrant, replaceResponsibleMember, getVerifiedGithubRelease, close, complete, windowClosed, select, installEc2Cli } = vi.hoisted(() => ({
-  listConnections: vi.fn(async () => [{ id: 'connection-1', name: 'CI', provider: 'GITHUB', environment: 'TEST', status: 'VERIFIED', trust: { privateKey: 'NEVER_PRINT' }, verifiedIdentity: 'NEVER_PRINT' }]),
+  listConnections: vi.fn(async () => [{ id: 'connection-1', name: 'CI', provider: 'GITHUB', environment: 'TEST', status: 'VERIFIED', managingTeamId: '9fcd3f5c-f016-44b0-9c19-024f5693bdef', trust: { privateKey: 'NEVER_PRINT' }, verifiedIdentity: 'NEVER_PRINT' }]),
   listGrants: vi.fn(async (): Promise<Array<{ id: string; planId?: string; connectionId: string; responsibleMemberId: string; status: string; proof?: string }>> =>
     [{ id: 'grant-1', connectionId: 'connection-1', responsibleMemberId: 'member-1', status: 'ACTIVE', proof: 'NEVER_PRINT' }]),
   close: vi.fn(), complete: vi.fn(), windowClosed: { callback: undefined as undefined | ((reason: 'unavailable' | 'closed') => void) },
@@ -41,6 +41,7 @@ it('prints only allowlisted connection and grant metadata', async () => {
   expect(await automationMetadata(context as never, configuration as never, output, 'plan-1')).toBe(0);
   const printed = output.write.mock.calls.flat().join('\n');
   expect(printed).toContain('connection-1');
+  expect(printed).toContain('9fcd3f5c-f016-44b0-9c19-024f5693bdef');
   expect(printed).toContain('member-1');
   expect(printed).not.toContain('NEVER_PRINT');
   expect(listGrants).toHaveBeenCalledWith('plan-1');

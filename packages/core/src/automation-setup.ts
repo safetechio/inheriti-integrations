@@ -10,7 +10,7 @@ export type AutomationTrust =
   | { method: 'GOOGLE_CLOUD_SERVICE_ACCOUNT_OIDC'; audience: string; serviceAccountSubject: string }
   | { method: 'AWS_IAM_ROLE'; roleArn: string }
   | { method: 'PORTABLE_SIGNED_ASSERTION'; keyId: string; publicKey: string; runnerSubject: string; environment: string };
-export type AutomationConnection = { id: string; name: string; provider: AutomationProvider; environment: 'TEST' | 'LIVE'; status: string; trust: AutomationTrust };
+export type AutomationConnection = { id: string; name: string; provider: AutomationProvider; environment: 'TEST' | 'LIVE'; status: string; trust: AutomationTrust; managingTeamId?: string | null };
 export type AutomationGrant = { id: string; planId: string; connectionId: string; responsibleMemberId: string; status: string };
 export type AutomationPlan = { id: string; title?: string; name?: string };
 export type AutomationMember = { id: string; firstName?: string; lastName?: string; email?: string; status?: string; masterKeyStatus?: string };
@@ -96,7 +96,8 @@ export function createAutomationSetupOperations(options: {
     if (!record(trust) || typeof trust.method !== 'string') return false;
     try { return AutomationProviderValue.from(provider).accepts(trust as AutomationTrust); } catch { return false; }
   };
-  const connectionValid = (item: unknown) => record(item) && typeof item.id === 'string' && typeof item.name === 'string' && providerValid(item.provider, item.trust) && typeof item.status === 'string';
+  const connectionValid = (item: unknown) => record(item) && typeof item.id === 'string' && typeof item.name === 'string' && providerValid(item.provider, item.trust) && typeof item.status === 'string' &&
+    (item.managingTeamId == null || typeof item.managingTeamId === 'string');
   const grantValid = (item: unknown) => record(item) && typeof item.id === 'string' && typeof item.planId === 'string' && typeof item.connectionId === 'string' && typeof item.responsibleMemberId === 'string' && typeof item.status === 'string';
   return {
     getVerifiedGithubRelease: async () => {

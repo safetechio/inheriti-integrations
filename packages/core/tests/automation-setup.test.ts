@@ -65,7 +65,9 @@ describe('automation setup', () => {
       return new Response(JSON.stringify({ ok: true, result: [] }), { status: 200 });
     }) as typeof fetch;
     const operations = createAutomationSetupOperations({ apiUrl: 'http://business.localhost:3400/integrations/', organizationId: org, environment: 'TEST', getBearerToken: async () => 'jwt', fetchImpl });
-    await operations.createConnection({ id, name: 'CI', provider: 'GITHUB', environment: 'TEST', trust: { method: 'GITHUB_ACTIONS_OIDC', repositoryName: 'owner/repo', environment: 'test', workflow: 'publish.yml' } });
+    const connection = { id, name: 'CI', provider: 'GITHUB', environment: 'TEST', managingTeamId: org,
+      trust: { method: 'GITHUB_ACTIONS_OIDC', repositoryName: 'owner/repo', environment: 'test', workflow: 'publish.yml' } } as const;
+    await operations.createConnection(connection);
     await operations.verifyConnection(id, 'secret proof');
     await operations.createGrant(id, { id, connectionId: id, responsibleMemberId: id });
     expect(calls.map(({ url, init }) => [new URL(url).pathname, init.method])).toEqual([
@@ -75,8 +77,22 @@ describe('automation setup', () => {
     ]);
     expect(calls.every(({ init }) => (init.headers as Record<string, string>).Authorization === 'Bearer jwt')).toBe(true);
     expect(calls.every(({ init }) => (init.headers as Record<string, string>)['x-organization-id'] === org && (init.headers as Record<string, string>)['x-elements-environment'] === 'TEST')).toBe(true);
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual(connection);
     expect(JSON.parse(calls[1]!.init.body as string)).toEqual({ proof: 'secret proof' });
     expect(calls[1]!.url).not.toContain('secret proof');
+  });
+
+  it('reads managing team assignments and accepts legacy connections without them', async () => {
+    const connection = { id, name: 'CI', provider: 'GITHUB', environment: 'TEST', status: 'VERIFIED',
+      trust: { method: 'GITHUB_ACTIONS_OIDC', repositoryName: 'owner/repo', environment: 'test', workflow: 'publish.yml' } };
+    const assigned = { ...connection, managingTeamId: org };
+    const unassigned = { ...connection, managingTeamId: null };
+    const operations = createAutomationSetupOperations({ apiUrl: 'http://localhost:3400/integrations/',
+      organizationId: org, environment: 'TEST', getBearerToken: async () => 'jwt',
+      fetchImpl: async url => Response.json({ ok: true,
+        result: String(url).endsWith('/automation-connections') ? [assigned, unassigned, connection] : assigned }) });
+    await expect(operations.listConnections()).resolves.toEqual([assigned, unassigned, connection]);
+    await expect(operations.getConnection(id)).resolves.toEqual(assigned);
   });
 
   it('preserves only actionable grant errors from the matching Business request', async () => {

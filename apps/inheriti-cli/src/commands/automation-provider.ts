@@ -22,7 +22,8 @@ type ApplyInput = {
   environment: Record<string, string>;
 };
 
-const commonFlags = ['--id', '--name', '--provider', '--deployment-environment'];
+export const managingTeamIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const commonFlags = ['--id', '--name', '--provider', '--deployment-environment', '--managing-team'];
 
 abstract class CliAutomationProvider {
   abstract readonly value: AutomationProvider;
