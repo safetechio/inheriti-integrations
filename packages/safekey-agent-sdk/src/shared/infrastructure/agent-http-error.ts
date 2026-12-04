@@ -9,7 +9,8 @@ const safeCodes = new Set([
   'Internal Server Error', 'Bad Gateway', 'Service Unavailable', 'Gateway Timeout',
   'bad_request', 'validation_failed', 'unauthorized', 'forbidden', 'not_found',
   'conflict', 'too_many_requests', 'internal_server_error', 'service_unavailable',
-  'safekey_agent_custody_claim_expired', 'safekey_agent_installation_denied', 'safekey_agent_release_request_invalid',
+  'safekey_agent_custody_claim_expired', 'safekey_agent_custody_denied', 'safekey_agent_custody_not_available',
+  'safekey_agent_installation_denied', 'safekey_agent_release_request_invalid',
 ]);
 
 type Operation = typeof operations[number];

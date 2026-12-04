@@ -99,6 +99,23 @@ describe('HTTP Organisation Key custody', () => {
     await expect(client.receive(claim)).resolves.toBeUndefined();
   });
 
+  it.each(['safekey_agent_custody_denied', 'safekey_agent_custody_not_available'])(
+    'reports receive rejection %s with correlation and without retrying', async code => {
+      const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(
+        { ok: false, error: code, description: 'private diagnostic' },
+        { status: 400, headers: { 'x-request-id': 'custody-check-42' } },
+      ));
+      const client = new HttpOrganizationKeyCustodyClient(
+        'dev', installation, { signChallenge: async () => Buffer.alloc(64) }, request,
+      );
+
+      await expect(client.receive(claim)).rejects.toMatchObject({ diagnostic: {
+        operation: 'Organisation Key custody request', status: 400, code, requestId: 'custody-check-42',
+      } });
+      expect(request).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('accepts before confirming and leaves confirmations untouched after a local failure or timeout', async () => {
     const receive = vi.fn().mockResolvedValueOnce(new SealedOrganizationKey(Buffer.alloc(256)))
       .mockResolvedValueOnce(undefined).mockResolvedValueOnce(new SealedOrganizationKey(Buffer.alloc(256)));
