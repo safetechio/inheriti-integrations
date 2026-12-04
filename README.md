@@ -1,6 +1,7 @@
 # Inheriti® Integrations
 
-Inheriti® Integrations brings Inheriti® Business protection plans into the tools people already use. This repository contains desktop, browser, and developer tools for signing in, working with organizations, and protecting or accessing plan data.
+Inheriti® Integrations brings Inheriti® Business protection plans into the tools people already use. 
+This repository contains desktop, browser, and developer tools for signing in, working with organizations, and protecting or accessing plan data.
 
 - **[Inheriti® Go](apps/inheriti-go/README.md)** — a desktop companion for creating and editing plans.
 - **[Inheriti® Importer](apps/inheriti-importer/README.md)** — import secrets from external sources into Inheriti® Business plans.
