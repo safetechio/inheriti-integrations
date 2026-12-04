@@ -75,3 +75,5 @@ The CLI status result is the runtime health signal. The Business installation ba
 | `stopped` | The runtime has stopped. |
 
 When available, report the diagnostic operation, HTTP status, recognized code and request ID. Do not request raw response bodies, credentials or protected values. An HTTP 400 or a degraded state is not sufficient reason to repeat a write. If readiness or the outcome is unknown, report it as unconfirmed.
+
+During receipt, `safekey_agent_custody_not_available` means the claim is ineligible for receipt. Check its current status in Business. For `safekey_agent_custody_denied`, verify that Business still shows the intended installation as active and that the Agent is using its current configuration.
