@@ -4,6 +4,8 @@ import { TREE_ICON_NAMES } from '@/assets/file-type-icons/catalog';
 import { sourceStructureDragType, type GroupingAsset } from '../../types';
 import type { useAssetSelection } from '../../hooks/use-asset-selection';
 import type { usePlanGrouping } from '../../hooks/use-plan-grouping';
+import { BranchActionsMenu } from '../../../components/BranchActionsMenu';
+import { branchShortcutHint, branchShortcutHoverDelay } from '../../../components/BranchActionsMenu/shortcut';
 import { sourceStructureRoot, type SourceTreeNode } from './source-tree';
 import { setItemDragImage } from '@modules/_shared/ui/drag/set-item-drag-image';
 
@@ -61,6 +63,7 @@ export function SourceAssetTree({
   const row = (node: SourceTreeNode, depth: number, selectedAncestor = false): ReactNode => {
     const open = expanded[node.key] ?? initialOpen.has(node.key);
     const branchOpen = isBranchOpen(node);
+    const toggleSubtree = () => toggleBranch(node, !branchOpen);
     const groupRoots = selection?.sourceGroupRoots;
     const included = selectedAncestor || groupRoots === 'all' || Boolean(groupRoots?.includes(node.key));
     const checked = included && node.descendants.every((asset) => selected?.has(asset.id));
@@ -75,7 +78,7 @@ export function SourceAssetTree({
           flexDirection="row"
           alignItems="center"
           gap="xs"
-          style={{ paddingLeft: depth * 20 }}
+          style={{ paddingLeft: `calc(var(--plan-source-inset, 0px) + ${depth * 20}px)` }}
           draggable={draggable}
           onClick={(event: MouseEvent) => {
             if (node.source && !(event.ctrlKey || event.metaKey)) return;
@@ -103,11 +106,12 @@ export function SourceAssetTree({
             grouping.endDrag();
           }}
         >
-          <IconAction
+          <Tooltip content={branchShortcutHint} focusable={false} hoverDelay={branchShortcutHoverDelay}><IconAction
             name={open ? TREE_ICON_NAMES.collapse : TREE_ICON_NAMES.expand}
             label={`${open ? 'Collapse' : 'Expand'} ${node.source ? 'source' : 'folder'} ${node.name}`}
             onPress={() => toggle(node.key, open)}
-          />
+            onAltPress={toggleSubtree}
+          /></Tooltip>
           {selection ? (
             <Checkbox
               aria-label={`Select ${node.source ? 'source' : 'folder'} ${node.name}`}
@@ -133,16 +137,10 @@ export function SourceAssetTree({
           <Text variant="bodySmall" style={{ flex: 1, minWidth: 0 }} numberOfLines={1}>
             {node.name}
           </Text>
-          <Tooltip content={branchOpen ? 'Collapse all folders and assets' : 'Expand all folders and assets'}>
-            <IconAction
-              name={branchOpen ? 'angles-up' : 'angles-down'}
-              label={`${branchOpen ? 'Collapse' : 'Expand'} all in ${node.name}`}
-              onPress={() => toggleBranch(node, !branchOpen)}
-            />
-          </Tooltip>
           <Text variant="bodySmall" color="gray" numberOfLines={1} style={{ flexShrink: 0 }}>
             {node.descendants.length.toLocaleString()} {node.descendants.length === 1 ? 'asset' : 'assets'}
           </Text>
+          <BranchActionsMenu label={node.name} expanded={branchOpen} onToggle={toggleSubtree} />
         </Box>
         {open ? (
           <>

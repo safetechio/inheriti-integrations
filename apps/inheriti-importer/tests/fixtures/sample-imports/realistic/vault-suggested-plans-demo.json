@@ -1,0 +1,508 @@
+[
+  {
+    "request_id": "00000000-0000-4000-8000-000000011001",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Databases/Billing-db-password",
+    "data": {
+      "data": {
+        "username": "demo-operator-01",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0001"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011002",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Databases/billing_api_key",
+    "data": {
+      "data": {
+        "username": "demo-operator-02",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0002"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011003",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Databases/billing-admin",
+    "data": {
+      "data": {
+        "username": "demo-operator-03",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0003"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011004",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Databases/Grafana-admin",
+    "data": {
+      "data": {
+        "username": "demo-operator-04",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0004"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011005",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Databases/grafana-api-key",
+    "data": {
+      "data": {
+        "username": "demo-operator-05",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0005"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011006",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Databases/Billing dashboard",
+    "data": {
+      "data": {
+        "username": "demo-operator-06",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0006"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011007",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Databases/VPN Break Glass",
+    "data": {
+      "data": {
+        "username": "demo-operator-07",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0007"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011008",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Databases/api-password",
+    "data": {
+      "data": {
+        "username": "demo-operator-08",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0008"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011009",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Databases/api-token",
+    "data": {
+      "data": {
+        "username": "demo-operator-09",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0009"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011010",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Databases/production-password",
+    "data": {
+      "data": {
+        "username": "demo-operator-10",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0010"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011011",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Databases/production-token",
+    "data": {
+      "data": {
+        "username": "demo-operator-11",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0011"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011012",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Operations/PagerDuty-admin",
+    "data": {
+      "data": {
+        "username": "demo-operator-12",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0012"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011013",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Operations/pagerduty-api-key",
+    "data": {
+      "data": {
+        "username": "demo-operator-13",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0013"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011014",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Production Operations/Emergency Routebook",
+    "data": {
+      "data": {
+        "username": "demo-operator-14",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0014"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011015",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Staging Databases/Billing-db-password",
+    "data": {
+      "data": {
+        "username": "demo-operator-15",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0015"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011016",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Staging Databases/billing-api-key",
+    "data": {
+      "data": {
+        "username": "demo-operator-16",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0016"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011017",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Staging Databases/Grafana-admin",
+    "data": {
+      "data": {
+        "username": "demo-operator-17",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0017"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011018",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Warehouse/warehouse-prod-db-password",
+    "data": {
+      "data": {
+        "username": "demo-operator-18",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0018"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011019",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Warehouse/warehouse-prod-api-key",
+    "data": {
+      "data": {
+        "username": "demo-operator-19",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0019"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011020",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Warehouse/warehouse-stage-db-password",
+    "data": {
+      "data": {
+        "username": "demo-operator-20",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0020"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011021",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Warehouse/warehouse-stage-admin",
+    "data": {
+      "data": {
+        "username": "demo-operator-21",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0021"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011022",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Warehouse/warehouse-api-key-canary",
+    "data": {
+      "data": {
+        "username": "demo-operator-22",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0022"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  },
+  {
+    "request_id": "00000000-0000-4000-8000-000000011023",
+    "lease_id": "",
+    "renewable": false,
+    "lease_duration": 0,
+    "path": "Support Break Glass",
+    "data": {
+      "data": {
+        "username": "demo-operator-23",
+        "password": "SYNTHETIC-FIXTURE-VAULT-PLAN-SUGGESTION-0023"
+      },
+      "metadata": {
+        "created_time": "2025-11-01T00:00:00Z",
+        "deletion_time": "",
+        "destroyed": false,
+        "version": 1
+      }
+    },
+    "wrap_info": null,
+    "warnings": null,
+    "auth": null
+  }
+]

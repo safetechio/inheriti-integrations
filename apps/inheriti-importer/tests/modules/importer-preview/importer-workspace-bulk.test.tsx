@@ -1,8 +1,13 @@
 // @vitest-environment happy-dom
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { act, renderHook } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { SensitiveValue, type ImportSession } from '@modules/import/domain/import-model';
+import { parseVaultFile } from '@modules/import/infrastructure/parsers';
+import { importSessionFromVaultState } from '@modules/import/infrastructure/stores/vault-session-adapter';
+import { initialVaultState, vaultReducer } from '@modules/import/infrastructure/stores/vault-store';
 import { suggestedAssetToDraft } from '@modules/mapping/application/suggestion-engine';
 import { useImporterWorkspace } from '@modules/importer-preview/ImporterFlow/application/importer-workspace';
 import {
@@ -54,6 +59,46 @@ function session(): ImportSession {
 }
 
 describe('useImporterWorkspace bulk plan actions', () => {
+  it('imports and groups the Vault demo fixture while preserving its source folders', async () => {
+    const fileName = 'vault-suggested-plans-demo.json';
+    const bytes = await readFile(resolve('tests/fixtures/sample-imports/realistic', fileName));
+    const { kind, name, entries, warnings } = await parseVaultFile(Uint8Array.from(bytes).buffer, fileName);
+    const sourceId = 'suggested-plans-demo';
+    const imported = importSessionFromVaultState(vaultReducer(initialVaultState, {
+      type: 'import',
+      vault: { id: sourceId, name, kind, fileName, importedAt: '2026-01-01' },
+      entries: entries.map((entry) => ({ ...entry, sourceId })),
+      warnings,
+    }));
+    const { result } = renderHook(() => {
+      const [workspace, update] = useState(createEmptyWorkspace);
+      return { workspace, importer: useImporterWorkspace(imported, workspace, update) };
+    });
+    act(() => { expect(result.current.importer.acceptAllEligible()).toBe(23); });
+    expect(result.current.importer.unassigned).toHaveLength(23);
+    act(() => {
+      expect(result.current.importer.copySourceFolders(
+        result.current.importer.unassigned, { folderId: null, scope: 'SHARED' }, [], true,
+      ).status).toBe('copied');
+    });
+    const { plansByClientId, importFolderDrafts } = result.current.workspace;
+    const folders = new Map((importFolderDrafts ?? []).map((folder) => [folder.id, folder.sourcePath.join('/')]));
+    const plans = Object.values(plansByClientId);
+    const at = (path: string) => plans.filter(({ folderId }) => folders.get(folderId ?? '') === path);
+    expect(plans).toHaveLength(16);
+    expect(plans.flatMap(({ assets }) => assets)).toHaveLength(23);
+    expect(at('Production Databases').map(({ name, assets }) => [name, assets.length])).toEqual([
+      ['Billing', 3], ['Grafana', 2], ['Billing dashboard', 1], ['VPN Break Glass', 1],
+      ['api-password', 1], ['api-token', 1], ['production-password', 1], ['production-token', 1],
+    ]);
+    expect(at('Staging Databases').map(({ name }) => name)).toEqual(['Billing', 'Grafana-admin']);
+    expect(at('Production Operations').map(({ name }) => name)).toEqual(['PagerDuty', 'Emergency Routebook']);
+    expect(at('Warehouse').map(({ name }) => name)).toEqual([
+      'warehouse-prod', 'warehouse-stage', 'warehouse-api-key-canary',
+    ]);
+    expect(plans.find(({ name }) => name === 'Support Break Glass')?.folderId).toBeNull();
+  });
+
   it('moves an assigned asset with one setter call and one undoable history entry', () => {
     const imported = session();
     const suggestion = sourceSuggestions(imported)[0]!;

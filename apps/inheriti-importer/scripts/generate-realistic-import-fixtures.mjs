@@ -651,6 +651,79 @@ await emit(
 );
 
 await emit(
+  'vault-suggested-plans-demo.json',
+  json(
+    Object.entries({
+      'Production Databases': [
+        'Billing-db-password',
+        'billing_api_key',
+        'billing-admin',
+        'Grafana-admin',
+        'grafana-api-key',
+        'Billing dashboard',
+        'VPN Break Glass',
+        'api-password',
+        'api-token',
+        'production-password',
+        'production-token',
+      ],
+      'Production Operations': [
+        'PagerDuty-admin',
+        'pagerduty-api-key',
+        'Emergency Routebook',
+      ],
+      'Staging Databases': [
+        'Billing-db-password',
+        'billing-api-key',
+        'Grafana-admin',
+      ],
+      Warehouse: [
+        'warehouse-prod-db-password',
+        'warehouse-prod-api-key',
+        'warehouse-stage-db-password',
+        'warehouse-stage-admin',
+        'warehouse-api-key-canary',
+      ],
+      '': ['Support Break Glass'],
+    }).flatMap(([folder, names]) => names.map((name) => folder ? `${folder}/${name}` : name))
+      .map((path, index) => ({
+        request_id: uuid(11001 + index),
+        lease_id: '',
+        renewable: false,
+        lease_duration: 0,
+        path,
+        data: {
+          data: {
+            username: `demo-operator-${String(index + 1).padStart(2, '0')}`,
+            password: marker(index + 1, 'VAULT-PLAN-SUGGESTION'),
+          },
+          metadata: {
+            created_time: '2025-11-01T00:00:00Z',
+            deletion_time: '',
+            destroyed: false,
+            version: 1,
+          },
+        },
+        wrap_info: null,
+        warnings: null,
+        auth: null,
+      })),
+  ),
+  {
+    format: 'vault',
+    version: 2,
+    sourceRecords: 23,
+    expectedEntries: 23,
+    scenarios: [
+      'clear service groups in the same leaf folder',
+      'ambiguous names and generic roles as standalone plans',
+      'same service in different folders and environment qualifiers',
+      'an asset at source root',
+    ],
+  },
+);
+
+await emit(
   'aws-secretsmanager.json',
   json({
     SecretValues: times(27, (i) => ({

@@ -127,7 +127,10 @@ it('copies distinct file roots, exact deep paths, and plan capacity in a single 
   const result = copySourceStructure(
     initial,
     [
-      ...Array.from({ length: 12 }, (_, index) => selected(`atlas-${index}`, 'atlas', leaf)),
+      ...Array.from({ length: 12 }, (_, index) => {
+        const asset = selected(`atlas-${index}`, 'atlas', leaf);
+        return { ...asset, draft: { ...asset.draft, name: index % 2 ? 'billing-api-key' : 'billing-db-password' } };
+      }),
       selected('atlas-literal', 'atlas', ['Operations', 'Support / Internal tools']),
       selected('beacon-leaf', 'beacon', leaf),
       selected('beacon-root', 'beacon', []),
@@ -148,8 +151,8 @@ it('copies distinct file roots, exact deep paths, and plan capacity in a single 
   expect(folders.some(({ name }) => name === 'Support / Internal tools')).toBe(true);
   const plans = Object.values(result.workspace.plansByClientId);
   expect(
-    plans.filter(({ folderId }) => folderId === replicas[0].id).map(({ assets }) => assets.length),
-  ).toEqual([10, 2]);
+    plans.filter(({ folderId }) => folderId === replicas[0].id).map(({ name, assets }) => [name, assets.length]),
+  ).toEqual([['billing 1', 10], ['billing 2', 2]]);
   expect(plans.find(({ assets }) => assets[0].id === 'beacon-root')?.folderId).toBe(roots[1].id);
   const history = pushHistory(createHistory(initial), result.workspace);
   const catalog = { hasLoaded: true, scope: 'SHARED' as const, folders: [] };
@@ -329,10 +332,43 @@ it('copies the selected branch and puts individually added assets directly under
     plan.assets[0]!.id, [plan.name, plan.folderId],
   ]));
   expect(plansByAsset).toEqual({
-    dashboard: ['Cloud', cloud.id],
-    replica: ['Databases', databases.id],
+    dashboard: ['dashboard', cloud.id],
+    replica: ['replica', databases.id],
     loose: ['loose', destination.id],
   });
+});
+
+it('creates related plans in the same leaf and keeps uncertain and cross-folder assets separate', () => {
+  const production = ['Archive', 'Production'];
+  const databases = [...production, 'Databases'];
+  const asset = (id: string, name: string, path: string[]) => {
+    const entry = selected(id, 'atlas', path);
+    return { ...entry, draft: { ...entry.draft, name } };
+  };
+  const result = copySourceStructure(createEmptyWorkspace(), [
+    asset('billing-db', 'Billing-db-password', databases),
+    asset('billing-api', 'billing-api-key', databases),
+    asset('grafana-admin', 'Grafana-admin', databases),
+    asset('grafana-key', 'grafana-api-key', databases),
+    asset('vpn', 'VPN', databases),
+    asset('billing-parent', 'Billing-admin', production),
+  ], [sourceA], [], true, {
+    ...root,
+    sourceRoots: [{ sourceId: 'atlas', path: production }],
+  });
+  if (result.status !== 'copied') throw new Error('Copy did not produce local drafts');
+  const [parentFolder, leafFolder] = draftsOf(result.workspace);
+  expect(parentFolder).toMatchObject({ name: 'Production', parentId: null });
+  expect(leafFolder).toMatchObject({ name: 'Databases', parentId: parentFolder.id });
+  expect(result.planIds.map((id) => {
+    const plan = result.workspace.plansByClientId[id]!;
+    return [plan.name, plan.folderId, plan.assets.map(({ id }) => id)];
+  })).toEqual([
+    ['Billing', leafFolder.id, ['billing-db', 'billing-api']],
+    ['Grafana', leafFolder.id, ['grafana-admin', 'grafana-key']],
+    ['VPN', leafFolder.id, ['vpn']],
+    ['Billing-admin', parentFolder.id, ['billing-parent']],
+  ]);
 });
 
 it('uses the next available suffix for distinct branches of the same source', () => {
@@ -351,4 +387,17 @@ it('uses the next available suffix for distinct branches of the same source', ()
     ['Databases (2)', null],
     ['Databases (3)', null],
   ]);
+});
+
+it('fits generated plan names and suffixes within the plan name limit', () => {
+  const service = 'Billing'.repeat(24);
+  const title = `${service}-password`;
+  const result = copySourceStructure(createEmptyWorkspace(), Array.from({ length: 11 }, (_, index) => {
+    const asset = selected(`billing-${index}`, 'atlas', ['Databases']);
+    return { ...asset, draft: { ...asset.draft, name: title } };
+  }), [sourceA], [], true, root);
+  if (result.status !== 'copied') throw new Error('Copy did not produce local drafts');
+  const plans = result.planIds.map((id) => result.workspace.plansByClientId[id]!);
+  expect(plans.map(({ name }) => name)).toEqual([service.slice(0, 158) + ' 1', service.slice(0, 158) + ' 2']);
+  expect(plans.flatMap(({ assets }) => assets).every(({ name }) => name === title)).toBe(true);
 });

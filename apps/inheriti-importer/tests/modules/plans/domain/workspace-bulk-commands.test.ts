@@ -7,6 +7,8 @@ import {
 import {
   assignAssetsToPlan,
   createPlansFromAssets,
+  createSuggestedPlanBatch,
+  MAX_ASSETS_PER_DRAFT_PLAN,
   unassignAssetsFromPlans,
   type BulkAssetSelection,
 } from '@modules/plans/domain/workspace-bulk-commands';
@@ -47,7 +49,10 @@ describe('bulk workspace commands', () => {
     expect(after.plansByClientId.from).toBeUndefined();
     expect(after.revision).toBe(1);
     before.plansByClientId.from.placeholder = undefined;
-    expect(createPlansFromAssets(before, [select('new')], ['one'], options).planOrder).toEqual(['one', 'from']);
+    expect(createPlansFromAssets(before, [select('new')], ['one'], options).planOrder).toEqual([
+      'one',
+      'from',
+    ]);
   });
   it('creates split personal plans in one revision while preserving existing assignments', () => {
     const before = workspace([asset('existing')]);
@@ -114,6 +119,76 @@ describe('bulk workspace commands', () => {
       }),
     ).toBe(ambiguous);
   });
+  it('creates 600 assets in folder-specific chunks with one workspace revision', () => {
+    const bound = asset('asset-0');
+    const before = workspace([bound, asset('keep')]);
+    const plans = Array.from({ length: 60 }, (_, group) => ({
+      id: `plan-${group}`,
+      name: ` Imported ${group + 1} `,
+      folderId: group < 30 ? 'parent' : 'child',
+      assets: Array.from({ length: MAX_ASSETS_PER_DRAFT_PLAN }, (_, index) =>
+        select(`asset-${group * MAX_ASSETS_PER_DRAFT_PLAN + index}`),
+      ),
+    }));
+    const after = createSuggestedPlanBatch(before, plans, 'SHARED');
+
+    expect(after.revision).toBe(1);
+    expect(after.planOrder).toEqual([...plans.map(({ id }) => id), 'from', 'to']);
+    expect(after.plansByClientId['plan-0'].assets[0]).toBe(bound);
+    expect(after.plansByClientId['plan-59']).toMatchObject({
+      name: 'Imported 60',
+      folderId: 'child',
+      governance: { sharingModel: 'SHARED' },
+    });
+    expect(plans.flatMap(({ id }) => after.plansByClientId[id].assets)).toHaveLength(600);
+    expect(after.plansByClientId.from.assets).toEqual([asset('keep')]);
+    expect(after.plansByClientId.to).toBe(before.plansByClientId.to);
+    expect(before.plansByClientId.from.assets[0]).toBe(bound);
+  });
+
+  it('rejects invalid selections across folder groups without applying any part of the batch', () => {
+    const existing = asset('assigned');
+    const before = workspace([existing], [asset('assigned')]);
+    const first = { id: 'first', name: 'First', folderId: null, assets: [select('first-asset')] };
+    const second = {
+      id: 'second',
+      name: 'Second',
+      folderId: 'folder',
+      assets: [select('assigned')],
+    };
+    const stale = { ...select('assigned'), matches: () => false };
+    const duplicateDraft = { ...select('different'), draft: first.assets[0].draft };
+
+    for (const batch of [
+      [first, second],
+      [first, { ...second, id: first.id }],
+      [first, { ...second, assets: first.assets }],
+      [first, { ...second, assets: [stale] }],
+      [first, { ...second, assets: [duplicateDraft] }],
+      [first, { ...second, assets: [select('ignored', false)] }],
+      [
+        first,
+        {
+          ...second,
+          assets: Array.from({ length: MAX_ASSETS_PER_DRAFT_PLAN + 1 }, (_, index) =>
+            select(`overflow-${index}`),
+          ),
+        },
+      ],
+    ]) {
+      expect(createSuggestedPlanBatch(before, batch, 'SHARED')).toBe(before);
+    }
+
+    const unique = workspace([existing]);
+    const matchesExisting = {
+      ...select('different'),
+      matches: (item: AssetDraft) => item === existing,
+    };
+    expect(
+      createSuggestedPlanBatch(unique, [{ ...first, assets: [matchesExisting] }, second], 'SHARED'),
+    ).toBe(unique);
+  });
+
   it('moves a bound asset without duplicating it and uses one revision', () => {
     const original = asset('a');
     const before = workspace([original]);

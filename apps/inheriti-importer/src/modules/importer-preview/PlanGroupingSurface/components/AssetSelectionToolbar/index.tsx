@@ -3,7 +3,7 @@ import { Box, Button, Icon, Text, Tooltip, theme } from '@main-components';
 import { canCreatePlanAtDestination } from '@modules/organization/domain/plan-folder';
 import { folderPathLabel } from '../../hooks/folder-path';
 import type { FolderWorkspaceProps, GroupingAsset, PlanDraft } from '../../types';
-import { PlanTargetPopover } from './components/PlanTargetPopover';
+import { excludeOriginPlans, PlanTargetPopover } from './components/PlanTargetPopover';
 import { FolderTargetPopover, type FolderTarget } from './components/FolderTargetPopover';
 import './styles.css';
 
@@ -28,11 +28,11 @@ export function folderTarget(
   };
 }
 
-export function AssetSelectionToolbar({ assets, plans, onTarget, onClear, onMove, onUnassign, onCreate, createDestination, moveLabel, addSelected }: {
+export function AssetSelectionToolbar({ assets, plans, onTarget, onClear, onMove, onUnassign, onCreate, createDestination, fromOrganisation, addSelected }: {
   assets: GroupingAsset[];
   plans: PlanDraft[];
   onTarget?: (id: string) => void;
-  moveLabel?: string;
+  fromOrganisation?: boolean;
   onClear: () => void;
   onMove?: (assets: GroupingAsset[], plan: PlanDraft) => void;
   onUnassign?: (assets: GroupingAsset[]) => void;
@@ -48,11 +48,14 @@ export function AssetSelectionToolbar({ assets, plans, onTarget, onClear, onMove
   );
   const assignedCount = assets.filter((asset) => assignedIds.has(asset.id)).length;
   const createLabel = assignedCount ? 'Move to new plan' : 'New plan';
-  const assignmentLabel = moveLabel ?? (assignedCount ? 'Move to plan' : 'Assign to plan');
+  const assignmentLabel = fromOrganisation ? 'Move to existing plan' : assignedCount ? 'Move to plan' : 'Assign to plan';
+  const destinations = fromOrganisation ? excludeOriginPlans(plans, assets) : plans;
   const createHint = assignedCount
     ? `Move selected assets into new plans in the chosen folder. ${assignedCount} assigned ${assignedCount === 1 ? 'asset leaves its current plan' : 'assets leave their current plans'}. Large selections are split across plans.`
     : 'Create plans from the selected assets in the chosen folder. Large selections are split across plans.';
-  const assignmentHint = assignedCount
+  const assignmentHint = fromOrganisation
+    ? destinations.length ? 'Move the selected assets to another plan.' : 'No other plans are available.'
+    : assignedCount
     ? 'Move selected assets to an existing plan. Assigned assets leave their current plans; assets already in the target stay there.'
     : 'Search for an existing plan and assign the selected assets there.';
   if (!assets.length) return null;
@@ -71,7 +74,7 @@ export function AssetSelectionToolbar({ assets, plans, onTarget, onClear, onMove
           <Button title={createLabel} size="sm" minHeight={34} variant="outlined" color="gray" onPress={onCreate} disabled={Boolean(createDestination?.blockedReason) || assets.some((asset) => asset.valid === false)} startIcon={<Icon name="file-circle-plus" size={12} color={theme.colors.gray} label="" />} />
         </Tooltip> : null}
         <Tooltip content={assignmentHint}>
-          <button ref={anchor} type="button" className="asset-selection-assign" aria-label={assignmentLabel} disabled={!onMove || !plans.length} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+          <button ref={anchor} type="button" className="asset-selection-assign" aria-label={assignmentLabel} disabled={!onMove || !destinations.length} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
             <Icon name="arrow-right-arrow-left" size={12} color={theme.colors.white} label="" />
             <Text variant="buttonSmall" color="white">{assignmentLabel}</Text>
           </button>
@@ -84,7 +87,7 @@ export function AssetSelectionToolbar({ assets, plans, onTarget, onClear, onMove
         </Tooltip> : null}
       </Box>
     </Box>
-    {open && anchor.current ? <PlanTargetPopover anchor={anchor.current} assets={assets} plans={plans} onDismiss={() => setOpen(false)} onChoose={(plan) => {
+    {open && anchor.current ? <PlanTargetPopover anchor={anchor.current} assets={assets} plans={destinations} onDismiss={() => setOpen(false)} onChoose={(plan) => {
       const additions = assets.filter((asset) => !plan.assignedAssets?.some((assigned) => assigned.id === asset.id));
       onTarget?.(plan.id);
       onMove?.(additions, plan);

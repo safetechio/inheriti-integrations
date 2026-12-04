@@ -27,6 +27,8 @@ import { AssetActionsMenu } from './components/AssetActionsMenu';
 import { AssetSelectionToolbar, folderTarget } from '../AssetSelectionToolbar';
 import type { useAssetSelection } from '../../hooks/use-asset-selection';
 import { useFolderTreeIndex } from './hooks/use-folder-tree-index';
+import { branchShortcutHint, branchShortcutHoverDelay } from '../../../components/BranchActionsMenu/shortcut';
+import { suggestNewPlanName } from '../../../ImporterFlow/domain/suggest-folder-plans';
 
 type Props = {
   workspace: FolderWorkspaceProps;
@@ -105,6 +107,7 @@ export function OrganizationFolderTree({
   const [expanded, setExpanded] = useState<string[]>([]);
   const [expandedPlans, setExpandedPlans] = useState<string[]>([]);
   const [collapsedSearchIds, setCollapsedSearchIds] = useState<string[]>([]);
+  const [searchPlanExpansion, setSearchPlanExpansion] = useState(new Map<string, boolean>());
   const [selectedPlanIds, setSelectedPlanIds] = useState<string[]>([]);
   const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>([]);
   const [folderContextMenu, setFolderContextMenu] = useState<{ id: string; x: number; y: number }>();
@@ -134,7 +137,10 @@ export function OrganizationFolderTree({
     searchRef.current?.clear();
     changeQuery('');
   };
-  useEffect(() => { setCollapsedSearchIds((current) => current.length ? [] : current); }, [query, workspace.scope]);
+  useEffect(() => {
+    setCollapsedSearchIds((current) => current.length ? [] : current);
+    setSearchPlanExpansion((current) => current.size ? new Map() : current);
+  }, [query, workspace.scope]);
   const [editing, setEditing] = useState<{ folder?: Folder; parentId: string | null }>();
   // Restore the draft if collapsing or filtering unmounts the input.
   const draftName = useRef('');
@@ -144,6 +150,10 @@ export function OrganizationFolderTree({
   const [error, setError] = useState('');
   const [localTargetFolderId, setLocalTargetFolderId] = useState<string | null>(null);
   const targetFolderId = controlledTargetFolderId === undefined ? localTargetFolderId : controlledTargetFolderId;
+  const [assetDestinationOverride, setAssetDestinationOverride] = useState<{
+    assets: GroupingAsset[];
+    folderId: string | null;
+  }>();
   const [dropId, setDropId] = useState<string | null>();
   const [dropValid, setDropValid] = useState(false);
   const [draggedFolderIds, setDraggedFolderIds] = useState<string[]>([]);
@@ -267,6 +277,13 @@ export function OrganizationFolderTree({
   }
   const expandedFolderIds = new Set(expanded);
   const expandedPlanIds = new Set(expandedPlans);
+  const isPlanOpen = (id: string) => (query ? searchPlanExpansion.get(id) : undefined) ?? expandedPlanIds.has(id);
+  const clearSearchPlanExpansion = (id: string) => setSearchPlanExpansion((current) => {
+    if (!current.has(id)) return current;
+    const next = new Map(current);
+    next.delete(id);
+    return next;
+  });
   const collapsedFolderIds = new Set(collapsedSearchIds);
   const isFolderVisible = (id: string) => (!query && !withPlans) || searchFolderIds.has(id);
   useEffect(() => {
@@ -293,6 +310,7 @@ export function OrganizationFolderTree({
     setExpandedPlans((current) => current.includes(plan.id) ? current : [...current, plan.id]);
 
     if (query) {
+      clearSearchPlanExpansion(plan.id);
       if (!searchPlans.some((item) => item.id === plan.id))
         clearQuery();
       else
@@ -306,7 +324,7 @@ export function OrganizationFolderTree({
       setRenamingPlanId(undefined);
   }, [renamingPlanId, plans, workspace.scope]);
   const renderedAssets = () => {
-    const visibleAssets = searchPlans.flatMap((plan) => expandedPlanIds.has(plan.id) ? plan.assignedAssets ?? [] : []);
+    const visibleAssets = searchPlans.flatMap((plan) => isPlanOpen(plan.id) ? plan.assignedAssets ?? [] : []);
     const assetsById = new Map(visibleAssets.map((asset) => [asset.id, asset]));
     return Array.from(marquee.containerRef.current?.querySelectorAll<HTMLElement>('[data-assigned-asset-id]') ?? []).flatMap((row) => {
       const asset = assetsById.get(row.dataset.assignedAssetId!);
@@ -527,10 +545,10 @@ export function OrganizationFolderTree({
         }}
       />
     ) : null;
-  const createFromAssets = (assets: GroupingAsset[], folderId: string | null) => {
+  const createFromAssets = (assets: GroupingAsset[], folderId: string | null, suggestedName?: string) => {
     if (!canCreateFromAssets(assets, folderId)) return;
     onCreatePlansFromAssets?.(assets, {
-      name: assets.length === 1 ? assets[0]!.name : `${assets.length} imported assets`,
+      name: suggestedName ?? (assets.length === 1 ? assets[0]!.name : `${assets.length} imported assets`),
       folderId,
       scope: workspace.scope,
     });
@@ -545,15 +563,15 @@ export function OrganizationFolderTree({
     }
     setDropId(undefined);
   };
-  const getBranch = (id: string, searchOnly: boolean) => {
+  const getBranch = (id: string, visibleOnly = false) => {
     const folderIds = new Set([id]);
     const planIds = new Set<string>();
+    const branchPlans = visibleOnly ? searchPlansByFolderId : plansByFolderId;
     for (const folderId of folderIds) {
       for (const child of childrenById.get(folderId) ?? []) {
-        if (!searchOnly || isFolderVisible(child.id)) folderIds.add(child.id);
+        if (!visibleOnly || isFolderVisible(child.id)) folderIds.add(child.id);
       }
-      const plansById = searchOnly ? searchPlansByFolderId : plansByFolderId;
-      for (const plan of plansById.get(folderId) ?? []) planIds.add(plan.id);
+      for (const plan of branchPlans.get(folderId) ?? []) planIds.add(plan.id);
     }
     return { folderIds, planIds };
   };
@@ -563,10 +581,30 @@ export function OrganizationFolderTree({
     if (cached !== undefined) return cached;
     branchOpenById.set(id, false);
     const open = isFolderOpen(id) &&
-      (searchPlansByFolderId.get(id) ?? []).every((plan) => expandedPlanIds.has(plan.id)) &&
+      (searchPlansByFolderId.get(id) ?? []).every((plan) => isPlanOpen(plan.id)) &&
       (childrenById.get(id) ?? []).every((child) => !isFolderVisible(child.id) || isBranchOpen(child.id));
     branchOpenById.set(id, open);
     return open;
+  };
+  const toggleBranch = (id: string, open: boolean) => {
+    const { folderIds, planIds } = getBranch(id, true);
+    if (query) {
+      setCollapsedSearchIds((current) => open
+        ? [...new Set([...current, ...folderIds])]
+        : current.filter((id) => !folderIds.has(id)));
+      setSearchPlanExpansion((current) => {
+        const next = new Map(current);
+        for (const id of planIds) next.set(id, !open);
+        return next;
+      });
+    } else {
+      setExpanded((current) => open
+        ? current.filter((id) => !folderIds.has(id))
+        : [...new Set([...current, ...folderIds])]);
+      setExpandedPlans((current) => open
+        ? current.filter((id) => !planIds.has(id))
+        : [...new Set([...current, ...planIds])]);
+    }
   };
   const clearClosedSelection = (folderIds: Set<string>, planIds: Set<string>) => {
     setSelectedFolderIds((current) => current.filter((id) => !folderIds.has(id)));
@@ -581,7 +619,7 @@ export function OrganizationFolderTree({
   };
   const toggleFolder = (id: string, open: boolean) => {
     if (open) {
-      const { folderIds, planIds } = getBranch(id, false);
+      const { folderIds, planIds } = getBranch(id);
       clearClosedSelection(folderIds, planIds);
     }
     if (query) setCollapsedSearchIds((current) => open ? [...new Set([...current, id])] : current.filter((item) => item !== id));
@@ -600,13 +638,7 @@ export function OrganizationFolderTree({
     const canCreatePlan = destinationReady(folder.id);
     const open = isFolderOpen(folder.id);
     const branchOpen = isBranchOpen(folder.id);
-    const toggleBranch = () => {
-      const { folderIds, planIds } = getBranch(folder.id, true);
-      if (branchOpen) clearClosedSelection(folderIds, planIds);
-      if (!query) setExpanded((current) => branchOpen ? current.filter((id) => !folderIds.has(id)) : [...new Set([...current, ...folderIds])]);
-      setExpandedPlans((current) => branchOpen ? current.filter((id) => !planIds.has(id)) : [...new Set([...current, ...planIds])]);
-      if (query) setCollapsedSearchIds((current) => branchOpen ? [...new Set([...current, ...folderIds])] : current.filter((id) => !folderIds.has(id)));
-    };
+    const onToggleBranch = () => toggleBranch(folder.id, branchOpen);
     return (
       <Box key={folder.id}>
         <Box
@@ -665,11 +697,12 @@ export function OrganizationFolderTree({
             setDraggedPlanIds([]);
           }}
         >
-          <IconAction
+          <Tooltip content={branchShortcutHint} focusable={false} hoverDelay={branchShortcutHoverDelay}><IconAction
             name={open ? TREE_ICON_NAMES.collapse : TREE_ICON_NAMES.expand}
             label={open ? 'Collapse' : 'Expand'}
             onPress={() => toggleFolder(folder.id, open)}
-          />
+            onAltPress={onToggleBranch}
+          /></Tooltip>
           {onFolderAssetsSelected ? (
             <Checkbox
               aria-label={`Select folder ${folder.name}`}
@@ -704,7 +737,6 @@ export function OrganizationFolderTree({
               Permissions needed
             </Text>
           ) : null}
-          <Tooltip content={branchOpen ? 'Collapse all folders and plans' : 'Expand all folders and plans'}><IconAction name={branchOpen ? 'angles-up' : 'angles-down'} label={`${branchOpen ? 'Collapse' : 'Expand'} all in ${folder.name}`} onPress={toggleBranch} /></Tooltip>
           <Text className="folder-tree-count" color="gray" variant="bodySmall">
             {planCount} {planCount === 1 ? 'draft plan' : 'draft plans'}
           </Text>
@@ -723,6 +755,7 @@ export function OrganizationFolderTree({
             deleteBlocker={deleteBlocker(new Set([folder.id]), planCount)}
             contextAnchor={folderContextMenu?.id === folder.id ? folderContextMenu : undefined}
             onDismissContextMenu={closeFolderContextMenu}
+            branch={{ open: branchOpen, onToggle: onToggleBranch }}
             canCreatePlan={canCreatePlan}
             onCreatePlan={
               onCreatePlan
@@ -758,7 +791,7 @@ export function OrganizationFolderTree({
       active={dropId === plan.id}
       dropValid={dropValid}
       selected={selectedPlanIds.includes(plan.id)}
-      open={expandedPlanIds.has(plan.id)}
+      open={isPlanOpen(plan.id)}
       revealSequence={visibleReveal?.id === plan.id ? visibleReveal.sequence : undefined}
       onRevealComplete={() => setVisibleReveal(undefined)}
       onRename={renamingPlanId === plan.id && onRenamePlan ? (name) => {
@@ -768,7 +801,14 @@ export function OrganizationFolderTree({
         }
         setRenamingPlanId(undefined);
       } : undefined}
-      onToggle={() => { if (expandedPlanIds.has(plan.id)) clearClosedSelection(new Set(), new Set([plan.id])); setExpandedPlans((current) => current.includes(plan.id) ? current.filter((id) => id !== plan.id) : [...current, plan.id]); }}
+      onToggle={() => {
+        const open = isPlanOpen(plan.id);
+        if (open) clearClosedSelection(new Set(), new Set([plan.id]));
+        if (query) clearSearchPlanExpansion(plan.id);
+        setExpandedPlans((current) => open
+          ? current.filter((id) => id !== plan.id)
+          : [...new Set([...current, plan.id])]);
+      }}
       onToggleSelection={(event) => selectPlan(plan, event)}
       onDragStart={(event) => { if (!event.dataTransfer) return; const ids = selectedPlanIds.includes(plan.id) ? selectedPlanIds : [plan.id]; const count = ids.length; setDraggedPlanIds(ids); event.dataTransfer.setData('text/plan-id', plan.id); setItemDragImage(event.dataTransfer, event.currentTarget as HTMLElement, plan.name, count, `${count} ${count === 1 ? 'plan' : 'plans'}`, '.plan-mosaic'); }}
       dragAssets={isSourceStructureDrag ? [] : dragAssets}
@@ -793,6 +833,17 @@ export function OrganizationFolderTree({
   const footerMode = assetSelection?.pane === 'organization' && assetSelection.assets.length
     ? 'assets'
     : selectedPlanIds.length ? 'plans' : selectedFolders.length ? 'folders' : 'idle';
+  const assetOriginFolders = footerMode === 'assets' && assetSelection
+    ? new Set(visiblePlans
+        .filter((plan) => plan.assignedAssets?.some(({ id }) => assetSelection.selectedIdSet.has(id)))
+        .map((plan) => plan.folderId ?? null))
+    : undefined;
+  const defaultAssetDestination = assetOriginFolders?.size === 1
+    ? [...assetOriginFolders][0]!
+    : targetFolderId;
+  const assetDestination = assetDestinationOverride && assetDestinationOverride.assets === assetSelection?.assets
+    ? assetDestinationOverride.folderId
+    : defaultAssetDestination;
   const hasShownFolders = query || withPlans ? searchFolderIds.size > 0 : visibleFolders.length > 0;
   const emptyDestination = isFolderCatalogReady(workspace) && !hasShownFolders && !searchPlans.length;
   const showEmptyDestination = emptyDestination && !editing;
@@ -915,9 +966,12 @@ export function OrganizationFolderTree({
               plans={visiblePlans}
               onClear={assetSelection.clear}
               onMove={onAssignMany}
-              moveLabel="Move to plan"
-              createDestination={onCreatePlansFromAssets ? folderTarget(workspace, targetFolderId, chooseTarget) : undefined}
-              onCreate={onCreatePlansFromAssets ? () => createFromAssets(assetSelection.assets, targetFolderId) : undefined}
+              fromOrganisation
+              createDestination={onCreatePlansFromAssets ? folderTarget(workspace, assetDestination, (folderId) =>
+                setAssetDestinationOverride({ assets: assetSelection.assets, folderId })) : undefined}
+              onCreate={onCreatePlansFromAssets ? () => createFromAssets(
+                assetSelection.assets, assetDestination, suggestNewPlanName(assetSelection.assets),
+              ) : undefined}
               onUnassign={onUnassignMany ? (assets) => {
                 onUnassignMany(assets);
                 assetSelection.clear();

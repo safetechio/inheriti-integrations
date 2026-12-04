@@ -222,6 +222,20 @@
       "bytes": 36195,
       "sha256": "65cd6163bfa40f2b91fb7bf33ebb3e1b4185bb627e3732f49324d8e647d0d934"
     },
+    "vault-suggested-plans-demo.json": {
+      "format": "vault",
+      "version": 2,
+      "sourceRecords": 23,
+      "expectedEntries": 23,
+      "scenarios": [
+        "clear service groups in the same leaf folder",
+        "ambiguous names and generic roles as standalone plans",
+        "same service in different folders and environment qualifiers",
+        "an asset at source root"
+      ],
+      "bytes": 12787,
+      "sha256": "ef0e2a18232b9777eaa341006935fa7b28236d428a124c204414931b636d41dd"
+    },
     "aws-secretsmanager.json": {
       "format": "cloud",
       "provider": "aws",

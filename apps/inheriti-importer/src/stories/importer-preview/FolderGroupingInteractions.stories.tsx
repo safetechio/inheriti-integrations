@@ -87,6 +87,7 @@ function FolderGroupingStory({
         <ImporterFlow
           folders={{
             folders: storyFolders,
+            importFolderDrafts: history.present.importFolderDrafts,
             teams: [{ id: 'story-team', name: 'Operations' }],
             scope: 'SHARED',
             ...folderAdapter(storyFolders, setStoryFolders, workspace.plans),
@@ -126,6 +127,8 @@ function FolderGroupingStory({
             onAutoGroupUnassigned: workspace.autoGroupUnassigned,
             onCreatePlan: workspace.createPlan,
             onCreatePlansFromAssets: workspace.createPlansFromAssets,
+            onCopySourceStructure: (assets, options) =>
+              workspace.copySourceFolders(assets, options, storyFolders, true),
             onDeletePlan: workspace.deletePlan,
             onDeletePlans: workspace.deletePlans,
             onUpdatePlan: workspace.updatePlanMetadata,

@@ -20,6 +20,7 @@ export function createFolderGroupingFixture(large = false) {
     status: 'imported',
   });
   const count = large ? 2100 : 13;
+  const relatedNames = ['Billing-db-password', 'billing-api-key', 'Grafana-admin', 'grafana-api-key'];
   for (let index = 0; index < count; index++) {
     const sourceId = index < 11 ? 'synthetic-vault' : 'synthetic-second-vault';
     const path = index < 11 ? ['Infrastructure', 'Database'] : ['Infrastructure', 'Database'];
@@ -27,7 +28,7 @@ export function createFolderGroupingFixture(large = false) {
     const name =
       index === 0
         ? `Synthetic credential with a very long descriptive name ${'for visual overflow '.repeat(3)}`
-        : `Synthetic credential ${index}`;
+        : relatedNames[index - 1] ?? `Synthetic credential ${index}`;
     session.nodesById[id] = {
       id,
       sourceId,

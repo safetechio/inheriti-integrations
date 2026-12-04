@@ -137,6 +137,8 @@ it('marks only the explicit subfolder even when its ancestors contain the same a
   expect(pane.getByRole('checkbox', { name: `Select ${asset.name}`, checked: true })).toBeTruthy();
   expect(parent.closest('.plan-source-group')?.classList.contains('is-selected')).toBe(false);
 
+  fireEvent.click(screen.getByRole('button', { name: 'Deselect all', exact: true }));
+  expect(child).toBe(pane.getByRole('checkbox', { name: 'Select folder North', checked: false }));
   fireEvent.click(screen.getByRole('button', { name: 'Select all', exact: true }));
   expect(parent).toBe(pane.getByRole('checkbox', { name: 'Select folder Operations', checked: true }));
   fireEvent.click(child);
@@ -376,6 +378,28 @@ it.each(['list', 'tree asset', 'tree folder then list'])(
   },
 );
 
+it.each(['List', 'Tree'])('toggles all matching source assets in %s view', (view) => {
+  render(<PlanGroupingSurface
+    unassigned={[
+      asset,
+      { ...asset, id: 'asset-2', name: 'Another credential' },
+      { ...asset, id: 'asset-3', name: 'Backup' },
+    ]}
+    plans={[]}
+    folders={{ scope: 'SHARED', folders: [] }}
+    onAssignMany={vi.fn()}
+  />);
+  fireEvent.click(screen.getByRole('button', { name: view, exact: true }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search assets' }), { target: { value: 'credential' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Example credential' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Select all', exact: true }));
+  const footer = within(screen.getByRole('region', { name: 'Source selection' }));
+  expect(footer.getByText('2 selected')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Deselect all', exact: true }));
+  expect(footer.getByText('Select assets to see available actions.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Select all', exact: true })).toBeTruthy();
+});
+
 it.each(['button', 'keyboard'])('preserves source folders when Select all in Tree uses the %s', (method) => {
   const copy = vi.fn(() => ({ status: 'copied' as const, planIds: [] }));
   const createFlatPlans = vi.fn();
@@ -475,7 +499,7 @@ it('drags only the chosen subfolder and adds multiple branches when explicitly s
   const north = () => screen.getByRole('checkbox', { name: 'Select folder North' });
   const finance = () => screen.getByRole('checkbox', { name: 'Select folder Finance' });
   const row = north().closest('.plan-source-group')!;
-  expect(row.firstElementChild).toBe(within(row).getByRole('button', { name: /^(Collapse|Expand) folder North$/ }));
+  expect(row.firstElementChild?.contains(within(row).getByRole('button', { name: /^(Collapse|Expand) folder North$/ }))).toBe(true);
   expect(row.firstElementChild?.nextElementSibling).toBe(north());
   expect(within(row).queryByLabelText('grip-dots-vertical')).toBeNull();
   expect(within(row).getByText('1 asset', { exact: true })).toBeTruthy();

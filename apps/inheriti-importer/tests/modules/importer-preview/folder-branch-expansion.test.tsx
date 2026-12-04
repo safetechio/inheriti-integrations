@@ -1,5 +1,5 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { OrganizationFolderTree } from '@modules/importer-preview/PlanGroupingSurface/components/OrganizationFolderTree';
 import type { PlanDraft } from '@modules/importer-preview/PlanGroupingSurface/types';
 import { useAssetSelection } from '@modules/importer-preview/PlanGroupingSurface/hooks/use-asset-selection';
@@ -17,25 +17,86 @@ const plan = (id: string, name: string, folderId: string): PlanDraft => ({
   assignedAssets: [{ id: `${id}-asset`, name: `${name} asset`, type: 'NOTE' }],
 });
 
-it('expands and collapses only the selected folder branch, including plan assets', () => {
+function toggleFolder(name: string, action: 'Expand' | 'Collapse', altKey = false) {
+  const row = screen.getByText(name).closest<HTMLElement>('[role="treeitem"]')!;
+  fireEvent.click(within(row).getByRole('button', { name: action, exact: true }), { altKey });
+}
+
+it('toggles folders and plans individually without closing sibling folders', () => {
   render(<OrganizationFolderTree dragAssets={[]} plans={[
     plan('root-plan', 'Root plan', 'root'), plan('deep-plan', 'Deep plan', 'grandchild'), plan('other-plan', 'Other plan', 'other'),
   ]} workspace={{ folders, scope: 'SHARED' }} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Expand all in Other' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Expand all in Root' }));
-  expect(screen.getByText('Root plan asset')).toBeTruthy();
-  expect(screen.getByText('Deep plan asset')).toBeTruthy();
-  expect(screen.getByText('Other plan asset')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse all in Root' }));
-  expect(screen.queryByText('Child')).toBeNull();
-  expect(screen.queryByText('Root plan asset')).toBeNull();
-  expect(screen.getByText('Other plan asset')).toBeTruthy();
-  fireEvent.click(screen.getByText('Root').closest('[role="treeitem"]')!.querySelector('[aria-label="Expand"]')!);
+  expect(screen.queryByRole('button', { name: /^(Expand|Collapse) all in / })).toBeNull();
+
+  toggleFolder('Root', 'Expand');
   expect(screen.getByText('Child')).toBeTruthy();
   expect(screen.queryByText('Grandchild')).toBeNull();
   expect(screen.queryByText('Root plan asset')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Expand all in Root' }));
+  toggleFolder('Child', 'Expand');
+  toggleFolder('Grandchild', 'Expand');
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Deep plan' }));
   expect(screen.getByText('Deep plan asset')).toBeTruthy();
+
+  toggleFolder('Other', 'Expand');
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Other plan' }));
+  toggleFolder('Root', 'Collapse');
+  expect(screen.queryByText('Child')).toBeNull();
+  expect(screen.queryByText('Deep plan asset')).toBeNull();
+  expect(screen.getByText('Other plan asset')).toBeTruthy();
+});
+
+it('expands and collapses just the chosen branch through the menu and Alt-click without clearing selection', () => {
+  const plans = [plan('deep-plan', 'Deep plan', 'grandchild'), plan('other-plan', 'Other plan', 'other')];
+  function Tree() {
+    const assetSelection = useAssetSelection([], plans);
+    return <OrganizationFolderTree dragAssets={[]} plans={plans} assetSelection={assetSelection}
+      workspace={{ folders, scope: 'SHARED' }} />;
+  }
+  render(<Tree />);
+  toggleFolder('Other', 'Expand', true);
+  toggleFolder('Root', 'Expand');
+  const rootActions = screen.getByRole('button', { name: 'Actions for Root' });
+  fireEvent.keyDown(rootActions, { key: 'Enter' });
+  const expand = screen.getByRole('button', { name: 'Expand branch' });
+  expect(document.activeElement).toBe(expand);
+  fireEvent.click(expand);
+  expect(document.activeElement).toBe(rootActions);
+  expect(screen.getByText('Deep plan asset')).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Deep plan asset' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Root' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse branch' }));
+  expect(screen.queryByText('Child')).toBeNull();
+  expect(screen.getByText('Other plan asset')).toBeTruthy();
+  toggleFolder('Root', 'Expand', true);
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select Deep plan asset' }).checked).toBe(true);
+  toggleFolder('Root', 'Collapse', true);
+  toggleFolder('Root', 'Expand');
+  expect(screen.queryByText('Grandchild')).toBeNull();
+});
+
+it('temporarily expands matching plan assets during search and restores pre-search expansion', () => {
+  render(<OrganizationFolderTree dragAssets={[]} plans={[
+    plan('deep-plan', 'Matching plan', 'grandchild'),
+    plan('open-plan', 'Matching open plan', 'grandchild'),
+    plan('hidden-plan', 'Unrelated plan', 'grandchild'),
+  ]} workspace={{ folders, scope: 'SHARED' }} />);
+  toggleFolder('Root', 'Expand');
+  toggleFolder('Child', 'Expand');
+  toggleFolder('Grandchild', 'Expand');
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Matching open plan' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Unrelated plan' }));
+  const search = screen.getByRole('textbox', { name: 'Search folders or plans' });
+  fireEvent.change(search, { target: { value: 'matching' } });
+  toggleFolder('Root', 'Collapse', true);
+  expect(screen.getByText('Matching plan asset')).toBeTruthy();
+  expect(screen.queryByText('Unrelated plan')).toBeNull();
+  toggleFolder('Root', 'Collapse', true);
+  expect(screen.queryByText('Matching plan')).toBeNull();
+  fireEvent.change(search, { target: { value: '' } });
+  expect(screen.getByText('Matching plan')).toBeTruthy();
+  expect(screen.queryByText('Matching plan asset')).toBeNull();
+  expect(screen.getByText('Matching open plan asset')).toBeTruthy();
+  expect(screen.getByText('Unrelated plan asset')).toBeTruthy();
 });
 
 it('keeps a searched branch collapsed until the query changes', () => {
@@ -44,8 +105,7 @@ it('keeps a searched branch collapsed until the query changes', () => {
   const search = screen.getByPlaceholderText('Search folders or plans…');
   fireEvent.change(search, { target: { value: 'Child' } });
   expect(screen.getByText('Child')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Expand all in Root' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse all in Root' }));
+  toggleFolder('Root', 'Collapse');
   expect(screen.queryByText('Child')).toBeNull();
   fireEvent.change(search, { target: { value: 'Grandchild' } });
   expect(screen.getByText('Grandchild')).toBeTruthy();
@@ -59,22 +119,24 @@ it('clears hidden branch assets while preserving assets selected in another bran
       workspace={{ folders, scope: 'SHARED' }} />;
   }
   render(<Tree />);
-  fireEvent.click(screen.getByRole('button', { name: 'Expand all in Root' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Expand all in Other' }));
+  toggleFolder('Root', 'Expand');
+  toggleFolder('Other', 'Expand');
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Root plan' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Other plan' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Select Root plan asset' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Select Other plan asset' }), { ctrlKey: true });
   expect(screen.getByText('2 selected')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse all in Root' }));
+  toggleFolder('Root', 'Collapse');
   expect(screen.queryByText('2 selected')).toBeNull();
   expect((screen.getByRole('checkbox', { name: 'Select Other plan asset' }) as HTMLInputElement).checked).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse all in Other' }));
+  toggleFolder('Other', 'Collapse');
   expect(screen.queryByText(/\d selected/)).toBeNull();
 });
 
 it('clears the selected folder when its row closes', () => {
   render(<OrganizationFolderTree dragAssets={[]} plans={[plan('root-plan', 'Root plan', 'root')]}
     workspace={{ folders, scope: 'SHARED' }} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Expand all in Root' }));
+  toggleFolder('Root', 'Expand');
   const root = screen.getByText('Root').closest('[role="treeitem"]')!;
   fireEvent.click(root, { ctrlKey: true });
   expect(root.getAttribute('aria-selected')).toBe('true');

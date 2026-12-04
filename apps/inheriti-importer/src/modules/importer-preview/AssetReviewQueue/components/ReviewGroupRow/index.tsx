@@ -1,28 +1,30 @@
-import { useMemo } from 'react';
 import { TREE_ICON_NAMES } from '@/assets/file-type-icons/catalog';
-import { Box, Checkbox, Icon, IconAction, Text, Tooltip, theme } from '@main-components';
+import { Box, Checkbox, Icon, Text, Tooltip, theme } from '@main-components';
+import { useMemo } from 'react';
+import { BranchActionsMenu } from '../../../components/BranchActionsMenu';
+import { branchShortcutHint, branchShortcutHoverDelay } from '../../../components/BranchActionsMenu/shortcut';
 import { reviewBranchKeys, type ReviewRow } from '../../review-tree';
 
 export function ReviewGroupRow({
   row,
   openFolders,
-  onToggleBranch,
   selection,
   onExpand,
+  onToggleBranch,
   onToggle,
 }: {
   row: Extract<ReviewRow, { group: unknown }>;
   openFolders: ReadonlySet<string>;
-  onToggleBranch: (keys: ReadonlySet<string>, expand: boolean) => void;
   selection: ReadonlySet<string>;
   onExpand: () => void;
+  onToggleBranch: (keys: ReadonlySet<string>, expand: boolean) => void;
   onToggle?: () => void;
 }) {
   const { label, assetIds } = row.group;
   const expanded = openFolders.has(row.key);
   const branchKeys = useMemo(() => reviewBranchKeys(row.group), [row.group]);
   const branchOpen = [...branchKeys].every((key) => openFolders.has(key));
-  const action = `${branchOpen ? 'Collapse' : 'Expand'} all in ${label}`;
+  const toggleBranch = () => onToggleBranch(branchKeys, !branchOpen);
   const selectedCount = assetIds.reduce((count, id) => count + Number(selection.has(id)), 0);
   return (
     <Box
@@ -32,12 +34,12 @@ export function ReviewGroupRow({
       gap="xs"
       style={{ paddingLeft: row.depth * 20 }}
     >
-      <button
+      <Tooltip content={branchShortcutHint} focusable={false} hoverDelay={branchShortcutHoverDelay}><button
         type="button"
         className="asset-review-folder"
         aria-label={`${label} (${assetIds.length})`}
         aria-expanded={expanded}
-        onClick={onExpand}
+        onClick={(event) => (event.altKey ? toggleBranch() : onExpand())}
       >
         <Icon
           name={expanded ? TREE_ICON_NAMES.collapse : TREE_ICON_NAMES.expand}
@@ -46,7 +48,7 @@ export function ReviewGroupRow({
           color="gray"
           label=""
         />
-      </button>
+      </button></Tooltip>
       {onToggle ? (
         <Checkbox
           aria-label={`Select assets in ${label}`}
@@ -68,16 +70,10 @@ export function ReviewGroupRow({
           {label}
         </Text>
       </Box>
-      <Tooltip content={action}>
-        <IconAction
-          name={branchOpen ? 'angles-up' : 'angles-down'}
-          label={action}
-          onPress={() => onToggleBranch(branchKeys, !branchOpen)}
-        />
-      </Tooltip>
       <Text className="asset-review-folder-count" color="gray50">
         {assetIds.length} {assetIds.length === 1 ? 'asset' : 'assets'}
       </Text>
+      <BranchActionsMenu label={label} expanded={branchOpen} onToggle={toggleBranch} />
     </Box>
   );
 }

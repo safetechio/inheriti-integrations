@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Box, Icon, IconAction } from '@main-components';
 import type { GroupingAsset, PlanDraft } from '../../../../types';
-import { PlanTargetPopover } from '../../../AssetSelectionToolbar/components/PlanTargetPopover';
+import { excludeOriginPlans, PlanTargetPopover } from '../../../AssetSelectionToolbar/components/PlanTargetPopover';
 
 export function AssetActionsMenu({ asset, assets, plans, onMove, onUnassign }: {
   asset: GroupingAsset;
@@ -16,6 +16,7 @@ export function AssetActionsMenu({ asset, assets, plans, onMove, onUnassign }: {
   const [position, setPosition] = useState({ top: 0, left: 0 });
   const anchor = useRef<HTMLElement | null>(null);
   const panel = useRef<HTMLElement | null>(null);
+  const destinations = targetOpen || open ? excludeOriginPlans(plans, assets) : [];
   useEffect(() => {
     if (!open) return;
     const close = (event: KeyboardEvent | MouseEvent) => {
@@ -35,11 +36,11 @@ export function AssetActionsMenu({ asset, assets, plans, onMove, onUnassign }: {
   }}>
     <IconAction name="ellipsis-vertical" label={`Actions for ${asset.name}`} onPress={() => setOpen((value) => !value)} />
     {open ? createPortal(<Box ref={panel} className="folder-menu-popover" style={position}>
-      <button aria-label="Move to plan" className="folder-menu-item" disabled={!onMove || !plans.length} onClick={() => { setOpen(false); setTargetOpen(true); }}><Icon name="folder-open" size={14} color="currentColor" />Move to plan</button>
+      <button type="button" aria-label="Move to existing plan" className="folder-menu-item" disabled={!onMove || !destinations.length} onClick={() => { setOpen(false); setTargetOpen(true); }}><Icon name="folder-open" size={14} color="currentColor" />Move to existing plan</button>
       <button aria-label="Remove from plan" className="folder-menu-item" disabled={!onUnassign} onClick={() => { setOpen(false); onUnassign?.(assets); }}><Icon name="xmark" size={14} color="currentColor" />Remove from plan</button>
     </Box>, document.body) : null}
-    {targetOpen && anchor.current ? <PlanTargetPopover anchor={anchor.current} assets={assets} plans={plans} onDismiss={() => setTargetOpen(false)} onChoose={(plan) => {
-      onMove?.(assets.filter((item) => !plan.assignedAssets?.some((assigned) => assigned.id === item.id)), plan);
+    {targetOpen && anchor.current ? <PlanTargetPopover anchor={anchor.current} assets={assets} plans={destinations} onDismiss={() => setTargetOpen(false)} onChoose={(plan) => {
+      onMove?.(assets, plan);
       setTargetOpen(false);
     }} /> : null}
   </Box>;
