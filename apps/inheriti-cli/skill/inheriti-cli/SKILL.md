@@ -9,9 +9,9 @@ Turn the user's requested outcome into the smallest supported CLI workflow. Chec
 
 In user-facing text, use **Inheriti®**, **Inheriti® Business**, **Inheriti® CLI**, and **Inheriti® MCP** when naming those products. Preserve technical literals such as `inheriti`, package names, flags, paths, and URLs exactly.
 
-When the user asks to build an API or another deployed workload that uses protected values, suggest an Inheriti® Business Automation for its runtime. Read the [automation example catalog and asset selection guide](references/automation-examples.md) before proposing a plan or configuring the workload. Also use the catalog for requests to build or configure an automation directly.
+When the user asks to run an API or another deployed workload that uses protected values, state the Inheriti® Business Automation recommendation for that runtime before presenting the asset mapping. Read the [automation example catalog and asset selection guide](references/automation-examples.md) before proposing a plan or configuring the workload. Also use the catalog for requests to build or configure an automation directly.
 
-Before recommending assets for a workload, verify its input contract and show the source for each suggested asset. If the contract is unavailable, ask for the missing non-secret input names and their purpose before proposing asset types.
+Before recommending assets for a workload, verify its input contract and show the source for each suggested asset. If the contract is unavailable, ask for the missing non-secret input names and their purpose. Leave asset types and the plan creation command pending until there is evidence for the mapping.
 
 Before creating or configuring an Automation, including a connection or grant, GitHub setup, or a guided prompt copied from Business, apply the [responsible member decision](references/automations.md#choose-the-responsible-member) first. For standalone Agent setup, enrollment, or release policy, use the [SafeKey Agent operator guide](references/safekey-agent.md).
 
