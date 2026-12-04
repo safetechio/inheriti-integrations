@@ -40,7 +40,7 @@ describe('AssetReviewQueue keyboard shortcuts', () => {
     expect(onAcceptAllEligible).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: 'A', ctrlKey: true, shiftKey: true });
     expect(onAcceptAllEligible).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('status').textContent).toContain('2 accepted');
+    expect(screen.getByRole('status').textContent).toContain('2 assets accepted');
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(onUndoAcceptAll).toHaveBeenCalledTimes(1);
   });
@@ -65,7 +65,6 @@ describe('AssetReviewQueue keyboard shortcuts', () => {
     fireEvent.change(screen.getByLabelText('Filter by source'), { target: { value: 'prod.kdbx' } });
     fireEvent.click(screen.getByRole('button', { name: 'Tree' }));
     expect(screen.getByRole('button', { name: 'Infrastructure (2)' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Infrastructure (2)' }));
     expect(screen.getByRole('button', { name: 'Database (1)' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'List' }));
     expect(screen.getAllByText('Production database').length).toBeGreaterThan(0);
@@ -163,7 +162,7 @@ describe('AssetReviewQueue keyboard shortcuts', () => {
     expect((screen.getByLabelText('Search assets') as HTMLInputElement).value).toBe('');
   });
 
-  it('shows a collapsed tree only for a source with real folders', () => {
+  it('expands the inspected asset’s ancestors and lets the user collapse them', () => {
     render(
       <AssetReviewQueue
         assets={[
@@ -187,18 +186,14 @@ describe('AssetReviewQueue keyboard shortcuts', () => {
     expect(screen.getByRole('button', { name: 'Tree' }).getAttribute('aria-pressed')).toBe('true');
     expect(treeIcon.style.color).toBe('rgb(71, 84, 103)');
     expect(listIcon.style.color).toBe('rgb(71, 84, 103)');
-    expect(screen.queryByLabelText('Inspect Production database')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Database (1)' })).toBeNull();
-    const parent = screen.getByRole('button', { name: 'Infrastructure (1)' });
-    expect(parent.getAttribute('aria-expanded')).toBe('false');
-    expect(parent.textContent).toContain('1 asset');
-    fireEvent.click(parent);
-    expect(parent.getAttribute('aria-expanded')).toBe('true');
-    const child = screen.getByRole('button', { name: 'Database (1)' });
-    expect(child.textContent).toContain('1 asset');
-    fireEvent.click(child);
     expect(screen.getByLabelText('Inspect Production database')).toBeTruthy();
+    const parent = screen.getByRole('button', { name: 'Infrastructure (1)' });
+    const child = screen.getByRole('button', { name: 'Database (1)' });
+    expect(parent.getAttribute('aria-expanded')).toBe('true');
+    expect(parent.closest('.asset-review-group')?.textContent).toContain('1 asset');
+    expect(child.closest('.asset-review-group')?.textContent).toContain('1 asset');
     fireEvent.click(parent);
+    expect(parent.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('button', { name: 'Database (1)' })).toBeNull();
   });
 
@@ -236,9 +231,9 @@ describe('AssetReviewQueue keyboard shortcuts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tree' }));
     expect(screen.getByLabelText('Inspect Root asset')).toBeTruthy();
     const team = screen.getByRole('button', { name: 'Team (2)' });
-    expect(team.textContent).toContain('2 assets');
+    expect(team.closest('.asset-review-group')?.textContent).toContain('2 assets');
     fireEvent.click(team);
-    expect(screen.getByRole('button', { name: 'Subfolder (1)' }).textContent).toContain('1 asset');
+    expect(screen.getByRole('button', { name: 'Subfolder (1)' }).closest('.asset-review-group')?.textContent).toContain('1 asset');
     fireEvent.change(screen.getByLabelText('Filter by source'), { target: { value: 'flat.csv' } });
     expect(screen.queryByRole('button', { name: 'Tree' })).toBeNull();
     expect(screen.getByLabelText('Inspect Flat asset')).toBeTruthy();
