@@ -153,7 +153,7 @@ export function PlanGroupingSurface({
     ? selection.pane === 'organization' ? selectedAssigned : []
     : selectedFolderAssets;
   const canUnassignSelection = Boolean(onUnassignMany) && returnAssets.length > 0;
-  const createFlatPlansAtTarget = (assets: GroupingAsset[], suggestedName?: string) => {
+  const createFlatPlansAtTarget = (assets: GroupingAsset[]) => {
     if (!folders || !canUseDestination || !assets.length) return;
     const first = assets[0]!;
     const sameFolder = assets.every((asset) => asset.sourceId === first.sourceId &&
@@ -161,7 +161,11 @@ export function PlanGroupingSurface({
     const defaultName = sameFolder && first.folderPath?.length
       ? first.folderPath[first.folderPath.length - 1]!
       : assets.length === 1 ? first.name : `${assets.length} imported assets`;
-    createPlansFromAssets?.(assets, { name: suggestedName ?? defaultName, folderId: targetFolderId, scope: folders.scope });
+    createPlansFromAssets?.(assets, {
+      name: suggestNewPlanName(assets) ?? defaultName,
+      folderId: targetFolderId,
+      scope: folders.scope,
+    });
   };
   const selectedSourceStructure = (assets: GroupingAsset[]) => {
     if (selection.sourceGroupRoots === 'all') return {};
@@ -275,7 +279,7 @@ export function PlanGroupingSurface({
                     : undefined
                 }
                 onCreate={createPlansFromAssets
-                  ? () => createFlatPlansAtTarget(selection.assets, suggestNewPlanName(selection.assets))
+                  ? () => createFlatPlansAtTarget(selection.assets)
                   : undefined}
                 addSelected={createPlansFromAssets || onCopySourceStructure
                   ? { onPress: sendSelection, disabled: !canSendSelection }
