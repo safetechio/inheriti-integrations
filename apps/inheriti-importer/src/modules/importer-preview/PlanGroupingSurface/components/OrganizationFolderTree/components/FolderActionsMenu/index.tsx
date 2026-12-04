@@ -5,7 +5,7 @@ import type { Folder, FolderWorkspaceProps } from '../../../../types';
 import { FolderPermissionsModal } from '../FolderPermissionsModal';
 import { FolderMoveModal } from '../FolderMoveModal';
 
-export function FolderActionsMenu({ folder, workspace, draft = false, canCreatePlan, onCreatePlan, onNewSubfolder, onRename, moveDraftsOut, moveBlocker, deleteBlocker, editingPending = false, contextAnchor, onDismissContextMenu }: {
+export function FolderActionsMenu({ folder, workspace, draft = false, canCreatePlan, onCreatePlan, onNewSubfolder, onRename, moveDraftsOut, moveBlocker, deleteBlocker, editingPending = false, contextAnchor, onDismissContextMenu, branch }: {
   folder: Folder; workspace: FolderWorkspaceProps; canCreatePlan: boolean; onCreatePlan?: () => void;
   draft?: boolean;
   moveBlocker?: string;
@@ -13,6 +13,7 @@ export function FolderActionsMenu({ folder, workspace, draft = false, canCreateP
   moveDraftsOut?: { count: number; destination: string; onMove?: () => void };
   contextAnchor?: { x: number; y: number };
   onDismissContextMenu?: () => void;
+  branch?: { open: boolean; onToggle: () => void };
 }) {
   const [openFromButton, setOpenFromButton] = useState(false);
   const open = openFromButton || Boolean(contextAnchor);
@@ -27,6 +28,16 @@ export function FolderActionsMenu({ folder, workspace, draft = false, canCreateP
   const [position, setPosition] = useState<{ top: number; left: number; maxHeight: number }>();
   const anchor = useRef<HTMLElement | null>(null);
   const panel = useRef<HTMLElement | null>(null);
+  const branchAction = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useCallback(() => {
+    const control = contextAnchor
+      ? anchor.current?.closest<HTMLElement>('[role="treeitem"]')
+      : anchor.current?.querySelector<HTMLElement>('[role="button"]');
+    control?.focus();
+  }, [contextAnchor]);
+  useEffect(() => {
+    if (open) branchAction.current?.focus({ preventScroll: true });
+  }, [open]);
   useLayoutEffect(() => {
     const trigger = anchor.current;
     const menu = panel.current;
@@ -68,13 +79,15 @@ export function FolderActionsMenu({ folder, workspace, draft = false, canCreateP
     const close = (event: KeyboardEvent | MouseEvent) => {
       if (event instanceof KeyboardEvent) {
         if (event.key !== 'Escape') return;
-        if (!contextAnchor) anchor.current?.querySelector<HTMLElement>('[role="button"]')?.focus();
+        event.preventDefault();
+        event.stopPropagation();
+        restoreFocus();
         closeMenu();
       } else if (!anchor.current?.contains(event.target as Node) && !panel.current?.contains(event.target as Node)) closeMenu();
     };
-    document.addEventListener('keydown', close); document.addEventListener('mousedown', close);
-    return () => { document.removeEventListener('keydown', close); document.removeEventListener('mousedown', close); };
-  }, [open, contextAnchor, closeMenu]);
+    document.addEventListener('keydown', close, true); document.addEventListener('mousedown', close);
+    return () => { document.removeEventListener('keydown', close, true); document.removeEventListener('mousedown', close); };
+  }, [open, closeMenu, restoreFocus]);
   const item = (title: string, icon: string, enabled: boolean, action: () => void, danger = false, disabledReason?: string) =>
     <button aria-label={title} aria-description={disabledReason} title={disabledReason} className={`folder-menu-item${danger ? ' is-danger' : ''}`} disabled={!enabled} onClick={() => { closeMenu(); action(); }}><Icon name={icon} size={14} color="currentColor"/>{title}</button>;
   const dismissDelete = () => { if (!deleting.current) setDialog(undefined); };
@@ -93,6 +106,19 @@ export function FolderActionsMenu({ folder, workspace, draft = false, canCreateP
     <Box ref={anchor} className="folder-menu">
       <IconAction name="ellipsis-vertical" label={`Actions for ${folder.name}`} onPress={() => { if (open) closeMenu(); else setOpenFromButton(true); }}/>
       {open ? createPortal(<Box ref={panel} className="folder-menu-popover" style={{ ...position, maxWidth: 'calc(100vw - 16px)', overflowY: 'auto' }}>
+        {branch ? <>
+          <button
+            ref={branchAction}
+            type="button"
+            className="folder-menu-item"
+            aria-label={branch.open ? 'Collapse branch' : 'Expand branch'}
+            onClick={() => { closeMenu(); branch.onToggle(); restoreFocus(); }}
+          >
+            <Icon name={branch.open ? 'folder-closed' : 'folder-open'} size={14} color="currentColor" label="" />
+            {branch.open ? 'Collapse branch' : 'Expand branch'}
+          </button>
+          <Box className="folder-menu-separator"/>
+        </> : null}
         {item('New plan', 'file-lock', Boolean(onCreatePlan && canCreatePlan), () => onCreatePlan?.())}
         {item('New subfolder', 'folder-plus', Boolean(draft ? workspace.onCreateImportSubfolder : workspace.onCreateFolder) && !editingPending, onNewSubfolder)}
         <Box className="folder-menu-separator"/>

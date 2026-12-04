@@ -5,8 +5,10 @@ import {
   type PlanFolder,
 } from '@modules/organization/domain/plan-folder';
 import {
-  createPlansFromAssets,
+  createSuggestedPlanBatch,
+  MAX_ASSETS_PER_DRAFT_PLAN,
   type BulkAssetSelection,
+  type SuggestedPlanBatch,
 } from '@modules/plans/domain/workspace-bulk-commands';
 import type { WorkspaceState } from '@modules/plans/domain/workspace-model';
 import {
@@ -17,6 +19,7 @@ import type {
   CopySourceStructureOptions,
   CopySourceStructureResult,
 } from '../../PlanGroupingSurface/types';
+import { fitSuggestedPlanName, suggestFolderPlans } from '../domain/suggest-folder-plans';
 
 type Source = { id: string; fileName: string };
 type SourceSelection = BulkAssetSelection & { sourceId: string; folderPath: string[] };
@@ -26,6 +29,39 @@ type CopyResult =
 
 const folderNameLimit = 120;
 const nameKey = (name: string) => name.trim().toLowerCase();
+
+function suggestPlansAtDestination(
+  assets: readonly SourceSelection[],
+  folderId: string | null,
+): SuggestedPlanBatch[] | undefined {
+  const available = new Map(assets.map((asset) => [asset.id, asset]));
+  if (available.size !== assets.length) return undefined;
+  const suggestions = suggestFolderPlans(assets.map(({ id, draft }) => ({ id, name: draft.name })));
+  const plans: SuggestedPlanBatch[] = [];
+  for (const { name, assetIds } of suggestions) {
+    if (!name.trim() || !assetIds.length) return undefined;
+    const members: SourceSelection[] = [];
+    for (const id of assetIds) {
+      const asset = available.get(id);
+      if (!asset) return undefined;
+      members.push(asset);
+      available.delete(id);
+    }
+    const count = Math.ceil(members.length / MAX_ASSETS_PER_DRAFT_PLAN);
+    for (let index = 0; index < count; index++) {
+      const offset = index * MAX_ASSETS_PER_DRAFT_PLAN;
+      const suffix = count === 1 ? '' : ` ${index + 1}`;
+      const title = fitSuggestedPlanName(name, suffix.length);
+      plans.push({
+        id: crypto.randomUUID(),
+        name: title + suffix,
+        folderId,
+        assets: members.slice(offset, offset + MAX_ASSETS_PER_DRAFT_PLAN),
+      });
+    }
+  }
+  return available.size ? undefined : plans;
+}
 
 function availableName(name: string, occupied: ReadonlySet<string>): string {
   for (let number = 2; ; number++) {
@@ -312,12 +348,7 @@ export function copySourceStructure(
 
   // Include the destination parent in the key, so repeated drops reuse the same branch.
   const resolved = new Map<string, PlanFolder>();
-  const plans: Array<{
-    assets: SourceSelection[];
-    ids: string[];
-    folderId: string | null;
-    name: string;
-  }> = [];
+  const plans: SuggestedPlanBatch[] = [];
   for (const { sourceId, path, assets } of groups.values()) {
     const sourceName = sourceNames.get(sourceId)!;
     const standalone = standaloneIds.has(assets[0]!.id);
@@ -434,25 +465,14 @@ export function copySourceStructure(
       if (!draftById.has(id) && !anchors.has(id)) anchors.set(id, folder);
       id = folder.parentId;
     }
-    plans.push({
-      assets,
-      ids: Array.from({ length: Math.ceil(assets.length / 10) }, () => crypto.randomUUID()),
-      folderId: parent?.id ?? null,
-      name: (standalone ? assets[0]!.draft.name.trim() : path.at(-1)?.trim()) || sourceName,
-    });
+    const suggested = suggestPlansAtDestination(assets, parent?.id ?? null);
+    if (!suggested) return invalid('Could not group the selected assets. Select them again.');
+    for (const plan of suggested) plans.push(plan);
   }
 
-  let next = workspace;
-  for (const { assets, ids, folderId: planFolderId, name } of plans) {
-    const created = createPlansFromAssets(next, assets, ids, {
-      name,
-      folderId: planFolderId,
-      scope,
-    });
-    if (created === next) return invalid('The asset selection changed. Select the assets again.');
-    next = created;
-  }
-  const planIds = plans.flatMap(({ ids }) => ids);
+  const next = createSuggestedPlanBatch(workspace, plans, scope);
+  if (next === workspace) return invalid('The asset selection changed. Select the assets again.');
+  const planIds = plans.map(({ id }) => id);
   const plansByClientId = { ...next.plansByClientId };
   for (const id of planIds) {
     plansByClientId[id] = { ...plansByClientId[id], copiedSourceStructure: true };

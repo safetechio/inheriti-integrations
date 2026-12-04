@@ -1,0 +1,29 @@
+.folder-menu-popover {
+  position: fixed;
+  z-index: 10000;
+  width: 190px;
+  padding: 8px;
+  border: 1px solid var(--gray-30);
+  border-radius: var(--importer-radius-input);
+  background: var(--importer-color-surface);
+  box-shadow: 0 8px 24px #0002;
+}
+
+
+.folder-menu-item { display:flex; align-items:center; gap:10px; width:100%; min-height:34px; padding:6px 9px; border:0; border-radius:var(--importer-radius-input); background:transparent; color:#101828; font:inherit; text-align:left; cursor:pointer; }
+.folder-menu-item:hover:not(:disabled), .folder-menu-item:focus-visible { background:var(--gray-10); }
+
+.branch-menu-trigger {
+  display: inline-grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--importer-radius-input);
+  background: transparent;
+  cursor: pointer;
+}
+.branch-menu-trigger:hover,
+.branch-menu-trigger[aria-expanded='true'] { background: var(--gray-10); }

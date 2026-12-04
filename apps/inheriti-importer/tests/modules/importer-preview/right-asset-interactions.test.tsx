@@ -61,6 +61,34 @@ function openSource() {
 afterEach(cleanup);
 
 describe('assigned asset interactions', () => {
+  it('creates the new plan in the same folder as the selected asset', () => {
+    const create = vi.fn(() => ['created']);
+    renderSurface({ onCreatePlansFromAssets: create });
+    openSource();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Credential' }));
+    expect(screen.getByRole('button', { name: 'Create in: Finance' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Move to new plan', exact: true }));
+    expect(create).toHaveBeenCalledExactlyOnceWith([credential], {
+      name: 'Credential', folderId: 'folder', scope: 'SHARED',
+    });
+  });
+
+  it('suggests a name when the right-side selection belongs to one service', () => {
+    const create = vi.fn(() => ['created']);
+    const assets = [
+      { ...credential, name: 'Billing-db-password' },
+      { ...note, name: 'billing-api-key' },
+    ];
+    renderSurface({ plans: [plan('source', 'Source', assets)], onCreatePlansFromAssets: create });
+    openSource();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Billing-db-password' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select billing-api-key' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move to new plan', exact: true }));
+    expect(create).toHaveBeenCalledExactlyOnceWith(assets, {
+      name: 'Billing', folderId: 'folder', scope: 'SHARED',
+    });
+  });
+
   it('chooses a nested destination and creates a draft from the entire right selection', () => {
     const create = vi.fn(() => ['created']);
     const finance = folders.folders[0]!;
@@ -78,7 +106,7 @@ describe('assigned asset interactions', () => {
     openSource();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Credential' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Note' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Create in: Your organisation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create in: Finance' }));
     expect(screen.queryByRole('option', { name: 'Personal' })).toBeNull();
     fireEvent.change(screen.getByRole('combobox', { name: 'Choose a folder' }), { target: { value: 'payments' } });
     fireEvent.click(screen.getByRole('option', { name: 'Finance / Payments' }));
@@ -104,7 +132,7 @@ describe('assigned asset interactions', () => {
     });
     openSource();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Credential' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Create in: Your organisation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create in: Finance' }));
     fireEvent.click(screen.getByRole('option', { name: 'Finance / Needs permissions' }));
     const createButton = screen.getByRole('button', { name: 'Move to new plan', exact: true });
     expect(createButton.getAttribute('aria-disabled')).toBe('true');
@@ -136,7 +164,8 @@ describe('assigned asset interactions', () => {
     expect(screen.queryByText('Target')).toBeNull();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Credential' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Note' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Move to plan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move to existing plan', exact: true }));
+    expect(screen.queryByRole('button', { name: /Source.*Already assigned/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Private.*available/ })).toBeNull();
     const full = screen.getByRole<HTMLButtonElement>('button', { name: /Full.*available/ });
     expect(full.disabled).toBe(true);
@@ -156,7 +185,8 @@ describe('assigned asset interactions', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Credential' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Note' }));
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Credential' }));
-    fireEvent.click(within(screen.getByRole('button', { name: 'Remove from plan', exact: true }).parentElement!).getByRole('button', { name: 'Move to plan' }));
+    fireEvent.click(within(screen.getByRole('button', { name: 'Remove from plan', exact: true }).parentElement!).getByRole('button', { name: 'Move to existing plan', exact: true }));
+    expect(screen.queryByRole('button', { name: /Source.*Already assigned/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Target.*available/ }));
     expect(onAssignMany).toHaveBeenCalledWith(
       [credential, note],
@@ -179,12 +209,24 @@ describe('assigned asset interactions', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Credential' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Note' }), { ctrlKey: true });
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Credential' }));
-    fireEvent.click(within(screen.getByRole('button', { name: 'Remove from plan', exact: true }).parentElement!).getByRole('button', { name: 'Move to plan' }));
+    fireEvent.click(within(screen.getByRole('button', { name: 'Remove from plan', exact: true }).parentElement!).getByRole('button', { name: 'Move to existing plan', exact: true }));
     expect(
       (screen.getByRole('button', { name: /Full.*available/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(screen.getByText(/No destination has enough space|No plan has capacity/)).toBeTruthy();
     expect(onAssignMany).not.toHaveBeenCalled();
+  });
+  it('hides both origin plans in the picker when the selected assets come from different plans', () => {
+    renderSurface({
+      plans: [plan('source', 'Source', [credential]), plan('other', 'Other origin', [note]), plan('target', 'Target')],
+    });
+    openSource();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Other origin' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Credential' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Note' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move to existing plan', exact: true }));
+    const popover = screen.getByRole('textbox', { name: 'Search plans' }).closest('.asset-selection-popover')!;
+    expect(within(popover).getAllByRole('button')).toEqual([within(popover).getByRole('button', { name: /Target.*available/ })]);
   });
   it('does not bubble an assigned-asset drag to the plan or select a new row', () => {
     renderSurface();

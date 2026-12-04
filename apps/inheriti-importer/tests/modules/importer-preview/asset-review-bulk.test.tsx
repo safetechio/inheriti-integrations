@@ -416,30 +416,44 @@ it('opens the inspected asset’s ancestors when switching to Tree and allows co
   expect(onSelect).toHaveBeenCalledOnce();
 });
 
-it('expands and collapses only the chosen Tree branch without changing asset selection', () => {
-  const alpha = asset('Alpha', { folderPath: ['Engineering', 'Checkout', 'EU West'] });
-  const bravo = asset('Bravo', { folderPath: ['Engineering', 'Identity', 'US East'] });
-  const charlie = asset('Charlie', { folderPath: ['Finance', 'Treasury'] });
-  render(<AssetReviewQueue assets={[alpha, bravo, charlie]} onReviewAssets={() => stayed} />);
-  expect(screen.queryByRole('button', { name: 'Expand all in Engineering' })).toBeNull();
+it('toggles folders individually and recursively without changing asset selection', () => {
+  const alpha = asset('Alpha', { folderPath: ['Engineering', 'Checkout'] });
+  const bravo = asset('Bravo', { folderPath: ['Finance', 'Treasury'] });
+  render(<AssetReviewQueue assets={[alpha, bravo]} onReviewAssets={() => stayed} />);
   click('Tree');
-  click('Expand all in Finance');
-  click('Expand all in Engineering');
-  expect(screen.getByRole('button', { name: 'Inspect Bravo' })).toBeTruthy();
-  fireEvent.click(check('Select Alpha'));
+  expect(screen.queryByRole('button', { name: /^(Expand|Collapse) all in / })).toBeNull();
 
-  click('Collapse all in Engineering');
-  expect(screen.queryByRole('button', { name: 'Inspect Alpha' })).toBeNull();
+  fireEvent.click(check('Select Alpha'));
+  click('Finance (1)');
   expect(screen.queryByRole('button', { name: 'Inspect Bravo' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Inspect Charlie' })).toBeTruthy();
+  click('Treasury (1)');
+
+  click('Engineering (1)');
+  expect(screen.queryByRole('button', { name: 'Inspect Alpha' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Inspect Bravo' })).toBeTruthy();
   expect(screen.getByText('1 selected')).toBeTruthy();
 
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Expand all in Engineering' }), {
-    key: 'Enter',
-  });
+  click('Engineering (1)');
   expect(check('Select Alpha').checked).toBe(true);
+
+  const branchActions = screen.getByRole('button', { name: 'Branch actions for Engineering' });
+  fireEvent.click(branchActions);
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Collapse branch' }), { key: 'Escape' });
+  expect(screen.queryByRole('button', { name: 'Collapse branch' })).toBeNull();
+  expect(document.activeElement).toBe(branchActions);
+  expect(check('Select Alpha').checked).toBe(true);
+
+  fireEvent.click(branchActions);
+  click('Collapse branch');
+  expect(screen.queryByRole('button', { name: 'Inspect Alpha' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Inspect Bravo' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Expand all folders' })).toBeNull();
+  expect(screen.getByText('1 selected')).toBeTruthy();
+
+  click('Engineering (1)');
+  expect(screen.queryByRole('button', { name: 'Inspect Alpha' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Engineering (1)' }), { altKey: true });
+  expect(check('Select Alpha').checked).toBe(true);
+  expect(check('Select Bravo').checked).toBe(false);
 });
 
 it('shows mixed subtree selection, scopes to filtered members, and uses expansion independently', () => {

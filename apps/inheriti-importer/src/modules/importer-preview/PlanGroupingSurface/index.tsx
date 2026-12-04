@@ -12,6 +12,7 @@ import { PlanAvatar } from './components/OrganizationFolderTree/components/PlanA
 import { useAssetSelection } from './hooks/use-asset-selection';
 import { sourceRootContainsAsset, sourceStructureRoot } from './components/SourceAssetTree/source-tree';
 import { canCreatePlanAtDestination } from '@modules/organization/domain/plan-folder';
+import { suggestNewPlanName } from '../ImporterFlow/domain/suggest-folder-plans';
 import { isFolderCatalogReady } from './types';
 import type {
   CopySourceStructureOptions,
@@ -152,15 +153,15 @@ export function PlanGroupingSurface({
     ? selection.pane === 'organization' ? selectedAssigned : []
     : selectedFolderAssets;
   const canUnassignSelection = Boolean(onUnassignMany) && returnAssets.length > 0;
-  const createFlatPlansAtTarget = (assets: GroupingAsset[]) => {
+  const createFlatPlansAtTarget = (assets: GroupingAsset[], suggestedName?: string) => {
     if (!folders || !canUseDestination || !assets.length) return;
     const first = assets[0]!;
     const sameFolder = assets.every((asset) => asset.sourceId === first.sourceId &&
       JSON.stringify(asset.folderPath ?? []) === JSON.stringify(first.folderPath ?? []));
-    const name = sameFolder && first.folderPath?.length
+    const defaultName = sameFolder && first.folderPath?.length
       ? first.folderPath[first.folderPath.length - 1]!
       : assets.length === 1 ? first.name : `${assets.length} imported assets`;
-    createPlansFromAssets?.(assets, { name, folderId: targetFolderId, scope: folders.scope });
+    createPlansFromAssets?.(assets, { name: suggestedName ?? defaultName, folderId: targetFolderId, scope: folders.scope });
   };
   const selectedSourceStructure = (assets: GroupingAsset[]) => {
     if (selection.sourceGroupRoots === 'all') return {};
@@ -274,7 +275,7 @@ export function PlanGroupingSurface({
                     : undefined
                 }
                 onCreate={createPlansFromAssets
-                  ? () => createFlatPlansAtTarget(selection.assets)
+                  ? () => createFlatPlansAtTarget(selection.assets, suggestNewPlanName(selection.assets))
                   : undefined}
                 addSelected={createPlansFromAssets || onCopySourceStructure
                   ? { onPress: sendSelection, disabled: !canSendSelection }

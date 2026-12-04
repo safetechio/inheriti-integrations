@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Box, Pressable } from '@modules/_shared/ui/components/Primitives';
 import { Icon } from '@modules/_shared/ui/components/Base/Icon';
 import { keyboardActivation } from '@modules/_shared/ui/keyboard-activation';
@@ -12,17 +13,35 @@ export function IconAction({
   name,
   label,
   onPress,
+  onAltPress,
   disabled,
   color = 'gray',
 }: {
   name: string;
   label: string;
   onPress: () => void;
+  onAltPress?: () => void;
   disabled?: boolean;
   color?: string;
 }) {
+  const target = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const element = target.current;
+    if (!element || !onAltPress || disabled) return;
+    // React Native Web suppresses Alt-click before calling onPress.
+    const activate = (event: MouseEvent) => {
+      if (!event.altKey || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onAltPress();
+    };
+    element.addEventListener('click', activate);
+    return () => element.removeEventListener('click', activate);
+  }, [onAltPress, disabled]);
+
   return (
     <Pressable
+      ref={onAltPress ? target : undefined}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"

@@ -973,14 +973,17 @@ export function AssetReviewQueue({
                   key={row.key}
                   row={row}
                   openFolders={openFolders}
-                  onToggleBranch={(keys, expand) =>
-                    setOpenFolders((current) =>
-                      expand
-                        ? new Set([...current, ...keys])
-                        : new Set([...current].filter((key) => !keys.has(key))),
-                    )
-                  }
                   selection={selection.selectedIdsSet}
+                  onToggleBranch={(keys, expand) =>
+                    setOpenFolders((current) => {
+                      const next = new Set(current);
+                      for (const key of keys) {
+                        if (expand) next.add(key);
+                        else next.delete(key);
+                      }
+                      return next;
+                    })
+                  }
                   onExpand={() =>
                     setOpenFolders((current) => {
                       const next = new Set(current);

@@ -74,6 +74,8 @@ export function UnassignedAssets({
   const visible = useMemo(() => searchEntries
     .filter(({ sourceId, text }) => (selectedSource === 'all' || sourceId === selectedSource) && text.includes(needle))
     .map(({ asset }) => asset), [searchEntries, selectedSource, needle]);
+  const allVisibleSelected = visible.length > 0 &&
+    sourceSelection !== undefined && visible.every(({ id }) => sourceSelection.selectedIdSet.has(id));
   const filterKey = `${selectedSource}\u0000${query}\u0000${filter}`;
   const preserveStructure = view === 'tree';
   const sourceTree = useMemo(() => buildSourceTree(view === 'tree' ? visible : emptyAssets), [visible, view]);
@@ -189,7 +191,7 @@ export function UnassignedAssets({
   );
   return (
     <Card className="plan-grouping-unassigned" padding={folderMode ? 0 : 'm'} style={{ flex: '1 1 260px', minWidth: 0 }}>
-      <Stack className="plan-source-content" gap={folderMode ? 'm' : 's'} padding={folderMode ? 'm' : undefined} paddingBottom={folderMode ? 0 : undefined}>
+      <Stack className="plan-source-content" gap={folderMode ? 'm' : 's'}>
         <Box flexDirection="row" alignItems={folderMode ? 'flex-start' : 'center'} gap="s">
           {folderMode ? <Text className="plan-grouping-step-number" variant="importerStepNumber" color="white" aria-hidden>1</Text> : null}
           <Box className="plan-grouping-step-labels">
@@ -268,13 +270,16 @@ export function UnassignedAssets({
             {visible.length} {visible.length === 1 ? 'asset' : 'assets'} · {sources.length} {sources.length === 1 ? 'source' : 'sources'}
           </Text>
           {selection ? (
-            <Box className={folderMode ? 'plan-source-select-all' : undefined}><Tooltip content="Select all assets matching the current filters.">
+            <Box className={folderMode ? 'plan-source-select-all' : undefined}><Tooltip content={allVisibleSelected ? 'Clear the source selection. Plan assignments are kept.' : 'Select all assets matching the current filters.'}>
               <Button
-                title="Select all"
+                title={allVisibleSelected ? 'Deselect all' : 'Select all'}
                 size="sm"
                 variant="plain"
                 disabled={!visible.length}
-                onPress={() => selection.selectAll(visible, 'unassigned', preserveStructure)}
+                onPress={() => {
+                  if (allVisibleSelected) selection.clear();
+                  else selection.selectAll(visible, 'unassigned', preserveStructure);
+                }}
               />
             </Tooltip></Box>
           ) : null}

@@ -227,7 +227,7 @@ it.each(['Plan A', 'Folder A'])('clears the %s selection when Ctrl+A selects sou
   expect(screen.queryByRole('button', { name: 'Delete selected' })).toBeNull();
 });
 
-it('expands and collapses a complete source branch without changing its selection or siblings', () => {
+it('toggles source folders individually and recursively without changing selection or siblings', () => {
   render(
     <PlanGroupingSurface
       unassigned={[
@@ -242,11 +242,28 @@ it('expands and collapses a complete source branch without changing its selectio
   );
   fireEvent.click(screen.getByRole('button', { name: 'Tree', exact: true }));
   const source = within(screen.getByLabelText('Assets without a plan tree'));
-  fireEvent.click(source.getByRole('button', { name: 'Expand all in Operations' }));
+  expect(source.queryByRole('button', { name: /^(Expand|Collapse) all in / })).toBeNull();
+  fireEvent.click(source.getByRole('button', { name: 'Expand folder North' }));
+  expect(source.queryByRole('checkbox', { name: 'Select Nested credential' })).toBeNull();
+  fireEvent.click(source.getByRole('button', { name: 'Expand folder Backups' }));
   expect(source.getByRole('checkbox', { name: 'Select Nested credential' })).toBeTruthy();
   expect(source.queryByRole('checkbox', { name: 'Select Outside credential' })).toBeNull();
   expect(source.getByRole('checkbox', { name: 'Select folder Operations', checked: false })).toBeTruthy();
-  fireEvent.click(source.getByRole('button', { name: 'Collapse all in Operations' }));
+  fireEvent.click(source.getByRole('button', { name: 'Collapse folder Operations' }));
   expect(source.queryByRole('checkbox', { name: 'Select Nested credential' })).toBeNull();
-  expect(source.getByRole('button', { name: 'Expand all in Finance' })).toBeTruthy();
+  expect(source.getByRole('button', { name: 'Expand folder Finance' })).toBeTruthy();
+
+  fireEvent.contextMenu(source.getByRole('button', { name: 'Branch actions for Operations' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Expand branch' }));
+  fireEvent.click(source.getByRole('checkbox', { name: 'Select Nested credential' }));
+  fireEvent.click(source.getByRole('button', { name: 'Collapse folder Operations' }), { altKey: true });
+  expect(source.queryByRole('checkbox', { name: 'Select Nested credential' })).toBeNull();
+  expect(source.queryByRole('checkbox', { name: 'Select Outside credential' })).toBeNull();
+
+  fireEvent.click(source.getByRole('button', { name: 'Expand folder Operations' }));
+  expect(source.getByRole('button', { name: 'Expand folder North' })).toBeTruthy();
+  expect(source.queryByRole('checkbox', { name: 'Select Nested credential' })).toBeNull();
+  fireEvent.click(source.getByRole('button', { name: 'Collapse folder Operations' }), { altKey: true });
+  expect(source.getByRole('checkbox', { name: 'Select Nested credential', checked: true })).toBeTruthy();
+  expect(source.getByRole('button', { name: 'Expand folder Finance' })).toBeTruthy();
 });

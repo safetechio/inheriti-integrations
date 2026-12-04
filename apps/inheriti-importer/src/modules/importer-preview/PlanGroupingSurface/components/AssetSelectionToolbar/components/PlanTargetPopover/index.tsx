@@ -5,6 +5,11 @@ import { planCapacity, planUsage } from '../../../../capacity';
 import type { GroupingAsset, PlanDraft } from '../../../../types';
 import { PlanAvatar } from '../../../OrganizationFolderTree/components/PlanAvatar';
 
+export function excludeOriginPlans(plans: PlanDraft[], assets: GroupingAsset[]) {
+  const selected = new Set(assets.map(({ id }) => id));
+  return plans.filter((plan) => !plan.assignedAssets?.some(({ id }) => selected.has(id)));
+}
+
 export function PlanTargetPopover({ anchor, assets, plans, onChoose, onDismiss }: {
   anchor: HTMLElement;
   assets: GroupingAsset[];

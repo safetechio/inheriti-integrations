@@ -10,6 +10,7 @@ Northline Logistics, its vaults, teams, credentials, endpoints and notes are fic
 | `passbolt-compatible.json` | 36 | 36 |
 | `kubernetes-multidoc.yaml` and `kubernetes-list.json` | 37 each | 36 each |
 | `vault-kv-v1.yaml` and `vault-kv-v2.json` | 30 each | 30 each |
+| `vault-suggested-plans-demo.json` | 23 | 23 |
 | `aws-secretsmanager.json`, `azure-keyvault.json`, and `gcp-secretmanager.json` | 27 each | 27 each |
 | `services.env` | 42 assignments | 41 |
 
@@ -51,6 +52,21 @@ Each vault also has two entries at its root. The fixtures include a folder named
 Drag each source or folder in Tree view to check the separate source roots, intact folder paths,
 and plan capacity. `cedar-dashlane.csv` adds one root entry and two entries in the flat
 `Operations` category. All accounts and URLs are synthetic.
+
+## Step 3 suggested plans
+
+Import `vault-suggested-plans-demo.json` as HashiCorp Vault, accept the assets in step 2,
+and drag the source file row from Tree in step 3. The destination should show 16 draft plans:
+
+| Source folder | Expected plans |
+| --- | --- |
+| `Production Databases` | **Billing** (3), **Grafana** (2), plus 6 standalone plans. The dashboard name and generic `api-*` and `production-*` names stay separate. |
+| `Production Operations` | **PagerDuty** (2) and **Emergency Routebook** (1). |
+| `Staging Databases` | **Billing** (2) and **Grafana-admin** (1), separate from Production. |
+| `Warehouse` | **warehouse-prod** (2), **warehouse-stage** (2), and **warehouse-api-key-canary** (1). |
+| Source root | **Support Break Glass** (1). |
+
+Drag just `Production Databases` to see the eight plans for that folder.
 
 ## Format references
 
