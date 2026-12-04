@@ -38,7 +38,7 @@ An active human Owner or Manager with organisation-wide permission to manage tea
 2. Have the administrator inspect the organisation and Agent shown in the terminal and enter the displayed eight-digit code. The CLI checks the Agent's receiving key before confirmation and writes `data/installation.json` for the running Agent. For a custom volume or data location, pass the persistent host directory as `--data-dir DIRECTORY`.
 3. Use `inheriti safekey-agent install DIRECTORY --member MEMBER_ID` to recover the configuration or refresh it after a revision change. For a replacement, prepare the new Agent and use `enroll` with `--replace MEMBER_ID`. When using protected key files outside the starter directory, pass their paths to `--operator-token-file` and `--wrapping-key-file` where applicable.
 
-If the invitation expires, run enrollment again. After replacement, review any grant or key delivery steps Business requires.
+If the CLI reports an unconfirmed link outcome, verify the intended Agent installation for the reported member ID in Business before repeating enrollment. If Business confirmed the link, recover the local configuration with `install`. If the invitation has expired, run enrollment again. After replacement, review any grant or key delivery steps Business requires.
 
 ## Deliver the Organisation Key
 

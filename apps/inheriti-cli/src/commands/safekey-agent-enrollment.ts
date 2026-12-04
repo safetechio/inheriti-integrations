@@ -44,6 +44,7 @@ export class SafeKeyAgentEnrollmentCommand {
     }
 
     let recoverableMember: string | undefined;
+    let linkConfirmed = false;
     let cancelEnrollment: (() => Promise<unknown>) | undefined;
     try {
       const { Id } = await import('@safetech/safekey-agent-sdk');
@@ -90,6 +91,7 @@ export class SafeKeyAgentEnrollmentCommand {
           await command.request(`/enrollments/${enrollmentId}/confirm`, {
             memberId, installationId, comparisonCode, name: options.label,
           });
+          linkConfirmed = true;
           const installed = await command.currentInstallation(memberId, fingerprint);
           if (installed.installationId !== installationId) throw new EnrollmentRequestError('Business returned a different installation.');
           await this.saveInstallation(path, installed);
@@ -106,7 +108,13 @@ export class SafeKeyAgentEnrollmentCommand {
         error instanceof SessionStoreUnreadable && error.code === 'session_lock_timed_out'
           ? 'Another SafeKey Agent installation command is using this data directory.' :
         'Could not finish SafeKey Agent enrollment or save its installation. Check the Agent, its keys and the data directory.');
-      if (recoverableMember) terminal.writeError(`If Business confirmed the link, recover the installation with safekey-agent install and member ID ${recoverableMember}.`);
+      if (recoverableMember) {
+        if (linkConfirmed) {
+          terminal.writeError(`Business confirmed the link. The local configuration could not be verified. Recover it with safekey-agent install and member ID ${recoverableMember}.`);
+        } else if (!(error instanceof EnrollmentRequestRejected)) {
+          terminal.writeError(`The link outcome is unconfirmed. Verify the intended Agent installation for member ID ${recoverableMember} in Business before repeating enrollment. If confirmed, recover the local configuration with safekey-agent install.`);
+        }
+      }
       return 1;
     }
   }
@@ -147,7 +155,7 @@ export class SafeKeyAgentEnrollmentCommand {
     method = body === undefined ? 'GET' : 'POST',
   ): Promise<Record<string, unknown>> {
     const token = await this.session.getBearerToken();
-    if (!token) throw new EnrollmentRequestError('Sign in before managing SafeKey Agents.');
+    if (!token) throw new EnrollmentRequestRejected('Sign in before managing SafeKey Agents.');
     const url = new URL(`v1/safekey-agent${path}`, this.session.apiUrl);
     const response = await (this.session.fetchImpl ?? globalThis.fetch)(url, {
       method,
@@ -161,9 +169,9 @@ export class SafeKeyAgentEnrollmentCommand {
       redirect: 'error',
       signal: AbortSignal.timeout(15_000),
     });
-    if (response.status === 401) throw new EnrollmentRequestError('Sign in before managing SafeKey Agents.');
-    if (response.status === 402) throw new EnrollmentRequestError('Check the organisation subscription in Inheriti® Business.');
-    if (response.status === 403 || response.status === 404) throw new EnrollmentRequestError('Check the organisation and your SafeKey Agent administration permissions.');
+    if (response.status === 401) throw new EnrollmentRequestRejected('Sign in before managing SafeKey Agents.');
+    if (response.status === 402) throw new EnrollmentRequestRejected('Check the organisation subscription in Inheriti® Business.');
+    if (response.status === 403 || response.status === 404) throw new EnrollmentRequestRejected('Check the organisation and your SafeKey Agent administration permissions.');
     if (!response.ok) {
       const availability = await businessAvailabilityError(response);
       throw new EnrollmentRequestError(availability ? messageFor(availability, true) : 'Inheriti® Business could not complete the SafeKey Agent request.');
@@ -248,3 +256,4 @@ export class SafeKeyAgentEnrollmentCommand {
 }
 
 class EnrollmentRequestError extends Error {}
+class EnrollmentRequestRejected extends EnrollmentRequestError {}

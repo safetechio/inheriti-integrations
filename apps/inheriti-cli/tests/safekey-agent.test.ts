@@ -277,6 +277,8 @@ describe('SafeKey Agent CLI enrollment', () => {
     let replacement: string | undefined;
     let cancelled = 0;
     let invited = 0;
+    let confirmed = 0;
+    let failure: 'confirm' | 'denied' | 'lookup' | undefined;
     const session = {
       apiUrl: 'https://business.example/integrations/',
       organizationId: tenantId,
@@ -305,11 +307,15 @@ describe('SafeKey Agent CLI enrollment', () => {
           return Response.json({ ok: true, result: { id: enrollmentId, status: 'PROVED', candidate: { wrappingFingerprint: businessFingerprint } } });
         }
         if (pathname === `/integrations/v1/safekey-agent/enrollments/${enrollmentId}/confirm`) {
+          confirmed++;
           confirmation = JSON.parse(String(init?.body));
           expect(confirmation?.comparisonCode).toBe(comparisonCode);
+          if (failure === 'confirm') throw new TypeError('Lost confirmation response');
+          if (failure === 'denied') return new Response(null, { status: 403 });
           return Response.json({ ok: true });
         }
         expect(pathname).toBe(`/integrations/v1/safekey-agent/members/${confirmation?.memberId}/installation`);
+        if (failure === 'lookup') return new Response(null, { status: 403 });
         return Response.json({ ok: true, result: {
           id: confirmation?.installationId, memberId: confirmation?.memberId, status: 'ACTIVE', revision: replacement ? 2 : 1, wrappingFingerprint: fingerprint,
         } });
@@ -344,6 +350,25 @@ describe('SafeKey Agent CLI enrollment', () => {
       tenantId, memberId: replacement, installationId: confirmation?.installationId, revision: 2,
     });
     expect(await readdir(join(root, 'data'))).toEqual(['installation.json']);
+    const saved = await readFile(path, 'utf8');
+    for (const [stage, message] of [
+      ['confirm', `The link outcome is unconfirmed. Verify the intended Agent installation for member ID ${replacement} in Business before repeating enrollment.`],
+      ['denied', 'Check the organisation and your SafeKey Agent administration permissions.'],
+      ['lookup', 'Business confirmed the link. The local configuration could not be verified.'],
+    ] as const) {
+      failure = stage;
+      const priorConfirmations = confirmed;
+      const priorInvitations = invited;
+      const priorErrors = terminal.errors.length;
+      expect(await SafeKeyAgentEnrollmentCommand.execute([...args, '--replace', replacement!], terminal, 'Usage', session,
+        async () => comparisonCode)).toBe(1);
+      expect(terminal.errors.at(-1)).toContain(message);
+      if (stage === 'denied') expect(terminal.errors.slice(priorErrors)).toEqual([message]);
+      expect(confirmed).toBe(priorConfirmations + 1);
+      expect(invited).toBe(priorInvitations + 1);
+      expect(cancelled).toBe(2);
+      expect(await readFile(path, 'utf8')).toBe(saved);
+    }
     const output = [...terminal.output, ...terminal.errors].join('\n');
     expect(output).toContain('SafeKey Agent: Agent');
     expect(output).toContain('Installation configuration saved. Runtime readiness and overall provisioning have not been verified.');
@@ -351,6 +376,7 @@ describe('SafeKey Agent CLI enrollment', () => {
     expect(output).not.toContain(token);
     expect(output).not.toContain(accessToken);
     expect(output).not.toContain(operatorToken);
+    expect(output).not.toContain('Lost confirmation response');
   });
 
   it('recovers the current configuration and refuses to overwrite foreign or newer installations', async () => {
