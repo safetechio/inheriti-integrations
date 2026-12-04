@@ -15,7 +15,7 @@ export type LocalPlanPageOptions = {
   csrf: string;
   scriptNonce: string;
   draft: LocalPlanDraft | null;
-  reviewAsset?: { type: string; title: string; name: string; fields: readonly string[] } | null;
+  reviewAsset?: { type: string; title: string; name: string; fields: readonly string[]; additionalTypes?: readonly string[] } | null;
   clarification: LocalPlanClarification | null;
   busy: boolean;
   selectedTeamId: string;
@@ -71,8 +71,11 @@ function protectedDataHeading(): string {
   return `<div class="protected-heading"><h4>Protected data</h4><span class="protected-info" role="img" tabindex="0" aria-label="${help}" title="${help}">${icon('info')}</span></div>`;
 }
 
-function blankAssetCard(index: number): string {
-  return `<details class="asset-card" data-asset-index="${index}" data-added-asset><summary class="asset-card-header"><span class="asset-card-icon">${assetIcon('PLAIN-TEXT')}</span><span class="asset-card-title"><strong>New asset</strong><small>${escape(assetName('PLAIN-TEXT'))}</small></span><span class="asset-card-actions">${assetMagic(index, 'PLAIN-TEXT')}<button class="asset-action" type="button" data-remove-asset aria-label="Remove asset" title="Remove asset">${icon('xmark')}</button></span><span class="asset-chevron">${icon('chevron')}</span></summary><div class="asset-card-body"><div class="field"><label for="name-${index}">Asset name</label><input id="name-${index}" name="name:${index}" maxlength="200" required></div><div class="field"><label for="type-${index}">Asset type</label><select id="type-${index}" name="type:${index}" data-manual-type>${quickPlanAssetCatalog.map(({ id }) => `<option value="${escape(id)}" ${id === 'PLAIN-TEXT' ? 'selected' : ''}>${escape(assetName(id))}</option>`).join('')}</select></div><div class="protected-section">${protectedDataHeading()}<div class="protected-fields" data-manual-fields></div></div></div></details>`;
+function blankAssetCard(index: number, presetType?: string): string {
+  const type = presetType ?? 'PLAIN-TEXT';
+  const name = presetType ? assetName(type) : '';
+  const fields = presetType ? quickPlanAssetCatalog.find(({ id }) => id === type)?.fields ?? [] : [];
+  return `<details class="asset-card" data-asset-index="${index}" data-added-asset><summary class="asset-card-header"><span class="asset-card-icon">${assetIcon(type)}</span><span class="asset-card-title"><strong>${escape(name || 'New asset')}</strong><small>${escape(assetName(type))}</small></span><span class="asset-card-actions">${assetMagic(index, type)}<button class="asset-action" type="button" data-remove-asset aria-label="Remove asset" title="Remove asset">${icon('xmark')}</button></span><span class="asset-chevron">${icon('chevron')}</span></summary><div class="asset-card-body"><div class="field"><label for="name-${index}">Asset name</label><input id="name-${index}" name="name:${index}" maxlength="200" required ${name ? `value="${escape(name)}"` : ''}></div><div class="field"><label for="type-${index}">Asset type</label><select id="type-${index}" name="type:${index}" data-manual-type>${quickPlanAssetCatalog.map(({ id }) => `<option value="${escape(id)}" ${id === type ? 'selected' : ''}>${escape(assetName(id))}</option>`).join('')}</select></div><div class="protected-section">${protectedDataHeading()}<div class="protected-fields" data-manual-fields>${fields.map(field => reviewField(field, type, `field:${index}:${field}`)).join('')}</div></div></div></details>`;
 }
 
 const style = `
@@ -272,6 +275,8 @@ const style = `
 export function renderLocalPlanPage(options: LocalPlanPageOptions, message = '', error = false): string {
   const { path, csrf, draft, clarification, busy } = options;
   const reviewAsset = draft ? { type: draft.asset.type, title: draft.title, name: draft.asset.name, fields: Object.keys(draft.asset.fields) } : options.reviewAsset;
+  const additionalTypes = draft ? undefined : options.reviewAsset?.additionalTypes;
+  const manualAssetCount = 1 + (additionalTypes?.length ?? 0);
   const questions = clarification?.questions ?? draft?.questions ?? [];
   const unassigned = clarification?.unassignedSources ?? draft?.unassignedSources ?? [];
   const descriptionField = `<div class="field"><label for="description">Plan description <span class="helper">(optional)</span></label><textarea id="description" name="description" rows="2" maxlength="1000">${escape(options.hints?.description ?? '')}</textarea></div>`;
@@ -296,7 +301,7 @@ export function renderLocalPlanPage(options: LocalPlanPageOptions, message = '',
       <button type="submit" ${busy ? 'disabled' : ''}>Continue with this asset</button>
     </form>
   </section>` : '';
-  const restartForm = `<form class="restart-form" method="post" action="${path}"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="action" value="restart"><button class="manual-link" type="submit">Start over</button></form>`;
+  const restartForm = `<form class="restart-form" method="post" action="${path}"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="action" value="restart"><button class="manual-link" type="submit">${additionalTypes ? 'Start over with a description' : 'Start over'}</button></form>`;
   const reviewActions = `<div class="review-actions">${options.editableInput !== undefined ? `<button class="button-secondary" type="button" data-open-change ${busy ? 'disabled' : ''}>Edit input</button>` : ''}${restartForm}</div>`;
   const revisionDialog = options.editableInput !== undefined ? `<dialog class="change-dialog" aria-labelledby="change-heading">
     <form id="compose-form" method="post" enctype="multipart/form-data" action="${path}">
@@ -332,7 +337,7 @@ export function renderLocalPlanPage(options: LocalPlanPageOptions, message = '',
   </section>` : '';
   const review = multiReview || (reviewAsset ? `<section class="panel" aria-labelledby="review-heading">
     <div class="review-heading">
-      <div class="panel-heading"><h2 id="review-heading">Review plan</h2><p class="helper">Check the plan details and assets before creating.</p></div>
+      <div class="panel-heading"><h2 id="review-heading">Review plan</h2><p class="helper">${additionalTypes ? 'Enter the protected values for the suggested asset types.' : 'Check the plan details and assets before creating.'}</p></div>
       ${reviewActions}
     </div>
     ${attention}
@@ -343,7 +348,7 @@ export function renderLocalPlanPage(options: LocalPlanPageOptions, message = '',
     <form method="post" action="${path}">
       <input type="hidden" name="csrf" value="${csrf}">
       <input type="hidden" name="action" value="create">
-      ${draft ? '<input type="hidden" name="additionalAssetCount" value="0">' : '<input type="hidden" name="manualAssetCount" value="1">'}
+      ${draft ? '<input type="hidden" name="additionalAssetCount" value="0">' : `<input type="hidden" name="manualAssetCount" value="${manualAssetCount}">`}
       <div class="section-heading"><h3>Plan details</h3></div>
       <div class="field">
         <label for="title">Plan title</label>
@@ -357,11 +362,11 @@ export function renderLocalPlanPage(options: LocalPlanPageOptions, message = '',
           ${(options.teams ?? []).map((team) => `<option value="${escape(team.id)}" ${options.selectedTeamId === team.id ? 'selected' : ''}>${escape(team.name)}</option>`).join('')}
         </select>
       </div>
-      <div class="section-heading"><h3 data-asset-count>Data · 1 asset</h3><button class="button-secondary section-add" type="button" ${draft ? 'data-add-review-asset' : 'data-add-asset'}>${icon('plus')} Add asset</button></div>
+      <div class="section-heading"><h3 data-asset-count>Data · ${manualAssetCount} ${manualAssetCount === 1 ? 'asset' : 'assets'}</h3><button class="button-secondary section-add" type="button" ${draft ? 'data-add-review-asset' : 'data-add-asset'} ${manualAssetCount >= localPlanAssetLimit ? 'disabled' : ''}>${icon('plus')} Add asset</button></div>
       <div class="asset-list" ${draft ? 'data-review-assets data-base-count="1"' : 'data-manual-assets'}><details class="asset-card" data-asset-index="0" open><summary class="asset-card-header"><span class="asset-card-icon">${assetIcon(reviewAsset.type)}</span><span class="asset-card-title"><strong>${escape(reviewAsset.name || 'New asset')}</strong><small>${escape(assetName(reviewAsset.type))}</small></span><span class="asset-card-actions">${assetMagic(0, reviewAsset.type)}<button class="asset-action" type="button" data-remove-asset aria-label="Remove asset" title="Remove asset">${icon('xmark')}</button></span><span class="asset-chevron">${icon('chevron')}</span></summary>
         <div class="asset-card-body"><div class="field"><label for="name">Asset name</label><input id="name" name="name" maxlength="200" required value="${escape(reviewAsset.name)}"></div>${draft ? `<div class="field"><label for="assetType">Asset type</label><div class="asset-type-controls"><select id="assetType" name="assetType" form="asset-type-form">${quickPlanAssetCatalog.map(({ id }) => `<option value="${escape(id)}" ${id === reviewAsset.type ? 'selected' : ''}>${escape(assetName(id))}</option>`).join('')}</select><button class="button-secondary icon-button" type="submit" form="asset-type-form" aria-label="Fill fields for selected asset type" title="Fill fields for selected asset type" ${busy ? 'disabled' : ''}>${icon('sparkles')}</button></div></div>` : `<div class="field"><label for="type-0">Asset type</label><select id="type-0" name="type:0" data-manual-type>${quickPlanAssetCatalog.map(({ id }) => `<option value="${escape(id)}" ${id === reviewAsset.type ? 'selected' : ''}>${escape(assetName(id))}</option>`).join('')}</select></div>`}<div class="protected-section">${protectedDataHeading()}<div class="protected-fields"><div data-manual-fields>${reviewAsset.fields.map((field) => reviewField(field, reviewAsset.type, `field:${field}`, draft && field in draft.asset.fields ? options.fieldValues[field] : undefined)).join('')}</div>
         ${draft && assetDefinition?.fields.some((field) => !reviewAsset.fields.includes(field)) ? `<details class="add-field-details"><summary>${icon('plus')} Add another field</summary><div class="asset-card-body">${assetDefinition.fields.filter((field) => !reviewAsset.fields.includes(field)).map((field) => reviewField(field, reviewAsset.type, `field:${field}`)).join('')}</div></details>` : ''}</div></div></div>
-      </details></div>
+      </details>${additionalTypes?.map((type, index) => blankAssetCard(index + 1, type)).join('') ?? ''}</div>
       <template id="review-asset-template">${blankAssetCard(0)}</template>
       <button type="submit" ${busy ? 'disabled' : ''}>Create plan</button>
     </form>
