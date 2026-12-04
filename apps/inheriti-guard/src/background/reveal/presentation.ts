@@ -1,3 +1,4 @@
+import { businessAvailabilityCode } from '@safetech/inheriti-elements-core';
 import { hasRevealFailed, revealGateDeadline, revealProgressMessage } from '@safetech/inheriti-elements-core/browser';
 import type { RevealProgress } from '@safetech/inheriti-elements-core/browser';
 import type { RevealViewState } from '../../shared/messages.js';
@@ -48,6 +49,9 @@ export function messageFor(
   if (code === 'SAFEKEY_PANEL_REQUIRED' || code === 'SAFEKEY_PANEL_CLOSED')
     return 'The SafeKey PRO window closed. Start a new reveal. If the share was not saved, you can choose SafeKey Mobile or PRO again.';
   if (canceled) return 'Reveal canceled.';
+  const status = (error as { status?: number })?.status;
+  if (businessAvailabilityCode(status, typeof code === 'string' ? code : undefined) === 'service_maintenance')
+    return 'Inheriti® Business is undergoing maintenance. Check the existing reveal before trying again.';
   if (code === 'SAFEKEY_ABORTED') return 'SafeKey PRO operation canceled.';
   if (code === 'SAFEKEY_NO_SPACE') return 'SafeKey PRO has no free space. Use SafeKey Desktop Tool to free space, then start a new reveal.';
   if (code === 'SAFEKEY_DEVICE_INFO_MISSING') return 'Could not set up SafeKey PRO. Retry the reveal.';

@@ -540,6 +540,8 @@ function loadFailure(code?: string): { title: string; message: string; action: s
     message: 'Open Inheriti® Guard and sign in, then try this field again.', action: 'Open Inheriti® Guard', primary: true };
   if (code === 'stale-page-context') return { title: 'This field changed',
     message: 'The page changed after Inheriti® Guard found this input. Close this message and try the field again.', action: 'Close', close: true };
+  if (code === 'service_maintenance') return { title: 'Inheriti® Business is undergoing maintenance',
+    message: 'Try this field again after service returns. No protected content was loaded.', action: 'Close', close: true };
   if (code === 'access-request-failed') return { title: 'Plans could not be loaded',
     message: 'Open the side panel to check your account and try again.', action: 'Open side panel' };
   if (code === undefined) return { title: 'Inheriti® Guard did not respond',

@@ -91,3 +91,5 @@ export type { BusinessOrganization } from '@safetech/inheriti-client-sdk/browser
 export { custodianShareCopy, hasRevealEnded, hasRevealFailed, revealGateCountdown, revealGateDeadline, revealModeOf, revealProgressMessage, stoppedByDeadManSwitch } from './index.js';
 export type { ListPlanLogsInput, PlanGovernanceView, PlanLog, PlanLogPage, RevealPhase, RevealProgress, ScopedRevealHandle, ScopedRevealOptions, ScopedRevealProgress } from './index.js';
 export { INTEGRATION_AUTHORITY, BUSINESS_DEPLOYMENTS, BUSINESS_INTERACTIVE_CLIENT_ID, businessDeployment, businessUiRpId } from './deployment.js';
+
+export { businessAvailabilityCode, businessAvailabilityError } from './business-availability.js';

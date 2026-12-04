@@ -1,4 +1,5 @@
 import type { AutomationProvider } from './automation-setup.js';
+import { businessAvailabilityError } from './business-availability.js';
 
 export type AutomationStatusAction = { code: string; actor: 'OPERATOR' | 'RESPONSIBLE_MEMBER' | 'MODERATOR' | 'CUSTODIAN' | 'SYSTEM'; responsibleMemberId?: string; reason?: 'CONNECTION_TRUST_CHANGED' | 'RESPONSIBLE_MEMBER_MASTER_KEY_REVOKED' | 'RESPONSIBLE_MEMBER_REMOVED' | 'PLAN_DELETED' | 'PLAN_ACCESS_LOST' };
 export type AutomationStatusSnapshot = {
@@ -65,7 +66,11 @@ export function createAutomationStatusReader(options: { apiUrl: string; organiza
     url.searchParams.set('connectionId', connectionId);
     if (jobId) url.searchParams.set('jobId', jobId);
     const response = await transport(url, { headers: { Authorization: `Bearer ${token}`, 'x-organization-id': options.organizationId, 'x-elements-environment': options.environment }, ...(signal ? { signal } : {}) });
-    if (!response.ok) throw new Error(response.status === 401 ? 'automation_status_authentication_required' : response.status === 403 || response.status === 404 ? 'automation_status_permission_denied' : 'automation_status_request_failed');
+    if (!response.ok) {
+      const availability = await businessAvailabilityError(response);
+      if (availability) throw availability;
+      throw new Error(response.status === 401 ? 'automation_status_authentication_required' : response.status === 403 || response.status === 404 ? 'automation_status_permission_denied' : 'automation_status_request_failed');
+    }
     const body: unknown = await response.json().catch(() => undefined);
     if (!record(body) || body.ok !== true) throw new Error('Invalid automation status response');
     return parseAutomationStatus(body.result, planId, connectionId, jobId);

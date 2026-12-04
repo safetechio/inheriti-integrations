@@ -1,3 +1,4 @@
+import { businessAvailabilityCode } from '../../../../../packages/core/src/business-availability.js';
 /** SDK adapter for inspecting and opening a sealed file.
  * This is the host's file policy boundary, not an isolation runtime.
  */
@@ -54,7 +55,10 @@ export async function openStartupFileAccess(
       getFileAccess: api.getFileAccess.bind(api),
       requestFileAccessOpening: async (...args: Parameters<WorkspaceApi['requestFileAccessOpening']>) => {
         try { return await api.requestFileAccessOpening(...args); }
-        catch { throw new Error('reveal_delivery_unavailable'); }
+        catch (error) {
+          if (error instanceof ElementsApiRequestFailed && businessAvailabilityCode(error.status, error.code)) throw error;
+          throw new Error('reveal_delivery_unavailable');
+        }
       },
       readFileAccessOpening: api.readFileAccessOpening.bind(api),
       confirmFileAccessDelivery: api.confirmFileAccessDelivery.bind(api),

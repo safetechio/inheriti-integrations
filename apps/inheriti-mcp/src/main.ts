@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { latestIntegrationBuild } from '@safetech/inheriti-elements-core/node-base';
+import { lifecycleMessages, safeErrorCode } from './runtime/errors.js';
 import { lockedDeployment, MetadataTools, runServer } from './server.js';
 
 function npmCommand(file: string): { command: string; args: string[] } {
@@ -92,7 +93,12 @@ if (args.length === 1 && args[0] === '--version') {
     .then((raw) => process.stdout.write(`${(JSON.parse(raw) as { version: string }).version}\n`))
     .catch(() => { process.stderr.write('version_unavailable\n'); process.exitCode = 1; });
 } else if (args[0] === 'update' && (args.length === 1 || (args.length === 2 && args[1] === '--install'))) {
-  update(args.includes('--install')).catch(() => { process.stderr.write('update_failed\n'); process.exitCode = 1; });
+  update(args.includes('--install')).catch((error) => {
+    const code = safeErrorCode(error);
+    process.stderr.write(['service_maintenance', 'elements_api_unavailable'].includes(code)
+      ? `${code}: ${lifecycleMessages[code]}\n` : 'update_failed\n');
+    process.exitCode = 1;
+  });
 } else if (args.length === 0 || (args.length === 1 && args[0] === '--enable-secure-delivery')) {
   runServer().catch(() => { process.stderr.write('server_start_failed\n'); process.exitCode = 1; });
 } else {

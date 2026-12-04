@@ -1,3 +1,4 @@
+import { businessAvailabilityCode } from '../../../../packages/core/src/business-availability.js';
 import type { WorkspaceSession } from './session.js';
 
 const maxLineBytes = 8192;
@@ -76,8 +77,10 @@ export async function handleLine(line: string, session: Pick<WorkspaceSession, '
       default: return { id: request.id, ok: false, code: 'unsupported_operation' };
     }
   } catch (error) {
-    const code = error instanceof Error && ['sign_in_required', 'organization_required', 'organization_access_denied', 'invalid_organization_id', 'invalid_copy_id', 'invalid_startup_file', 'file_binding_mismatch', 'unsupported_file_type', 'file_too_large', 'file_access_unavailable', 'file_opening_expired', 'reveal_delivery_unavailable', 'opening_cancelled', 'opening_in_progress'].includes(error.message)
-      ? error.message : 'operation_failed';
+    const detail = error && typeof error === 'object' ? error as { status?: number; code?: string } : undefined;
+    const availability = businessAvailabilityCode(detail?.status, typeof detail?.code === 'string' ? detail.code : undefined);
+    const code = availability ?? (error instanceof Error && ['sign_in_required', 'organization_required', 'organization_access_denied', 'invalid_organization_id', 'invalid_copy_id', 'invalid_startup_file', 'file_binding_mismatch', 'unsupported_file_type', 'file_too_large', 'file_access_unavailable', 'file_opening_expired', 'reveal_delivery_unavailable', 'opening_cancelled', 'opening_in_progress'].includes(error.message)
+      ? error.message : 'operation_failed');
     return { id: request.id, ok: false, code };
   }
 }

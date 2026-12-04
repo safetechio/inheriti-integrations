@@ -1,3 +1,4 @@
+import { availabilityMessage } from '../../../../messages.js';
 import { useEffect, useRef, useState } from 'react';
 import { buildAsset } from '../asset-input.js';
 import { assetFormError } from '../asset-form-rules.js';
@@ -111,7 +112,7 @@ export function useQuickPlanFlow({ state, setState, messages, canHandleAction, o
       setState(await window.inheritiTray.abandonCreation());
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : messages.retryError);
+      setError(availabilityMessage(cause) ?? (cause instanceof Error ? cause.message : messages.retryError));
       return false;
     }
   }
@@ -170,7 +171,7 @@ export function useQuickPlanFlow({ state, setState, messages, canHandleAction, o
       }
     } catch (cause) {
       if (generation.current === currentGeneration) {
-        setError(cause instanceof Error ? cause.message : messages.retryError);
+        setError(availabilityMessage(cause) ?? (cause instanceof Error ? cause.message : messages.retryError));
       }
     } finally {
       if (generation.current === currentGeneration) setBusy(false);
@@ -181,7 +182,7 @@ export function useQuickPlanFlow({ state, setState, messages, canHandleAction, o
     try {
       await window.inheritiTray.cancelKeyRequest();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : messages.retryError);
+      setError(availabilityMessage(cause) ?? (cause instanceof Error ? cause.message : messages.retryError));
     }
   }
 
@@ -192,7 +193,7 @@ export function useQuickPlanFlow({ state, setState, messages, canHandleAction, o
       setState(await window.inheritiTray.signOut());
       clearDraft();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : messages.retryError);
+      setError(availabilityMessage(cause) ?? (cause instanceof Error ? cause.message : messages.retryError));
     }
   }
 
@@ -205,7 +206,7 @@ export function useQuickPlanFlow({ state, setState, messages, canHandleAction, o
       clearDraft();
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : messages.retryError);
+      setError(availabilityMessage(cause) ?? (cause instanceof Error ? cause.message : messages.retryError));
       return false;
     }
   }

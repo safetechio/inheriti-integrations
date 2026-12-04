@@ -89,6 +89,15 @@ it("a native drop accepts one protected file and rejects multiple files", async 
   expect(invoke).toHaveBeenCalledWith("viewer_accept_file", { path: "/tmp/one.inheriti" });
 });
 
+it.each(["service_maintenance", "elements_api_unavailable"])("reports %s without requesting an opening or signing out", async (code) => {
+  const invoke = setup({ hasFile: true, inspectError: new Error(code) });
+  await import("../../ui/workspace.js");
+  await vi.waitFor(() => expect(element("file-error").hidden).toBe(false));
+  expect(element("file-error").textContent).toContain("Inheriti® Business");
+  expect(calls(invoke, "viewer_open_startup_file")).toHaveLength(0);
+  expect(calls(invoke, "viewer_sign_out")).toHaveLength(0);
+});
+
 it("shows verification failure at the first screen without requesting an opening", async () => {
   const invoke = setup({ hasFile: true, inspectError: new Error("wrong organisation") });
   await import("../../ui/workspace.js");

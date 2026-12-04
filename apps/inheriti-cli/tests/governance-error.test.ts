@@ -14,3 +14,11 @@ it('maps the exact governance code to safe Business repair guidance', () => {
   expect(message).toContain('Update Moderators in Inheriti Business plan settings');
   expect(message).not.toContain('private diagnostic');
 });
+
+it('distinguishes intentional maintenance from generic service failure and authentication', () => {
+  const maintenance = { status: 503, details: { error: 'SERVICE_MAINTENANCE', description: 'private diagnostic' } };
+  expect(messageFor(maintenance, true)).toContain('temporarily unavailable for maintenance');
+  expect(messageFor(maintenance, true)).not.toContain('private diagnostic');
+  expect(messageFor({ status: 503 }, true)).toContain('plan service is unavailable');
+  expect(messageFor({ status: 401, code: 'operator_reauthentication_required' }, true)).toContain('session expired');
+});

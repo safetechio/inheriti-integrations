@@ -44,6 +44,11 @@ describe('panel state', () => {
     expect(codeOf({ status: 401, code: 'plan_access_denied' })).toBe('operator_reauthentication_required');
     expect(codeOf({ status: 403, code: 'Forbidden' })).toBe('plan_access_denied');
     expect(codeOf({ status: 503 })).toBe('elements_api_unavailable');
+    expect(codeOf({ status: 503, code: 'SERVICE_MAINTENANCE' })).toBe('service_maintenance');
+    expect(codeOf({ status: 401, code: 'SERVICE_MAINTENANCE' })).toBe('operator_reauthentication_required');
+    const maintenance = rowsFor({ kind: 'ERROR', code: 'service_maintenance' })[0];
+    expect(maintenance?.label).toContain('Inheriti® Business is undergoing maintenance');
+    expect(maintenance?.planId).toBeUndefined();
     expect(messageFor('plan_access_denied')).toBe('You do not have access to these plans');
     expect(messageFor('operator_reauthentication_required')).toBe('Sign in again to this account');
     expect(codeOf(Object.assign(new Error('x'), { code: 'plan_not_found' }))).toBe('plan_not_found');
@@ -94,6 +99,18 @@ describe('loadPlans', () => {
     listPlans: async () => ({ items: [], nextCursor: null }),
     ...overrides,
   }) as never;
+
+  it('keeps inaccessible content hidden during maintenance, then reloads plans on a fresh read', async () => {
+    const { loadPlans } = await import('../src/background/plans.js');
+    const failure = Object.assign(new Error('SERVICE_MAINTENANCE'), { status: 503, code: 'SERVICE_MAINTENANCE' });
+    const listPlans = vi.fn().mockRejectedValueOnce(failure).mockResolvedValueOnce({ items: [{ id: 'plan-1', name: 'Plan', status: 'ACTIVE' }] });
+    const core = coreWith({ listPlans });
+    const state = await loadPlans(core);
+    expect(state).toEqual({ kind: 'ERROR', code: 'service_maintenance' });
+    expect(rowsFor(state)[0]?.planId).toBeUndefined();
+    expect(listPlans).toHaveBeenCalledOnce();
+    expect(await loadPlans(core)).toMatchObject({ kind: 'PLANS', plans: [{ id: 'plan-1' }] });
+  });
 
   it('is signed out with no token, before any request', async () => {
     const { loadPlans } = await import('../src/background/plans.js');

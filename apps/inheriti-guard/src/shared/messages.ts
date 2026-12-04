@@ -138,7 +138,7 @@ export type AccessWorkspaceResponse =
   | { readonly ok: true; readonly discarded: true }
   | { readonly ok: true; readonly batch: AccessBatch }
   | { readonly ok: true; readonly results: readonly AccessFieldResult[] }
-  | { readonly ok: false; readonly error: 'invalid-access-batch' | 'stale-page-context' | 'picker-canceled' | 'access-request-failed' | 'signed-out' | 'guard-denied' };
+  | { readonly ok: false; readonly error: 'invalid-access-batch' | 'stale-page-context' | 'picker-canceled' | 'access-request-failed' | 'service_maintenance' | 'signed-out' | 'guard-denied' };
 
 /**
  * The panel is sent view state, never a session. Tokens stay in the service worker, so nothing the

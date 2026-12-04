@@ -86,3 +86,16 @@ it('blocks new work during a pending reveal but still allows its cancellation', 
   expect(await tools.abortPlanAccess('server-interrupted')).toEqual({ organizationId: 'org', aborted: true });
   expect(abortPlanAccess).toHaveBeenCalledWith('server-interrupted', undefined);
 });
+
+
+it('reports maintenance at the update gate and allows discovery after service recovery', async () => {
+  const listInternalBuilds = vi.fn().mockRejectedValueOnce(Object.assign(new Error('private diagnostic'), {
+    status: 503, code: 'SERVICE_MAINTENANCE',
+  })).mockResolvedValueOnce([]);
+  const tools = readyTools(listInternalBuilds);
+  expect(await safeResult(() => tools.listPlans())({})).toMatchObject({
+    isError: true, structuredContent: { code: 'service_maintenance' },
+  });
+  expect(await tools.checkUpdate()).toMatchObject({ version, updateAvailable: false });
+  expect(listInternalBuilds).toHaveBeenCalledTimes(2);
+});

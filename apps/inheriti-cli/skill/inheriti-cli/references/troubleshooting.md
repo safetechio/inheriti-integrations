@@ -1,5 +1,6 @@
 # Pauses, errors, and safe recovery
 
+- **Business maintenance (`service_maintenance`) or a temporary API outage:** retain the current login and Organisation, wait for service recovery, then retry safe discovery. Do not start a second mutation, reveal, pairing or deployment when the earlier outcome is uncertain; inspect live metadata or provider state first. Maintenance is not a denial or an invalid session.
 - **Login or Organisation missing:** use browser `login` and `organizations list/use`, then retry the same safe discovery. A browser session alone is not evidence that the CLI holds a valid session.
 - **Command unavailable:** inspect `inheriti help` and the build's feature flags. Do not substitute a guessed flag or switch deployment channels to make an example work.
 - **Ambiguous plan or field:** list safe metadata and ask the person to choose. In a pipe, supply explicit ID and selector; interactive selection may not be available.

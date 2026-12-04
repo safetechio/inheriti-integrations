@@ -1,5 +1,6 @@
+import { businessAvailabilityCode } from '@safetech/inheriti-elements-core';
 import { getSelectedOrganizationSnapshot } from '@modules/organization/infrastructure/selected-organization-api';
-import { ApiStatusError } from '@modules/_shared/domain/api-status-error';
+import { ApiStatusError, availabilityMessage } from '@modules/_shared/domain/api-status-error';
 
 /**
  * Renderer-side Business API transport. It forwards every
@@ -21,6 +22,7 @@ export interface HttpRequestLike {
 export interface HttpResponseLike<T = unknown> {
   status: number;
   body: T;
+  headers?: Record<string, string | string[] | undefined>;
 }
 
 export class ElectronHttpTransport {
@@ -60,11 +62,17 @@ export class ElectronHttpTransport {
     });
 
     if (!request.returnErrorResponse && (response.status < 200 || response.status >= 300)) {
-      const body = response.body as { message?: string; error?: string } | null;
-      const message = body?.message ?? body?.error ?? 'API request failed';
-      throw new ApiStatusError(message, response.status);
+      const body = response.body as { message?: string; error?: string; retryAfterSeconds?: number } | null;
+      const wireCode = typeof body?.error === 'string' ? body.error : undefined;
+      const code = businessAvailabilityCode(response.status, wireCode) ?? wireCode;
+      const retryHeader = response.headers?.['retry-after'];
+      const retryValue = typeof retryHeader === 'string' ? retryHeader : retryHeader?.[0];
+      const retry = retryValue && /^\d+$/u.test(retryValue) ? Number(retryValue) : body?.retryAfterSeconds;
+      const retryAfterSeconds = typeof retry === 'number' && Number.isSafeInteger(retry) && retry >= 0 ? retry : undefined;
+      const message = availabilityMessage({ status: response.status, code }) ?? (typeof body?.message === 'string' ? body.message : wireCode) ?? 'API request failed';
+      throw new ApiStatusError(message, response.status, code, retryAfterSeconds);
     }
 
-    return { status: response.status, body: response.body as T };
+    return { status: response.status, body: response.body as T, headers: response.headers };
   }
 }

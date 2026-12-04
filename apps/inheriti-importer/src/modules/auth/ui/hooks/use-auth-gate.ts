@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
+import { availabilityMessage } from '@modules/_shared/domain/api-status-error';
 import { useAuthProvider, useAuthState } from '@shared/infrastructure/importer-api';
 import type { ElectronAuthProvider, SavedAccount } from '@modules/auth/infrastructure/electron-auth-provider';
 
 function signInError(error: unknown, fallback: string): string {
+  const unavailable = availabilityMessage(error);
+  if (unavailable) return unavailable;
   const message = error instanceof Error ? error.message : '';
   if (message.includes('AUTH_SESSION_EXPIRED')) return 'Your saved session expired. Sign in with SafeID to continue.';
   return message && !message.includes('Error invoking remote method') && !/\bAUTH_[A-Z_]+\b/u.test(message)
@@ -20,18 +23,34 @@ export default function useAuthGate() {
   const [message, setMessage] = useState<string | null>(null);
   const [loginInProgress, setLoginInProgress] = useState(false);
   const [accounts, setAccounts] = useState<SavedAccount[]>([]);
+  const [temporaryUnavailable, setTemporaryUnavailable] = useState(false);
+  const retryPending = useRef(false);
 
-  useEffect(() => {
-    void authProvider?.restoreSession?.().catch((caught) => {
+  const retrySession = useCallback(async (initial = false) => {
+    if (retryPending.current) return;
+    retryPending.current = true;
+    if (!initial) {
+      setStatus('checking');
+      setMessage(null);
+    }
+    try {
+      await authProvider?.restoreSession?.();
+      setTemporaryUnavailable(false);
+    } catch (caught) {
+      setTemporaryUnavailable(current => current || Boolean(availabilityMessage(caught)));
       setStatus('error');
       setMessage(signInError(caught, 'Could not check the session.'));
-    });
+    } finally {
+      retryPending.current = false;
+    }
   }, [authProvider]);
 
+  useEffect(() => { void retrySession(true); }, [retrySession]);
+
   useEffect(() => {
-    if (!authState?.authInitialized) return;
+    if (!authState?.authInitialized || temporaryUnavailable) return;
     setStatus(authState.isSwitching ? 'switching' : authState.isLoggedIn ? 'signed-in' : 'signed-out');
-  }, [authState?.authInitialized, authState?.isLoggedIn, authState?.isSwitching]);
+  }, [authState?.authInitialized, authState?.isLoggedIn, authState?.isSwitching, temporaryUnavailable]);
 
   useEffect(() => {
     if (!authState?.authInitialized || authState.isLoggedIn || authState.isSwitching) return;
@@ -57,6 +76,7 @@ export default function useAuthGate() {
     } catch (caught) {
       const errorMessage = caught instanceof Error ? caught.message : 'Could not sign in.';
       const cancelled = /(?:^|\W)AUTH_CANCELLED(?:$|\W)/u.test(errorMessage);
+      setTemporaryUnavailable(Boolean(availabilityMessage(caught)));
       setStatus(cancelled ? 'signed-out' : 'error');
       setMessage(cancelled ? null : signInError(caught, 'Could not sign in.'));
     } finally {
@@ -78,6 +98,7 @@ export default function useAuthGate() {
       await authProvider?.activateAccount(key);
       setStatus('signed-in');
     } catch (caught) {
+      setTemporaryUnavailable(Boolean(availabilityMessage(caught)));
       setStatus('error');
       setMessage(signInError(caught, 'Could not switch accounts.'));
     }
@@ -86,6 +107,8 @@ export default function useAuthGate() {
   return {
     status: authState?.isSwitching ? 'switching' as GateStatus : status,
     message,
+    temporaryUnavailable,
+    retrySession,
     loginInProgress,
     accounts,
     activateAccount,

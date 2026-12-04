@@ -11,7 +11,7 @@ import type { InboxIdentityState } from '../../inbox/main/identity.js';
 import type { PlanEditState } from '../../quick-plan/main/plan-edit.js';
 import type { CreationState } from '../../quick-plan/main/quick-plans.js';
 import type { OperatorSession } from '@safetech/inheriti-elements-core/node';
-import { sessionErrorMessage, trayMessages as messages } from '../../../messages.js';
+import { availabilityMessage, sessionErrorMessage, trayMessages as messages } from '../../../messages.js';
 import { OrganizationKeyVault } from './organization-key-vault.js';
 import { TrayAccountSwitcher } from './tray-account-switcher.js';
 import { TrayAuthRuntime } from './tray-auth-runtime.js';
@@ -268,6 +268,7 @@ export class TraySession {
     this.organization.invalidate();
     this.status = 'restoring';
     let hasSavedSession = false;
+    let outage: string | undefined;
     this.inboxAccess.reset();
     this.custodianPrompt.cancel();
     this.proDevice?.clearPin();
@@ -282,8 +283,9 @@ export class TraySession {
         await this.refreshAccountSummaries();
         return;
       }
-    } catch {
+    } catch (error) {
       if (revision !== this.authenticationRevision || core !== this.auth.core) return;
+      outage = availabilityMessage(error);
       try { hasSavedSession = !!await this.auth.sessions.load(); } catch { /* A damaged checkpoint cannot be retried. */ }
     }
     if (revision !== this.authenticationRevision || core !== this.auth.core) return;
@@ -294,7 +296,7 @@ export class TraySession {
     this.organization.reset();
     this.accountName = undefined;
     this.status = hasSavedSession ? 'session-unavailable' : 'signed-out';
-    this.message = undefined;
+    this.message = outage;
     await this.refreshAccountSummaries();
     } finally {
       this.restoreInFlight = false;
@@ -490,7 +492,17 @@ export class TraySession {
   }
 
   async refreshOrganizations(): Promise<boolean> {
-    const result = await this.organization.refresh();
+    const revision = this.authenticationRevision;
+    const core = this.auth.core;
+    let result: Awaited<ReturnType<TrayOrganizationContext['refresh']>>;
+    try { result = await this.organization.refresh(); }
+    catch (error) {
+      if (revision !== this.authenticationRevision || core !== this.auth.core) return false;
+      const message = availabilityMessage(error);
+      if (!message || this.status !== 'signed-in') throw error;
+      this.message = message;
+      return true;
+    }
     if (result.changed) {
       this.message = result.message;
       await this.refreshAccountSummaries();

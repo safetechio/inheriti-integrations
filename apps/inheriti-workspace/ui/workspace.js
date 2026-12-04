@@ -305,7 +305,12 @@ async function processFile() {
   } catch (error) {
     if (current !== generation) return;
     if (guestAttempted) guestSession = true;
-    const message = error === "opening unavailable" || error?.message === "opening unavailable"
+    const code = typeof error === "string" ? error : error?.message;
+    const message = code === "service_maintenance"
+      ? "Inheriti® Business is undergoing maintenance. Verify any previous opening, then try again later."
+      : code === "elements_api_unavailable"
+        ? "Inheriti® Business is temporarily unavailable. Verify any previous opening, then try again later."
+        : code === "opening unavailable"
       ? "This file is not available to open. Choose another file."
       : error === "sign-in incomplete" || error?.message === "sign-in incomplete"
         ? "Sign-in could not be completed. Choose the file to try again."

@@ -1,3 +1,5 @@
+import { businessAvailabilityCode } from '@safetech/inheriti-elements-core';
+
 export interface AccountSummary {
   readonly id: string;
   readonly label: string;
@@ -25,6 +27,7 @@ export type PanelState = (
 const MESSAGES: Readonly<Record<string, string>> = {
   operator_reauthentication_required: 'Sign in again to this account',
   plan_request_rate_limited: 'Too many requests — try again shortly',
+  service_maintenance: 'Inheriti® Business is undergoing maintenance — try again later',
   elements_api_unavailable: 'The plan service is unavailable — try again shortly',
   plan_request_failed: 'Could not reach the plan service',
   plan_access_denied: 'You do not have access to these plans',
@@ -44,6 +47,8 @@ export function codeOf(error: unknown, fallback = 'plan_request_failed'): string
   if (status === 401) return 'operator_reauthentication_required';
   if (status === 403) return 'plan_access_denied';
   const code = (error as { code?: unknown })?.code;
+  const availability = businessAvailabilityCode(typeof status === 'number' ? status : undefined, typeof code === 'string' ? code : undefined);
+  if (availability) return availability;
   if (typeof code === 'string' && STABLE_CODE.test(code)) return code;
   if (typeof status === 'number' && status >= 500) return 'elements_api_unavailable';
   return fallback;

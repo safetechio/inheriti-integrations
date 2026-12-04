@@ -7,6 +7,8 @@ import type { SavedAccount } from '@modules/auth/infrastructure/electron-auth-pr
 export interface SignInGateProps {
   status: 'checking' | 'switching' | 'signed-out' | 'signed-in' | 'error';
   message: string | null;
+  temporaryUnavailable?: boolean;
+  onRetrySession?: () => Promise<void>;
   loginInProgress: boolean;
   accounts: SavedAccount[];
   onActivateAccount: (key: string) => Promise<void>;
@@ -17,6 +19,8 @@ export interface SignInGateProps {
 export function SignInGate({
   status,
   message,
+  temporaryUnavailable = false,
+  onRetrySession,
   loginInProgress,
   accounts,
   onActivateAccount,
@@ -61,10 +65,10 @@ export function SignInGate({
         {status !== 'switching' ? (
           <Box gap="s" className="auth-copy">
             <Text variant="heading3" align="center">
-              Sign in to your workspace
+              {temporaryUnavailable ? 'Service temporarily unavailable' : 'Sign in to your workspace'}
             </Text>
             <Text variant="bodySmall" align="center" color="gray">
-              Import your secrets, review them, and create secure plans for your organisation.
+              {temporaryUnavailable ? 'Your saved accounts will be checked when the service returns.' : 'Import your secrets, review them, and create secure plans for your organisation.'}
             </Text>
           </Box>
         ) : null}
@@ -84,7 +88,7 @@ export function SignInGate({
           </Box>
         ) : null}
         {status !== 'switching' && message ? <Alert>{message}</Alert> : null}
-        {status !== 'checking' &&
+        {!temporaryUnavailable && status !== 'checking' &&
           status !== 'switching' &&
           accounts.map((account, index) => (
             <Button
@@ -97,7 +101,10 @@ export function SignInGate({
               }}
             />
           ))}
-        {status !== 'checking' && status !== 'switching' ? (
+        {temporaryUnavailable && status !== 'checking' ? (
+          <Button title="Check availability" block onPress={() => { void onRetrySession?.(); }} />
+        ) : null}
+        {!temporaryUnavailable && status !== 'checking' && status !== 'switching' ? (
           <Button
             title="Sign in with SafeID"
             block

@@ -1,3 +1,5 @@
+import { businessAvailabilityError } from '@safetech/inheriti-elements-core';
+import { availabilityMessage } from '../../../messages.js';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { hostname } from 'node:os';
 import { app } from 'electron';
@@ -41,7 +43,7 @@ function preparationError(error: unknown): string {
     case 'inbox_identity_replacement_required': return 'Secure Chat access was revoked on this computer.';
     case 'inbox_identity_recovery_required': return "This computer's keys don't match this account.";
     case 'inbox_identity_changed': return 'Secure Chat access on this computer changed. Check the account before trying again.';
-    default: return 'Could not prepare Secure Chat. Sign in and try again.';
+    default: return availabilityMessage(error) ?? 'Could not prepare Secure Chat. Sign in and try again.';
   }
 }
 
@@ -295,7 +297,7 @@ export class TrayInboxIdentity {
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     signal.throwIfAborted();
-    if (!response.ok) throw new Error(`inbox_identity_http_${response.status}`);
+    if (!response.ok) throw await businessAvailabilityError(response) ?? new Error(`inbox_identity_http_${response.status}`);
     const envelope: unknown = await response.json();
     signal.throwIfAborted();
     if (!envelope || typeof envelope !== 'object' || !('ok' in envelope) || envelope.ok !== true) throw new Error('invalid_inbox_identity_response');

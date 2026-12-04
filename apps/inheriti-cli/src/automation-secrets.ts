@@ -1,3 +1,4 @@
+import { businessAvailabilityError } from '@safetech/inheriti-elements-core';
 import type { SafeKeyAgentEnvironment } from '@safetech/safekey-agent-sdk';
 import type { SecretRevealContext } from './session.js';
 import { automationIdentity } from './automation-identity.js';
@@ -22,7 +23,7 @@ export async function pairAutomationIdentity(
     const response = await transport(new URL(path, root), {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
-    if (!response.ok) throw new Error('automation_pairing_failed');
+    if (!response.ok) throw await businessAvailabilityError(response) ?? new Error('automation_pairing_failed');
     const value: unknown = await response.json();
     if (!isRecord(value) || value.ok !== true) throw new Error('automation_pairing_failed');
     return value.result;
@@ -58,7 +59,7 @@ export async function withAutomationSecrets<T>(
       headers: { ...(credential ? { authorization: `Bearer ${credential}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    if (!response.ok) throw new Error('automation_job_denied');
+    if (!response.ok) throw await businessAvailabilityError(response) ?? new Error('automation_job_denied');
     const payload: unknown = await response.json();
     if (!isRecord(payload) || payload.ok !== true) throw new Error('automation_job_denied');
     return payload.result;
@@ -101,7 +102,7 @@ export async function withAutomationSecrets<T>(
             headers: { authorization: `Bearer ${await getBearerToken()}` }, signal: options.signal ?? null,
           });
           if (!response.ok) {
-            throw new Error([401, 403, 404].includes(response.status) ? 'automation_reveal_denied' : 'automation_custody_provider_request_failed');
+            throw await businessAvailabilityError(response) ?? new Error([401, 403, 404].includes(response.status) ? 'automation_reveal_denied' : 'automation_custody_provider_request_failed');
           }
           const reference: unknown = await response.json();
           if (!isRecord(reference) || reference.ok !== true || !isRecord(reference.result) || reference.result.planId !== planId) {

@@ -146,6 +146,22 @@ describe('TraySession', () => {
     expect(() => session.listOrganizationInboxConversations('org-b')).toThrow('organization_access_denied');
   });
 
+  it('keeps the current account and organization during a maintenance refresh, then recovers with a read', async () => {
+    mock.token.mockResolvedValue('access-token');
+    mock.organizations.mockResolvedValue([{ id: 'org-a', name: 'A' }]);
+    const session = new TraySession('dev');
+    await session.restore();
+    const revision = session.inboxSessionRevision();
+    mock.organizations.mockRejectedValueOnce(Object.assign(new Error('SERVICE_MAINTENANCE'), { status: 503, code: 'SERVICE_MAINTENANCE' }));
+    expect(await session.refreshOrganizations()).toBe(true);
+    expect(session.state()).toMatchObject({ status: 'signed-in', selectedId: 'org-a', message: 'Inheriti® Business is undergoing maintenance. Try again later.' });
+    expect(session.inboxSessionRevision()).toBe(revision);
+    expect(mock.clear).not.toHaveBeenCalled();
+    expect(await session.refreshOrganizations()).toBe(true);
+    expect(session.state().message).toBeUndefined();
+    expect(session.state().selectedId).toBe('org-a');
+  });
+
   it('keeps the inbox authentication generation stable across selection and organization refresh', async () => {
     mock.token.mockResolvedValue('access-token');
     mock.organizations.mockResolvedValue([{ id: 'org-a', name: 'A' }, { id: 'org-b', name: 'B' }]);

@@ -224,6 +224,25 @@ it('retries a cancelled message page and clears a previous refresh error after r
   expect(render().error).toBe('');
 });
 
+it.each([
+  ['service_maintenance', 'undergoing maintenance'],
+  ['elements_api_unavailable', 'temporarily unavailable'],
+])('surfaces %s from IPC without replaying inbox writes or opening operations', async (code, message) => {
+  for (const [action, command, args] of [
+    ['clearHistory', 'inboxClearHistory', []],
+    ['saveFile', 'inboxOpenFile', ['file-1']],
+    ['saveProtectedFile', 'inboxOpenProtectedFile', ['file-1', 'plan-1', 1]],
+  ]) {
+    window.inheritiTray[command] = vi.fn().mockRejectedValue(new Error(`Error invoking remote method 'tray:${command}': Error: ${code}`));
+    let inbox = render();
+    await inbox.select('conversation');
+    inbox = render();
+    await inbox[action](...args);
+    expect(render().error).toContain(message);
+    expect(window.inheritiTray[command]).toHaveBeenCalledTimes(1);
+  }
+});
+
 it('keeps a file save failure visible through a successful background refresh', async () => {
   window.inheritiTray.inboxOpenFile = vi.fn().mockRejectedValue(new Error('download failed'));
   let inbox = render();

@@ -50,8 +50,8 @@ export class MetadataTools {
   private selecting: ReturnType<MetadataTools['selectCore']> | undefined;
   private sessions = new MemoryOperatorSessionStore();
   job?: { id: string; planId: string; organizationId: string; phase: string; progress?: { revealId?: string; expiresAt?: string; dmsExpiresAt?: string; governanceExpiresAt?: string; governanceGate?: string; approvedModerators?: number; requiredModerators?: number; deniedBy?: string; closedReason?: string }; message?: string; code?: string; status: 'WAITING' | 'DELIVERED' | 'FAILED' | 'CANCELED'; controller: AbortController; done: Promise<void> };
-  planJob?: { id: string; status: 'WAITING' | 'CREATED' | 'PENDING' | 'FAILED' | 'CANCELED'; phase: string; planId?: string; controller: AbortController; done: Promise<void> };
-  automationJob?: { id: string; status: 'WAITING' | 'COMPLETE' | 'FAILED' | 'CANCELED'; phase: string; controller: AbortController; done: Promise<void> };
+  planJob?: { id: string; status: 'WAITING' | 'CREATED' | 'PENDING' | 'FAILED' | 'CANCELED'; phase: string; planId?: string; code?: string; controller: AbortController; done: Promise<void> };
+  automationJob?: { id: string; status: 'WAITING' | 'COMPLETE' | 'FAILED' | 'CANCELED'; phase: string; code?: string; controller: AbortController; done: Promise<void> };
   selectionVersion = 0;
   private login: { authorizationUrl: string } | undefined;
   private loginFailure: string | undefined;
@@ -91,6 +91,7 @@ export class MetadataTools {
       .catch(error => {
         if (this.updateCheck?.result === result) this.updateCheck = undefined;
         const failure = error as { status?: unknown; code?: unknown } | null;
+        if (['service_maintenance', 'elements_api_unavailable'].includes(safeErrorCode(error))) throw error;
         if (failure?.status === 401) throw coded('operator_reauthentication_required');
         if (failure?.status === 403 || ['operator_reauthentication_required', 'operator_not_signed_in', 'reauthentication_required'].includes(String(failure?.code))) throw error;
         throw coded('update_check_unavailable');
@@ -279,6 +280,7 @@ export class MetadataTools {
           instruction: 'Run inheriti-mcp update --install in a terminal, then restart this MCP server.' };
       } catch (error) {
         const failure = error as { status?: unknown; code?: unknown } | null;
+        if (['service_maintenance', 'elements_api_unavailable'].includes(safeErrorCode(error))) throw error;
         if (failure?.status === 401 || failure?.status === 403 ||
             ['operator_reauthentication_required', 'operator_not_signed_in', 'reauthentication_required'].includes(String(failure?.code))) throw error;
         update = { checkFailed: true };
@@ -605,7 +607,7 @@ export function safeResult<T>(work: (args: T) => Promise<unknown>) {
         structuredContent: { code: safe, message: 'Could not check for a required MCP update. Check your connection and retry.' },
         content: [{ type: 'text' as const, text: 'Could not check for a required MCP update. Check your connection and retry.' }] };
       if (safe === 'integration_tester_required') return { isError: true, content: [{ type: 'text' as const, text: lifecycleMessages[safe]! }] };
-      if (safe === 'plan_governance_reconfiguration_required') return {
+      if (['plan_governance_reconfiguration_required', 'service_maintenance', 'elements_api_unavailable'].includes(safe)) return {
         isError: true,
         structuredContent: { code: safe, message: lifecycleMessages[safe] },
         content: [{ type: 'text' as const, text: `${safe}: ${lifecycleMessages[safe]}` }],

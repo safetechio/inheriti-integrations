@@ -5,7 +5,7 @@ import useOrganizationMemberships from '@modules/organization/application/use-or
 import useSwitchOrganizationFlow from '@modules/organization/application/use-switch-organization-flow';
 import { AppShell } from '@modules/import/ui/components/AppShell';
 import { ImportPanel } from '@modules/import/ui/components/ImportPanel';
-import { isAccessDenial } from '@modules/_shared/domain/api-status-error';
+import { availabilityMessage, isAccessDenial } from '@modules/_shared/domain/api-status-error';
 
 export default function OrganizationGate({
   children,
@@ -91,7 +91,7 @@ export default function OrganizationGate({
   const notice =
     authNotice ??
     (error
-      ? 'Could not load organisations. Retry or choose another account.'
+      ? (availabilityMessage(error) ?? 'Could not load organisations. Retry or choose another account.')
       : loading
         ? 'Loading organisations…'
         : phase === 'switching'

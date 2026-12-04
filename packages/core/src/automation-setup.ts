@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { HttpPlanEditPort } from '@safetech/inheriti-client-sdk/node-base';
 import { validateAssetIntegrationCode } from '@safetech/inheriti-core-sdk/vanilla';
 import { AutomationProviderValue } from './automation-provider.js';
+import { businessAvailabilityError } from './business-availability.js';
 
 export type AutomationProvider = 'GITHUB' | 'GOOGLE_CLOUD' | 'AWS' | 'PORTABLE';
 export type AutomationTrust =
@@ -63,6 +64,8 @@ export function createAutomationSetupOperations(options: {
     if (!token) throw new Error('Authentication required');
     const response = await transport(url, { method, headers: { Authorization: `Bearer ${token}`, 'x-organization-id': options.organizationId, 'x-elements-environment': options.environment, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     if (!response.ok) {
+      const availability = await businessAvailabilityError(response);
+      if (availability) throw availability;
       const grantAction = method === 'POST' && /\/automation-grants(?:\/[^/]+\/activate)?$/u.test(url);
       const detail: unknown = response.status === 400 && grantAction
         ? await response.json().catch(() => undefined) : undefined;

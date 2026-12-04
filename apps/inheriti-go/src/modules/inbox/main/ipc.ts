@@ -1,3 +1,4 @@
+import { businessAvailabilityCode } from '@safetech/inheriti-elements-core';
 import { ipcMain } from 'electron';
 import type { TraySession } from '../../launcher/main/state.js';
 
@@ -8,6 +9,8 @@ export function registerInboxIpc(session: TraySession, trusted: (event: Electron
       const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
       const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
       const message = error instanceof Error ? error.message : undefined;
+      const availability = businessAvailabilityCode(typeof status === 'number' ? status : undefined, typeof code === 'string' ? code : undefined);
+      if (availability) throw new Error(availability);
       if (status === 401 || code === 'operator_token_expired' || code === 'operator_reauthentication_required' || code === 'reauthentication_required' ||
         message === 'operator_token_expired' || message === 'operator_reauthentication_required' || message === 'reauthentication_required' || message === 'inbox_identity_http_401') {
         await session.signOut();
@@ -147,8 +150,8 @@ export function registerInboxIpc(session: TraySession, trusted: (event: Electron
       const status = typeof failure.status === 'number' && Number.isInteger(failure.status) && failure.status >= 100 && failure.status <= 599 ? failure.status : undefined;
       const known = ['operator_token_expired', 'operator_reauthentication_required', 'reauthentication_required',
         'inbox_identity_http_401', 'master_key_required', 'MasterKeyRequired', 'INBOX_UNAVAILABLE', 'inbox_file_too_large',
-        'invalid_contract_address', 'inbox_share_conflict', 'inbox_file_share_too_large', 'inbox_share_upload_failed'];
-      const code = typeof failure.code === 'string' && known.includes(failure.code) ? failure.code : undefined;
+        'service_maintenance', 'elements_api_unavailable', 'invalid_contract_address', 'inbox_share_conflict', 'inbox_file_share_too_large', 'inbox_share_upload_failed'];
+      const code = businessAvailabilityCode(status, typeof failure.code === 'string' ? failure.code : undefined) ?? (typeof failure.code === 'string' && known.includes(failure.code) ? failure.code : undefined);
       const requestId = typeof failure.requestId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(failure.requestId) ? failure.requestId : undefined;
       console.error('Secure Chat file send failed', { status, code, requestId });
       const original = error instanceof Error ? error.message : '';

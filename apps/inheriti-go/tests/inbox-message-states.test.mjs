@@ -8,6 +8,7 @@ import { clearPendingSend, fileSendErrorMessage, finishAcknowledgement, isOrgani
 globalThis.React = React;
 
 it('only mentions the file limit for a size failure', () => {
+  expect(fileSendErrorMessage(new Error('service_maintenance'))).toContain('Inheriti® Business is undergoing maintenance');
   expect(fileSendErrorMessage(new Error('request_failed'))).toBe('Could not send the file. Try again.');
   expect(fileSendErrorMessage(new Error('inbox_file_too_large'))).toContain('10 MB limit was exceeded');
   expect(fileSendErrorMessage(new Error('inbox_share_upload_failed'))).toContain('Secure storage could not save it');

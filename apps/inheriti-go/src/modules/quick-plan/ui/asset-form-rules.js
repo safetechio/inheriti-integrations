@@ -1,3 +1,4 @@
+import { availabilityMessage } from '../../../messages.js';
 import cardValidator from 'card-validator';
 import { fieldMaxLength, fieldMaxLengths, TOTP_DEFAULTS, TOTP_MIN_PERIOD, TOTP_MAX_PERIOD, normalizeTotpAlgorithm, normalizeTotpSecret, normalizeTotpSettings } from '@safetech/inheriti-elements-core/browser';
 
@@ -63,6 +64,8 @@ export function validateAssetForm(input, definition) {
 }
 
 export function assetFormError(error, messages) {
+  const availability = availabilityMessage(error);
+  if (availability) return availability;
   const code = error instanceof Error ? error.message : '';
   if (code === 'totp_secret_invalid') return 'Enter a valid Base32 key.';
   if (code === 'totp_period_invalid') return `Enter a whole number of seconds from ${TOTP_MIN_PERIOD} to ${TOTP_MAX_PERIOD}.`;

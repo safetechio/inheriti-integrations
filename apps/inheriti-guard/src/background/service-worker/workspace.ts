@@ -1,3 +1,4 @@
+import { codeOf } from '../../shared/plan-view.js';
 import { discoverPageFields, scopePageFields, type DiscoveredPageField } from '../page-inspection.js';
 import { pickPageField } from '../page-picker.js';
 import { PendingTabContextStore } from '../pending-tab-context.js';
@@ -69,7 +70,7 @@ export function createWorkspaceRuntime(deps: {
         planName: name, protectedFields: protectedFieldsOf(plan, id, origin),
       })), page.pageTargets);
       return { ok: true, pageTargets: page.pageTargets, candidates };
-    } catch { return { ok: false, error: 'access-request-failed' }; }
+    } catch (error) { return { ok: false, error: codeOf(error) === 'service_maintenance' ? 'service_maintenance' : 'access-request-failed' }; }
   }
 
   async function startPageFirstPicker(tabId: number, origin: string): Promise<SidePanelResponse> {
@@ -134,7 +135,7 @@ export function createWorkspaceRuntime(deps: {
         identity: { planId, tabId, frameId: 0, origin, navigationId: page.navigationId }, protectedFields, pageTargets: orderedTargets, mappings: [],
       });
       return { ok: true, protectedFields, pageTargets: orderedTargets, suggestions: suggested.suggestions };
-    } catch { return { ok: false, error: 'access-request-failed' }; }
+    } catch (error) { return { ok: false, error: codeOf(error) === 'service_maintenance' ? 'service_maintenance' : 'access-request-failed' }; }
   }
 
   /** Builds the same worker-owned workspace as the panel, scoped to the content script's exact frame. */
@@ -166,7 +167,7 @@ export function createWorkspaceRuntime(deps: {
         identity: { planId, tabId, frameId, origin, navigationId }, protectedFields, pageTargets, mappings: [],
       });
       return { ok: true, protectedFields, pageTargets, suggestions: [] };
-    } catch { return { ok: false, error: 'access-request-failed' }; }
+    } catch (error) { return { ok: false, error: codeOf(error) === 'service_maintenance' ? 'service_maintenance' : 'access-request-failed' }; }
   }
 
   function protectedFieldsOf(plan: WorkspacePlan, planId: string, origin: string): readonly ProtectedFieldRef[] {

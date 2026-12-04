@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { latestIntegrationBuild } from '@safetech/inheriti-elements-core/node';
 import { BUILD_DEPLOYMENT } from '../configuration.js';
+import { codeOf } from '../plan-loader.js';
+import { messageFor } from '../plan-view-model.js';
 import type { CommandContext } from './context.js';
 
 export async function notifyUpdate(deps: CommandContext): Promise<void> {
@@ -65,8 +67,10 @@ export function registerUpdateCommands(deps: CommandContext): vscode.Disposable[
         } finally {
           await rm(directory, { recursive: true, force: true });
         }
-      } catch {
-        await vscode.window.showErrorMessage('Inheriti IDE update failed. Check your connection and retry.');
+      } catch (error) {
+        const code = codeOf(error);
+        await vscode.window.showErrorMessage(['service_maintenance', 'elements_api_unavailable', 'operator_reauthentication_required'].includes(code)
+          ? messageFor(code) : 'Inheriti IDE update failed. Check your connection and retry.');
       }
     }),
   ];

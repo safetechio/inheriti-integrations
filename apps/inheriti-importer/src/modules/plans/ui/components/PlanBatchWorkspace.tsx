@@ -1,3 +1,4 @@
+import { availabilityMessage } from '@modules/_shared/domain/api-status-error';
 import { useEffect } from 'react';
 import { Alert, Box, Icon, Text } from '@modules/_shared/ui/components';
 import Button from '@modules/_shared/ui/components/Base/Button';
@@ -293,6 +294,8 @@ function stagingStatusLabel(status: string): string {
 }
 
 function safeError(error: unknown): string {
+  const unavailable = availabilityMessage(error);
+  if (unavailable) return unavailable;
   if (error instanceof Error && error.message) return error.message;
   if (error && typeof error === 'object') {
     const value = error as { errorDescription?: string; message?: string };

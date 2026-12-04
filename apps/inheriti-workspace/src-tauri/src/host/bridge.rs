@@ -336,6 +336,8 @@ fn invoke_inner<T: for<'de> Deserialize<'de>>(
                 Some("invalid_startup_file") => "invalid_startup_file",
                 Some("file_binding_mismatch") => "file_binding_mismatch",
                 Some("reveal_delivery_unavailable") => "reveal_delivery_unavailable",
+                Some("service_maintenance") => "service_maintenance",
+                Some("elements_api_unavailable") => "elements_api_unavailable",
                 _ => "host request failed",
             }
             .into());

@@ -57,4 +57,24 @@ describe('SafeKey Agent direct plan access', () => {
     expect(calls).toEqual(['GET /edit', 'POST /edit', 'GET /edit', `POST /edit/${processId}/moderation`, 'GET /edit', 'PUT ', 'GET /edit']);
     expect(errors).toEqual([]);
   });
+
+  it.each([[503, 'SERVICE_MAINTENANCE', 'temporarily unavailable for maintenance'], [503, undefined, 'plan service is unavailable'],
+    [401, 'SERVICE_MAINTENANCE', 'Sign in']])('does not initiate an edit when the current access status fails (%s)', async (status, wireCode, expected) => {
+    const errors: string[] = [];
+    let requests = 0;
+    const terminal = { write: () => undefined, writeError: (line: string) => errors.push(line),
+      stdoutIsTTY: false, interactive: false, columns: 120 };
+    const result = await SafeKeyAgentPlanAccessCommand.execute(args, terminal, {
+      apiUrl: 'https://business.example/integrations/', organizationId, environment: 'TEST',
+      getBearerToken: async () => 'test-token', fetchImpl: async (_input, init) => {
+        requests++;
+        expect(init?.method).toBe('GET');
+        return wireCode ? Response.json({ error: wireCode }, { status }) : new Response('Unavailable', { status });
+      },
+    }, 'usage');
+    expect(result).toBe(1);
+    expect(requests).toBe(1);
+    expect(errors.join(' ')).toContain(expected);
+  });
+
 });

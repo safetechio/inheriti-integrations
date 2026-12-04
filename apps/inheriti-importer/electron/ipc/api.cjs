@@ -21,7 +21,9 @@ function register(runtimeReady, runtime) {
       token, environment: runtime.environment, organizationId: request.organizationId,
     });
     if (!runtime.isCurrent(capture)) throw new Error('AUTH_CONTEXT_CHANGED');
-    return response;
+    const headers = Object.fromEntries(Object.entries(response.headers || {}).filter(([key]) =>
+      ['content-type', 'retry-after', 'x-request-id'].includes(key.toLowerCase())));
+    return { status: response.status, body: response.body, headers };
   });
 
   handle('development:deliverMasterKey', async (_event, request) => {

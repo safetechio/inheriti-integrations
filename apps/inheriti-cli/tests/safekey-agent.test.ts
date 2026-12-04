@@ -356,4 +356,22 @@ describe('SafeKey Agent CLI enrollment', () => {
       expect(await readdir(join(root, 'data'))).toEqual([]);
     }
   });
+
+  it.each([[503, 'SERVICE_MAINTENANCE', 'temporarily unavailable for maintenance'], [503, undefined, 'plan service is unavailable'],
+    [401, 'SERVICE_MAINTENANCE', 'Sign in']])('preserves installation on a failed Business lookup (%s)', async (status, wireCode, expected) => {
+    const { root, tenantId, accessToken, terminal, path } = await fixture();
+    let calls = 0;
+    expect(await SafeKeyAgentEnrollmentCommand.execute(['install', root, '--member', enrollmentId], terminal, 'Usage', {
+      apiUrl: 'https://business.example/integrations/', organizationId: tenantId, environment: 'TEST',
+      getBearerToken: async () => accessToken, fetchImpl: async (_input, init) => {
+        calls++;
+        expect(init?.method).toBe('GET');
+        return wireCode ? Response.json({ error: wireCode }, { status }) : new Response('Unavailable', { status });
+      },
+    })).toBe(1);
+    expect(calls).toBe(1);
+    expect(terminal.errors.join(' ')).toContain(expected);
+    await expect(readFile(path, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
 });

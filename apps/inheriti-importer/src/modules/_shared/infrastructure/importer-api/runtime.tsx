@@ -1,3 +1,4 @@
+import { availabilityMessage } from '@modules/_shared/domain/api-status-error';
 import {
   createContext,
   useCallback,
@@ -25,6 +26,7 @@ type SessionValue = {
   status: AuthSessionStatus;
   session: AuthSessionDescriptor | null;
   confirmSession: () => Promise<void>;
+  availabilityNotice?: string;
 };
 const SessionContext = createContext<SessionValue | null>(null);
 const SESSION_RECONFIRM_MS = 5 * 60 * 1000;
@@ -95,6 +97,7 @@ export function ImporterApiProvider({
   const [sessionState, setSessionState] = useState<{
     status: AuthSessionStatus;
     session: AuthSessionDescriptor | null;
+    availabilityNotice?: string;
   }>({ status: 'IDLE', session: null });
   const sessionRef = useRef<AuthSessionDescriptor | null>(null);
   const confirmationRef = useRef<Promise<void> | null>(null);
@@ -125,9 +128,9 @@ export function ImporterApiProvider({
       confirmedAtRef.current = Date.now();
       setSessionState({ status: 'AUTHENTICATED', session: next });
     })()
-      .catch(() => {
+      .catch((error) => {
         if (epoch !== authEpochRef.current) return;
-        setSessionState((current) => ({ status: 'ERROR', session: current.session }));
+        setSessionState((current) => ({ status: 'ERROR', session: current.session, availabilityNotice: availabilityMessage(error) }));
       })
       .finally(() => {
         if (confirmationRef.current === confirmation) confirmationRef.current = null;
@@ -175,6 +178,7 @@ export function ImporterApiProvider({
             status: sessionState.status,
             session: sessionState.session,
             confirmSession,
+            availabilityNotice: sessionState.availabilityNotice,
           }}
         >
           {children}

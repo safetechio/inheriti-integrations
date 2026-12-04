@@ -103,7 +103,9 @@ export function createAccessRuntime(deps: {
         ...(draft === undefined ? {} : { batch: { identity: draft.identity, mappings: draft.mappings } }) };
     } catch (error) {
       // An expired or rejected session is a sign-in answer too, never an empty suggestion list.
-      return { ok: false, error: codeOf(error) === 'operator_reauthentication_required' ? 'signed-out' : 'access-request-failed' };
+      const code = codeOf(error);
+      if (code === 'service_maintenance') return { ok: false, error: code };
+      return { ok: false, error: code === 'operator_reauthentication_required' ? 'signed-out' : 'access-request-failed' };
     }
   }
 
