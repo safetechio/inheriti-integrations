@@ -190,6 +190,31 @@ describe('SafeKey Agent local commands', () => {
     expect(terminal.output.join()).not.toContain(operator);
   });
 
+  it.each(['test-request-123', 'spoofed\n'])('prints only allowlisted degraded status diagnostics (%j)', async requestId => {
+    const root = await directory();
+    const server = createServer((_request, response) => {
+      response.end(JSON.stringify({
+        status: 'degraded', ready: false, lastFailure: {
+          operation: 'Installation status check', status: 400, code: 'Bad Request',
+          requestId, description: 'private-value',
+        },
+      }));
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected TCP address');
+    const terminal = testTerminal();
+    expect(await SafeKeyAgentCommand.execute(['status', '--url', `http://localhost:${address.port}`],
+      terminal, 'Usage', pathToFileURL(`${root}/`))).toBe(0);
+    expect(JSON.parse(terminal.output.at(-1)!)).toEqual({
+      status: 'degraded', ready: false, lastFailure: {
+        operation: 'Installation status check', status: 400, code: 'Bad Request',
+        ...(requestId.includes('\n') ? {} : { requestId }),
+      },
+    });
+  });
+
   it('rejects non-loopback URLs and redirects', async () => {
     const server = createServer((_request, response) => {
       response.writeHead(307, { location: 'http://127.0.0.1:1/status' }).end();

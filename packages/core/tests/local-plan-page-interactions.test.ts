@@ -40,20 +40,27 @@ describe('secure plan form recovery', () => {
     expect(document.querySelector('input[name="field:algorithm"]')?.getAttribute('list')).toBe('totp-algorithms');
   });
 
-  it.each(['server', 'network'])('restores entered values and a working retry after a %s failure', async (failure) => {
+  it.each(['validation', 'server', 'network'])('restores entered values and a working retry after a %s failure', async (failure) => {
     vi.useFakeTimers();
-    mount();
+    const sessionOptions = Object.assign({}, options, { sessionExpiresAt: Date.now() + 30_000 });
+    mount(renderLocalPlanPage(sessionOptions));
     const form = document.querySelector<HTMLFormElement>('form:has([name=manualAssetCount])')!;
     const input = form.querySelector<HTMLTextAreaElement>('textarea[name="field:text"]')!;
     input.value = 'synthetic-value';
     const button = form.querySelector<HTMLButtonElement>('button[type=submit]:not([form])')!;
     let fail!: () => void;
     const progress = renderLocalPlanCreationProgressPage('awaiting-key');
+    const messages = {
+      validation: 'Select an available audience.',
+      server: 'Review and retry.',
+      network: 'Unable to continue. Check the local session and try again.',
+    };
+    const message = messages[failure as keyof typeof messages];
     const fetchMock = vi.fn((url: string) => url.endsWith('/progress')
       ? Promise.resolve(new Response(progress))
       : new Promise<Response>((resolve, reject) => {
         fail = () => failure === 'network' ? reject(new Error('offline'))
-          : resolve(new Response(renderLocalPlanPage(options, 'Review and retry.', true), { status: 500 }));
+          : resolve(new Response(renderLocalPlanPage(sessionOptions, message, true), { status: failure === 'validation' ? 400 : 500 }));
       }));
     vi.stubGlobal('fetch', fetchMock);
     form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: button }));
@@ -67,6 +74,7 @@ describe('secure plan form recovery', () => {
     expect(button.disabled).toBe(false);
     expect(button.hasAttribute('aria-busy')).toBe(false);
     expect(button.textContent).toBe('Retry create plan');
+    expect(document.querySelector('main > .status[role="alert"]')?.textContent).toBe(message);
     button.click();
     expect(fetchMock.mock.calls.filter(([url]) => url === '/session')).toHaveLength(2);
     fail();

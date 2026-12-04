@@ -126,6 +126,9 @@ const form = (html: string, action: string, extra = '') => `csrf=${/name="csrf" 
       expect(reviewed).toContain('Console recovery');
       const rejected = await fetch(url, { method: 'POST', headers, body: form(reviewed, 'create', '&title=AWS%20access&description=synthetic-secret&name=Console%20login') });
       expect(rejected.status).toBe(400);
+      const rejection = await rejected.text();
+      expect(rejection).toContain('<p class="status" role="alert">Use a description of up to 1,000 characters without protected values.</p>');
+      expect(received).toBeUndefined();
       await fetch(url, { method: 'POST', headers, body: form(reviewed, 'create', '&title=AWS%20access&description=Console%20recovery&name=Console%20login') });
       await expect(result).resolves.toEqual({ id: 'created' });
       expect(received).toMatchObject({ title: 'AWS access', description: 'Console recovery', assets: [{ secret: { password: 'synthetic-secret' } }] });
@@ -245,6 +248,37 @@ const form = (html: string, action: string, extra = '') => `csrf=${/name="csrf" 
       expect(calls).toBe(0);
       expect(created?.assets.map(asset => asset.secret)).toEqual([{ password: 'synthetic-password' }, { apiKey: 'synthetic-key' }]);
     } finally { signal.abort(); }
+  });
+  it('explains local confirmation validation without calling create or exposing input', async () => {
+    let calls = 0;
+    const session = await start(async () => { calls++; return { id: 'created' }; });
+    const headers = { Origin: new URL(session.url).origin, 'Content-Type': 'application/x-www-form-urlencoded' };
+    try {
+      const initial = await (await fetch(session.url)).text();
+      const reviewed = await (await fetch(session.url, { method: 'POST', headers, body: form(initial, 'review') })).text();
+      const input = { manualAssetCount: '1', title: 'Recovery', name: 'Account', 'type:0': 'USER-PSWD', 'field:password': 'synthetic-protected-value' };
+      const cases = [
+        [{ title: '' }, 'Enter a plan title and asset names of up to 200 characters.'],
+        [{ manualAssetCount: '101' }, 'Add at least one asset'],
+        [{ 'type:0': 'unsupported' }, 'Select a supported asset type.'],
+        [{ 'field:password': '' }, 'Enter at least one supported field for each asset.'],
+        [{ title: input['field:password'] }, 'Remove protected values from the plan title and asset names.'],
+        [{ teamId: 'unavailable' }, 'Select an available audience.'],
+      ] as const;
+      for (const [change, message] of cases) {
+        const body = new URLSearchParams(Object.assign({}, input, change));
+        const response = await fetch(session.url, { method: 'POST', headers, body: form(reviewed, 'create', '&' + body.toString()) });
+        expect(response.status).toBe(400);
+        const rejection = await response.text();
+        expect(rejection).toContain(message);
+        expect(rejection).not.toContain(input['field:password']);
+        expect(calls).toBe(0);
+      }
+      const response = await fetch(session.url, { method: 'POST', headers, body: form(reviewed, 'create', '&' + new URLSearchParams(input).toString()) });
+      expect(response.status).toBe(200);
+      await expect(session.result).resolves.toEqual({ id: 'created' });
+      expect(calls).toBe(1);
+    } finally { session.signal.abort(); }
   });
   it('creates TOTP through manual protected input and permits correction after validation', async () => {
     let url = '';
