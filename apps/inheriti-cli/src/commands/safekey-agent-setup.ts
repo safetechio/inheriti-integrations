@@ -67,7 +67,7 @@ export class SafeKeyAgentSetupCommand {
       return 1;
     }
 
-    terminal.write('SafeKey Agent configured. Read the starter README.md for deployment and linking.');
+    terminal.write('SafeKey Agent configuration prepared. Provisioning is not complete; runtime readiness has not been verified. See the starter README.md for the supported next steps.');
     terminal.write(`Wrapping key fingerprint: ${wrappingFingerprint}`);
     return 0;
   }
