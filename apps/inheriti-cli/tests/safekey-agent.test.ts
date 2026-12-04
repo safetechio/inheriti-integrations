@@ -89,6 +89,7 @@ describe('SafeKey Agent local commands', () => {
     const usage = commandUsage(['safekey-agent', 'setup'], {});
     expect(usage).toContain('setup DIRECTORY');
     expect(usage).not.toContain('--env');
+    expect(usage).toContain('does not verify runtime readiness or complete provisioning');
     await completeWords(undefined, terminal, ['safekey-agent', ''], {});
     expect(terminal.output).toContain('setup\tConfigure a generated starter');
     terminal.output.length = 0;
@@ -124,6 +125,7 @@ describe('SafeKey Agent local commands', () => {
     await rm(join(root, '.env'));
 
     expect(await setup()).toBe(0);
+    expect(terminal.output).toContain('SafeKey Agent configuration prepared. Provisioning is not complete; runtime readiness has not been verified. See the starter README.md for the supported next steps.');
     expect(await readFile(join(root, '.env'), 'utf8')).toBe('SAFEKEY_AGENT_ENV=prod\n');
     expect(JSON.parse(await readFile(join(root, 'data', 'policy.json'), 'utf8'))).toEqual({ version: 1, mode: 'basic' });
     const signing = await readFile(join(root, 'keys', 'signing.pem'));

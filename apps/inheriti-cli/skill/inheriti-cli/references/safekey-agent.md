@@ -15,6 +15,8 @@ Start once the user or Business explicitly chooses **SafeKey Agent (service memb
 
 ## Install and start the Agent
 
+A successful setup means the Agent configuration was prepared, not that provisioning is complete or runtime readiness has been verified. Report these outcomes separately.
+
 1. Check `inheriti version` and `inheriti help safekey-agent`. Establish the Business organisation, deployment, target host, and operator before changing server configuration.
 2. Run `inheriti safekey-agent init DIRECTORY` with a new destination. Keep the generated lockfile when moving the project to the server. The starter installs the pinned SDK from GitHub Releases. If the generated starter has a `vendor/` directory, keep it with the project for local SDK testing.
 3. On the intended host, run `inheriti safekey-agent setup DIRECTORY` using the CLI build for the selected Business deployment. The CLI writes its deployment into the Agent's runtime settings and prepares the keys. For a production deployment with externally provisioned secrets, follow the generated README and mount the keys read-only instead. Keep the signing key, wrapping key, custody key and operator token out of source control, chat, logs and agent-visible output.

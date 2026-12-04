@@ -90,7 +90,7 @@ Configure a SafeKey Agent, link it to your Inheriti® Business organisation, and
 Create a starter with the pinned SafeKey Agent SDK in a new directory. Read the generated README.md for setup.`,
     'safekey-agent setup': `Usage: inheriti safekey-agent setup DIRECTORY
 
-Configure a generated starter and create its private keys and data directory. Existing files are never overwritten.`,
+Prepare the configuration of a generated starter. This does not verify runtime readiness or complete provisioning. Existing files are never overwritten.`,
     'safekey-agent enroll': `Usage: inheriti safekey-agent enroll DIRECTORY --url LOOPBACK_URL --label LABEL [--organization ID] [--replace MEMBER_ID] [--operator-token-file FILE] [--wrapping-key-file FILE] [--data-dir DIRECTORY]
 
 Sign in as an authorised Inheriti® Business administrator. Run on the host with the Agent running, verify the displayed comparison code, and save the linked installation configuration to the Agent's data directory.`,
