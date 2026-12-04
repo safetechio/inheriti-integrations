@@ -72,6 +72,9 @@ describe('help', () => {
   });
   it('accepts only bounded, catalog-backed plan hints', () => {
     expect(parsePlanHints(['--title', 'AWS access', '--description', 'Console recovery', '--asset', 'USER-PSWD'])).toEqual({ title: 'AWS access', description: 'Console recovery', assetTypes: ['USER-PSWD'] });
+    const repeated = Array.from({ length: 16 }, () => ['--asset', 'PLAIN-TEXT']).flat();
+    expect(parsePlanHints(repeated)).toEqual({ assetTypes: Array(16).fill('PLAIN-TEXT') });
+    expect(parsePlanHints([...repeated, '--asset', 'PLAIN-TEXT'])).toBeUndefined();
     expect(parsePlanHints(['--asset', 'UNKNOWN'])).toBeUndefined();
     expect(parsePlanHints(['--title', 'x'.repeat(201)])).toBeUndefined();
   });
