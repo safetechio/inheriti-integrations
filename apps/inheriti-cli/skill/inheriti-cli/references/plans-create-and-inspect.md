@@ -1,8 +1,10 @@
 # Create and inspect plans
 
-`inheriti plans create [--title NAME] [--description TEXT] [--asset TYPE ...]` passes **editable, non-secret hints** to the local plan assistant. Preserve title and description supplied in the user's request; use exact catalog IDs from `inheriti help plans create` for asset hints (for example, `--asset API-KEY`, not `--asset "API key"`). Do not put a password, recovery phrase, private key, token, or protected file contents in these options or in plan metadata. If the request already contains a secret-like value, do not repeat it or ask for another value in chat; tell the person to enter it only in the secure window.
+`inheriti plans create [--title NAME] [--description TEXT] [--asset TYPE ...]` passes **editable, non-secret hints** to the local plan assistant. Preserve the title and description supplied in the user's request. Use exact catalog IDs from `inheriti help plans create`, such as `--asset PLAIN-TEXT`. Do not put a password, recovery phrase, private key, token, or protected file contents in these options or in plan metadata. If the request already contains a secret-like value, do not repeat it or ask for another value in chat. Tell the person to enter it only in the secure window.
 
 With `--asset`, the secure window opens on **Review plan** with editable asset cards and empty protected fields. Enter the protected values there and select **Create plan** when ready. Choose **Start over with a description** to discard edits and use the suggestion flow. With only plan metadata or no hints, the window starts on **Describe assets**.
+
+Repeat `--asset TYPE` once per card, including when several cards use the same type. A plan accepts up to 16 cards. For a workload's protected environment variables, see the [asset selection guide](automation-examples.md#choose-assets-from-the-workload-inputs) and name each card for its input in the secure window.
 
 For a time-based one-time password asset, pass the type hint `--asset TOTP` and enter the Base32 key and settings in the local assistant. The default settings are 30 seconds, 6 digits, and SHA-1. Keep the key, generated codes, and settings out of command arguments and chat.
 

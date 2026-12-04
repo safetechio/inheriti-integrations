@@ -17,7 +17,8 @@ be true), and the Firestore trigger path parameter is authoritative for the
 lead ID. Extra document fields are not forwarded to the CRM.
 
 Before deploying, ask whether to create or reuse a Protection Plan for the CRM
-key. Follow the secure CLI plan creation flow if requested. **Configure your
+key. Use an `API-KEY` asset's `apiKey` field for `CRM_API_KEY`, as shown in the
+[setup guide](README.md). Follow the secure CLI plan creation flow if requested. **Configure your
 SafeKey Agent** when the operator chooses an unattended custodian. SafeKey
 Mobile supports the human responsible member flow. Preserve any plan approvals.
 

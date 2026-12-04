@@ -316,7 +316,7 @@ export function parsePlanHints(args: readonly string[]): LocalPlanHints | undefi
       continue;
     }
     if (key === '--asset' && quickPlanAssetCatalog.some(({ id }) => id === value)
-      && !hints.assetTypes.includes(value) && hints.assetTypes.length < localPlanAssetLimit) {
+      && hints.assetTypes.length < localPlanAssetLimit) {
       hints.assetTypes.push(value);
       continue;
     }

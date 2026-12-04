@@ -155,6 +155,42 @@ const form = (html: string, action: string, extra = '') => `csrf=${/name="csrf" 
     } finally { signal.abort(); }
   });
 
+  it.each([2, 3])('keeps %i repeated CLI asset hints as separately editable assets', async count => {
+    let url = '';
+    const create = vi.fn(async () => ({ id: 'created' }));
+    const signal = new AbortController();
+    const result = runLocalPlanBrowser({ model, create, startWithAssetHints: true,
+      hints: { title: 'Integration', assetTypes: Array(count).fill('PLAIN-TEXT') },
+      open: value => { url = value; }, signal: signal.signal });
+    void result.catch(() => {});
+    while (!url) await new Promise(resolve => setTimeout(resolve, 1));
+    try {
+      const initial = await (await fetch(url)).text();
+      expect(initial).toContain('<h2 id="review-heading">Review plan</h2>');
+      expect(initial).toContain(`<strong>Plain text × ${count}</strong>`);
+      expect(initial).toContain(`name="manualAssetCount" value="${count}"`);
+      expect(create).not.toHaveBeenCalled();
+
+      const values = new URLSearchParams({ title: 'Integration', manualAssetCount: String(count) });
+      const assets = Array.from({ length: count }, (_, index) => {
+        const name = `EXAMPLE_${index + 1}`;
+        const value = `synthetic-value-${index + 1}`;
+        const field = index ? `field:${index}:text` : 'field:text';
+        expect(initial).toContain(`value="Plain text ${index + 1}"`);
+        expect(initial).toMatch(new RegExp(`name="${field}"[^>]*></textarea>`));
+        values.set(`type:${index}`, 'PLAIN-TEXT');
+        values.set(index ? `name:${index}` : 'name', name);
+        values.set(field, value);
+        return expect.objectContaining({ type: 'PLAIN-TEXT', meta: { name }, secret: { text: value } });
+      });
+      const created = await fetch(url, { method: 'POST', headers: { Origin: new URL(url).origin, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: form(initial, 'create', `&${values}`) });
+      expect(created.status).toBe(200);
+      await expect(result).resolves.toEqual({ id: 'created' });
+      expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ assets }), expect.any(Function));
+    } finally { signal.abort(); }
+  });
+
   it('shows hints in review and saves the reviewed description', async () => {
     let url = '';
     let received: { title: string; description?: string; assets: { secret: Record<string, string> }[] } | undefined;

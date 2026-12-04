@@ -74,7 +74,9 @@ type BrowserState<T> = {
 /** The returned value comes from create; source text and the capability URL remain in this process. */
 export async function runLocalPlanBrowser<T>(options: BrowserOptions<T>): Promise<T> {
   if (options.signal?.aborted) throw new Error('local_plan_canceled');
-  const hints = { title: options.hints?.title?.trim() ?? '', description: options.hints?.description?.trim() ?? '', assetTypes: [...new Set(options.hints?.assetTypes ?? [])] };
+  const assetTypes = options.hints?.assetTypes ?? [];
+  const hints = { title: options.hints?.title?.trim() ?? '', description: options.hints?.description?.trim() ?? '',
+    assetTypes: options.startWithAssetHints ? [...assetTypes] : [...new Set(assetTypes)] };
   if (hints.title.length > 200 || hints.description.length > 1_000 || hints.assetTypes.length > localPlanAssetLimit
     || hints.assetTypes.some((type) => !quickPlanAssetCatalog.some(({ id }) => id === type))) throw new Error('Invalid plan hints');
   const [firstType, ...additionalTypes] = hints.assetTypes;
@@ -83,7 +85,8 @@ export async function runLocalPlanBrowser<T>(options: BrowserOptions<T>): Promis
     assistant: new LocalPlanAssistant(options.model),
     path: `/${randomBytes(24).toString('hex')}`, csrf: randomBytes(24).toString('hex'), scriptNonce: randomBytes(16).toString('hex'), port: 0,
     sources: [], draft: null, clarification: null,
-    reviewAsset: preset ? { type: preset.id, title: hints.title || 'New plan', name: assetName(preset.id),
+    reviewAsset: preset ? { type: preset.id, title: hints.title || 'New plan',
+      name: assetName(preset.id) + (additionalTypes.includes(preset.id) ? ' 1' : ''),
       fields: preset.fields, additionalTypes } : null,
     selectedTeamId: options.teams?.find((team) => team.name.trim().toLowerCase() === 'all members')?.id ?? '', selectedAssetType: '',
     hints,

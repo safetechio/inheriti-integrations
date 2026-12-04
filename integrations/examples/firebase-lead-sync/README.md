@@ -10,8 +10,10 @@ create a second lead record.
 
 1. Sign in and select the Business organisation in Inheriti® CLI.
 2. Ask the operator **“Would you like me to create a Protection Plan for the
-   CRM API key or use an existing plan?”** Use `inheriti plans create --title 'Lead sync CRM credential'`
-   when requested. The operator enters the key in the secure window and confirms creation.
+   CRM API key or use an existing plan?”** Use `inheriti plans create --title 'Lead sync CRM credential' --asset API-KEY`
+   when requested. Add the CRM credential to the asset's `apiKey` field in
+   the secure window, then map that field to `CRM_API_KEY`. Keep `CRM_ENDPOINT_URL`,
+   `WORKER_BATCH_SIZE`, and the Firestore and dispatcher settings in workload configuration.
 3. Pair the Cloud Run Job or Portable runner and activate its grant for the selected plan.
    Use `inheriti plans show PLAN_ID --json` to find the CRM key field selector.
 4. **Configure your SafeKey Agent** for unattended execution
