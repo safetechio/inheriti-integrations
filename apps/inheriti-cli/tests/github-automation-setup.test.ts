@@ -12,7 +12,7 @@ const trust = { method: 'GITHUB_ACTIONS_OIDC' as const, repositoryName: 'owner/r
 const team = '9fcd3f5c-f016-44b0-9c19-024f5693bdef';
 const otherTeam = '9fcd3f5c-f016-44b0-9c19-024f5693bdee';
 const selected: AutomationConnection = { id, name: 'Existing', provider: 'GITHUB' as const, environment: 'TEST' as const, status: 'VERIFIED', trust };
-const release = { actionRepository: 'safetechio/inheriti-integrations', actionRef: 'a'.repeat(40), cliVersion: '0.0.14-dev.0' };
+const workflow = 'name: Workflow prepared by Business';
 const setupArgs = ['--connection', id, '--plan', id, '--field', 'account.password'];
 function fixture(opts: { connection?: typeof selected; connections?: typeof selected[]; existing?: string; empty?: boolean; releaseFails?: boolean; discoveryFails?: boolean; ghMissing?: boolean | undefined; authFails?: boolean | undefined; scopes?: string } = {}) {
   const output: string[] = [];
@@ -41,7 +41,7 @@ function fixture(opts: { connection?: typeof selected; connections?: typeof sele
     throw new Error(`Unexpected ${path}`);
   });
   const operations = {
-    getVerifiedGithubRelease: vi.fn(async () => { if (opts.releaseFails) throw new Error('release unavailable'); return release; }),
+    prepareGithubWorkflow: vi.fn(async () => { if (opts.releaseFails) throw new Error('release unavailable'); return workflow; }),
     listConnections: vi.fn(async () => opts.connections ?? (opts.connection ? [opts.connection] : [])),
     listPlans: vi.fn(async () => [{ id, name: 'Selected plan' }]),
     getConnection: vi.fn(async () => opts.connection ?? selected),
@@ -90,7 +90,7 @@ describe('GitHub connection creation', () => {
       method: 'GITHUB_ACTIONS_OIDC', repositoryName: 'owner/repo', environment: 'inheriti',
       workflow: 'owner/repo/.github/workflows/inheriti.yml@refs/heads/main',
     } }));
-    expect(f.operations.getVerifiedGithubRelease).not.toHaveBeenCalled();
+    expect(f.operations.prepareGithubWorkflow).not.toHaveBeenCalled();
     expect(f.operations.startPairing).not.toHaveBeenCalled();
     expect(f.writes).toEqual([]);
     noGrants(f);
@@ -236,6 +236,9 @@ describe('GitHub workflow setup', () => {
     const f = fixture();
     expect(await setup(f, [...setupArgs, '--apply'])).toBe(0);
     expect(f.writes).toEqual(['PUT repos/owner/repo/contents/.github/workflows/protected.yml']);
+    expect(f.operations.prepareGithubWorkflow).toHaveBeenCalledWith(id, { planId: id, selector: 'account.password', includePairing: true }, trust);
+    const upload = f.run.mock.calls.find(([args]) => args.includes('PUT'))?.[1];
+    expect(upload).toMatchObject({ content: Buffer.from(workflow).toString('base64') });
     expect(f.operations.createConnection).not.toHaveBeenCalled();
     expect(f.operations.startPairing).not.toHaveBeenCalled();
     noGrants(f);
@@ -245,6 +248,12 @@ describe('GitHub workflow setup', () => {
     expect(await setup(f, [...setupArgs, '--apply'])).toBe(0);
     expect(f.writes).toEqual(['PUT repos/owner/repo/contents/.github/workflows/protected.yml']);
     noGrants(f);
+  });
+  it('reuses an existing workflow when it matches the Business artifact exactly', async () => {
+    const f = fixture({ existing: workflow });
+    expect(await setup(f, [...setupArgs, '--apply'])).toBe(0);
+    expect(f.writes).toEqual([]);
+    expect(f.operations.startPairing).not.toHaveBeenCalled();
   });
   it('fails closed when release is unavailable or a workflow differs', async () => {
     const missing = fixture({ releaseFails: true });

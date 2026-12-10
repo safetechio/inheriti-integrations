@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cliTarball } from './fixtures/cli-tarball.js';
 
-const { listConnections, listGrants, proofBrowser, createConnection, createGrant, activateGrant, disableConnection, changeTrust, revokeGrant, replaceResponsibleMember, getVerifiedGithubRelease, close, complete, windowClosed, select, installEc2Cli } = vi.hoisted(() => ({
+const { listConnections, listGrants, proofBrowser, createConnection, createGrant, activateGrant, disableConnection, changeTrust, revokeGrant, replaceResponsibleMember, prepareGithubWorkflow, close, complete, windowClosed, select, installEc2Cli } = vi.hoisted(() => ({
   listConnections: vi.fn(async () => [{ id: 'connection-1', name: 'CI', provider: 'GITHUB', environment: 'TEST', status: 'VERIFIED', managingTeamId: '9fcd3f5c-f016-44b0-9c19-024f5693bdef', trust: { privateKey: 'NEVER_PRINT' }, verifiedIdentity: 'NEVER_PRINT' }]),
   listGrants: vi.fn(async (): Promise<Array<{ id: string; planId?: string; connectionId: string; responsibleMemberId: string; status: string; proof?: string }>> =>
     [{ id: 'grant-1', connectionId: 'connection-1', responsibleMemberId: 'member-1', status: 'ACTIVE', proof: 'NEVER_PRINT' }]),
@@ -14,7 +14,10 @@ const { listConnections, listGrants, proofBrowser, createConnection, createGrant
   createConnection: vi.fn(async () => {}), createGrant: vi.fn(async () => {}), activateGrant: vi.fn(async () => {}),
   disableConnection: vi.fn(async () => {}), changeTrust: vi.fn(async () => {}),
   revokeGrant: vi.fn(async () => {}), replaceResponsibleMember: vi.fn(async () => {}),
-  getVerifiedGithubRelease: vi.fn(async () => ({ actionRepository: 'safetechio/inheriti-integrations', actionRef: 'a'.repeat(40), cliVersion: '1.2.3' })),
+  prepareGithubWorkflow: vi.fn(async () => [
+    `uses: safetechio/inheriti-integrations/integrations/github-actions@${'a'.repeat(40)}`,
+    'INHERITI_SECRET=123-asset.password',
+  ].join('\n')),
   select: vi.fn(async () => 'ec2'),
   installEc2Cli: vi.fn(async () => ({ instanceId: 'i-09ce8440ae7294ab9', commandId: '11111111-1111-4111-8111-111111111111' })),
 }));
@@ -22,7 +25,7 @@ vi.mock('../src/render/select.js', async original => ({ ...(await original<objec
 vi.mock('@safetech/inheriti-elements-core/node-base', async original => ({
   ...(await original<object>()),
   createAutomationSetupOperations: () => ({ listConnections, listGrants, createConnection, createGrant, activateGrant,
-    disableConnection, changeTrust, revokeGrant, replaceResponsibleMember, getVerifiedGithubRelease }),
+    disableConnection, changeTrust, revokeGrant, replaceResponsibleMember, prepareGithubWorkflow }),
   createNativeWindowSession: (callback: (reason: 'unavailable' | 'closed') => void) => { windowClosed.callback = callback; return { open: vi.fn(), close, complete }; },
   runLocalAutomationProofBrowser: proofBrowser,
   installEc2Cli,
@@ -68,12 +71,13 @@ it('prints GitHub usage only for an active grant and verified connection with ex
   expect(printed).toContain(`uses: safetechio/inheriti-integrations/integrations/github-actions@${'a'.repeat(40)}`);
   expect(printed).toContain('INHERITI_SECRET=123-asset.password');
   expect(printed).not.toContain('NEVER_PRINT');
-  expect(getVerifiedGithubRelease).toHaveBeenCalledOnce();
+  expect(prepareGithubWorkflow).toHaveBeenCalledExactlyOnceWith('connection-1', { planId: 'plan-1', selector: '123-asset.password' },
+    expect.objectContaining({ repositoryName: 'owner/repo', environment: 'production' }));
 });
 
 it('does not print a guessed workflow when the verified release is unavailable', async () => {
   listConnections.mockResolvedValueOnce([{ id: 'connection-1', name: 'CI', provider: 'GITHUB', status: 'VERIFIED', trust: { method: 'GITHUB_ACTIONS_OIDC', repositoryName: 'owner/repo', environment: 'production', workflow: 'owner/repo/.github/workflows/deploy.yml@refs/heads/main' } }] as never);
-  getVerifiedGithubRelease.mockRejectedValueOnce(new Error('automation_verified_release_unavailable'));
+  prepareGithubWorkflow.mockRejectedValueOnce(new Error('automation_verified_release_unavailable'));
   const output = terminal(false);
   await expect(automationManage(context as never, configuration as never, output, new AbortController().signal, ['usage', '--plan', 'plan-1', '--connection', 'connection-1', '--field', 'account.password'])).rejects.toThrow('automation_verified_release_unavailable');
   expect(output.write).not.toHaveBeenCalled();
@@ -97,7 +101,7 @@ it('prints spaced EC2 and Dockerfile instructions for a noninteractive terminal'
   expect(printed).toContain("project's normal pipeline");
   expect(printed).not.toContain('runtime image --image');
   expect(printed).not.toContain('NEVER_PRINT');
-  expect(getVerifiedGithubRelease).not.toHaveBeenCalled();
+  expect(prepareGithubWorkflow).not.toHaveBeenCalled();
   expect(select).not.toHaveBeenCalled();
 });
 

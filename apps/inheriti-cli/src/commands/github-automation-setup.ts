@@ -2,7 +2,7 @@ import { CLI_COMMAND } from '../install-identity.js';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
-import { createAutomationSetupOperations, githubAutomationWorkflow, githubAutomationWorkflowLocation, githubAutomationDevWorkflow, isManagedGithubDevWorkflow, githubDevArtifactSecretName, isGithubAutomationSelector, resolveAutomationFieldMappings } from '@safetech/inheriti-elements-core/node-base';
+import { createAutomationSetupOperations, githubAutomationWorkflowLocation, githubAutomationDevWorkflow, isManagedGithubDevWorkflow, githubDevArtifactSecretName, isGithubAutomationSelector, resolveAutomationFieldMappings } from '@safetech/inheriti-elements-core/node-base';
 import type { AutomationConnection, AutomationSetupOperations } from '@safetech/inheriti-elements-core/node-base';
 import { BUILD_DEPLOYMENT, type CliConfiguration } from '../configuration.js';
 import type { CliContext } from '../session.js';
@@ -118,7 +118,6 @@ export async function githubAutomationSetup(
       throw new Error('Current repository does not match the selected connection.');
     // The release gate precedes every write, including repository initialization.
     const devArtifact = BUILD_DEPLOYMENT === 'dev' && configuration.deployment === 'dev' ? await loadGithubDevArtifact() : undefined;
-    const release = devArtifact ? undefined : await operations.getVerifiedGithubRelease();
     const repo = await api(run, `repos/${repositoryName}`);
     if (typeof repo.full_name !== 'string' || repo.full_name.toLowerCase() !== repositoryName.toLowerCase() || repo.archived === true || repo.disabled === true)
       throw new Error('Selected GitHub repository identity could not be verified.');
@@ -127,7 +126,7 @@ export async function githubAutomationSetup(
     if (branch !== value(repo, 'default_branch')) throw new Error('Initial manual dispatch requires the repository default branch.');
     const yaml = devArtifact ? githubAutomationDevWorkflow({ environment, planId: plan, connectionId, selector: field,
       artifact: { cliVersion: devArtifact.profile.cliVersion, sha256: devArtifact.profile.sha256, downloadOrigin: devArtifact.profile.downloadOrigin } })
-      : githubAutomationWorkflow({ release: release!, environment, planId: plan, connectionId, selector: field, includePairing: true });
+      : await operations.prepareGithubWorkflow(connectionId, { planId: plan, selector: field, includePairing: true }, selected.trust);
     let existing: Record<string, unknown> | undefined;
     let empty = false;
     try { existing = await api(run, `repos/${repositoryName}/contents/${path}?ref=${encodeURIComponent(branch)}`); }
@@ -205,8 +204,7 @@ export async function githubAutomationSetup(
       terminal.writeError('Pairing is still in progress. Rerun the same setup command to resume; no new connection or job is needed.');
       return 1;
     }
-    const tarballError = message.startsWith('automation_cli_tarball_') || message === 'github_dev_artifact_tarball_invalid';
-    terminal.writeError(tarballError ? MESSAGES[message] ?? message : message);
+    terminal.writeError(MESSAGES[message] ?? message);
     return 1;
   }
 }

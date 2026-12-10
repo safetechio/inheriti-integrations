@@ -75,6 +75,7 @@ const safeCodes = new Set([
   'automation_setup_permission_denied',
   'automation_setup_request_failed',
   'automation_verified_release_unavailable',
+  'automation_connection_changed',
   'automation_active_grant_required',
   'automation_verified_github_required',
   'automation_github_workflow_ref_invalid',

@@ -39,11 +39,11 @@ function fixture(existing?: string) {
     if (path.includes('/git/ref/')) return { ref: 'refs/heads/main' };
     throw new Error(`Unexpected ${path}`);
   });
-  const operations = { getVerifiedGithubRelease: vi.fn(), getConnection: vi.fn(async () => selected),
+  const operations = { prepareGithubWorkflow: vi.fn(), getConnection: vi.fn(async () => selected),
     createConnection: vi.fn(), startPairing: vi.fn(), listGrants: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn() } as unknown as AutomationSetupOperations;
   const context = { organization: { id }, core: { getAccessToken: async () => 'token',
     getPlan: async () => ({ assets: [{ id: 'one', code: 'account', fieldNames: ['password'] }] }) } } as any;
-  const configuration = { apiUrl: 'http://127.0.0.1:3400/', deployment: 'dev' } as any;
+  const configuration = { apiUrl: 'http://127.0.0.1:3400/', deployment: 'dev', environment: 'TEST' } as any;
   const terminal = { write: (s: string) => output.push(s), writeError: (s: string) => errors.push(s), interactive: false } as any;
   return { run, operations, context, configuration, terminal, output, errors, writes };
 }
@@ -51,7 +51,6 @@ const setup = (f: ReturnType<typeof fixture>, flags: string[] = []) => githubAut
 beforeEach(() => { loadGithubDevArtifact.mockClear(); uploadGithubDevArtifact.mockClear(); });
 it('reports a Business download rejected by the DEV profile before applying', async () => {
   const f = fixture();
-  f.configuration.environment = 'TEST';
   loadGithubDevArtifact.mockRejectedValueOnce(new Error('automation_cli_tarball_business_download'));
   expect(await setup(f, ['--apply'])).toBe(1);
   expect(f.errors.join()).toContain('built without --side-by-side');
@@ -62,12 +61,13 @@ it('DEV preview validates profile but does not upload, store a secret, or commit
   const f = fixture();
   expect(await setup(f)).toBe(0);
   expect(loadGithubDevArtifact).toHaveBeenCalledOnce();
-  expect(f.operations.getVerifiedGithubRelease).not.toHaveBeenCalled();
+  expect(f.operations.prepareGithubWorkflow).not.toHaveBeenCalled();
   expect(uploadGithubDevArtifact).not.toHaveBeenCalled();
   expect(f.writes).toEqual([]);
 });
 it('does not upload, replace a workflow, or change a secret when a pending attempt owns another digest', async () => {
   const f = fixture();
+  vi.mocked(f.operations.getConnection).mockResolvedValueOnce({ ...selected, status: 'PENDING_VERIFICATION' });
   pairGithubWorkflow.mockRejectedValueOnce(new Error('github_pairing_workflow_changed'));
   expect(await setup(f, ['--apply'])).toBe(1);
   expect(f.errors.join()).toContain('github_pairing_workflow_changed');
@@ -77,8 +77,9 @@ it('does not upload, replace a workflow, or change a secret when a pending attem
 it('does not bypass the verified release gate outside DEV configuration', async () => {
   const f = fixture();
   f.configuration.deployment = 'stg';
-  vi.mocked(f.operations.getVerifiedGithubRelease).mockRejectedValue(new Error('release unavailable'));
+  vi.mocked(f.operations.prepareGithubWorkflow).mockRejectedValue(new Error('release unavailable'));
   expect(await setup(f, ['--apply'])).toBe(1);
+  expect(f.operations.prepareGithubWorkflow).toHaveBeenCalledOnce();
   expect(loadGithubDevArtifact).not.toHaveBeenCalled();
   expect(f.writes).toEqual([]);
 });
@@ -91,7 +92,7 @@ it('DEV apply commits before storing signed URL through raw stdin', async () => 
   expect(Buffer.isBuffer(f.writes[1]?.body)).toBe(true);
   expect((f.writes[1]?.body as Buffer).toString('utf8')).toContain('signature=SENSITIVE');
   expect(JSON.stringify(f.output)).not.toContain('SENSITIVE');
-  expect(f.operations.getVerifiedGithubRelease).not.toHaveBeenCalled();
+  expect(f.operations.prepareGithubWorkflow).not.toHaveBeenCalled();
   expect(f.operations.startPairing).not.toHaveBeenCalled();
 });
 it('refreshes the artifact secret for an unchanged verified workflow without new commit or pairing', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createAutomationSetupOperations, githubAutomationWorkflow, githubAutomationWorkflowLocation } from '../src/automation-setup.js';
+import { createAutomationSetupOperations, githubAutomationWorkflowLocation } from '../src/automation-setup.js';
 import type { AutomationSetupOperations } from '../src/automation-setup.js';
 import { runLocalAutomationSetupBrowser, runLocalAutomationProofBrowser } from '../src/local-automation-setup-browser.js';
 
@@ -12,52 +12,50 @@ describe('automation setup', () => {
     expect(() => githubAutomationWorkflowLocation('owner/repo', 'other/repo/.github/workflows/deploy.yml@refs/heads/release/v2')).toThrow('automation_github_workflow_ref_invalid');
     expect(() => githubAutomationWorkflowLocation('owner/repo', 'owner/repo/.github/workflows/deploy.yml@refs/heads/../main')).toThrow('automation_github_workflow_ref_invalid');
   });
-  it('uses only a verified release to print copyable GitHub workflow', async () => {
-    const release = { actionRepository: 'safetechio/inheriti-integrations', actionRef: 'a'.repeat(40), cliVersion: '1.2.3' };
-    const operations = createAutomationSetupOperations({ apiUrl: 'http://localhost:3400/integrations/', organizationId: org, environment: 'TEST', getBearerToken: async () => 'jwt', fetchImpl: async () => new Response(JSON.stringify({ ok: true, result: release })) });
-    expect(await operations.getVerifiedGithubRelease()).toEqual(release);
-    const yaml = githubAutomationWorkflow({ release, environment: 'production', planId: id, connectionId: id, selector: 'account.password' });
-    expect(yaml).toContain(`uses: safetechio/inheriti-integrations/integrations/github-actions@${'a'.repeat(40)}`);
-    expect(yaml).toContain('INHERITI_SECRET=account.password');
-    expect(yaml).toContain('run: "test -n \\"$INHERITI_SECRET\\""');
-    expect(yaml).toContain('on: workflow_dispatch');
-    expect(yaml).not.toContain('pair-inheriti:');
-    const paired = githubAutomationWorkflow({ release, environment: 'Production EU', planId: id, connectionId: id,
-      selector: 'account.password', includePairing: true });
-    expect(paired).toContain('      pair_inheriti:\n        type: boolean\n        default: false');
-    expect(paired).toContain('      pairing_attempt:\n        type: string\n        required: false');
-    expect(paired).toContain("run-name: ${{ inputs.pair_inheriti && format('Inheriti pairing {0}', inputs.pairing_attempt) || 'Inheriti secret usage' }}");
-    expect(paired).toContain("  push:\n    paths:\n      - '.github/workflows/**'");
-    expect(paired).toContain("  pair-inheriti:\n    if: ${{ github.event_name == 'workflow_dispatch' && inputs.pair_inheriti }}");
-    expect(paired).toContain("  use-secret:\n    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.pair_inheriti }}");
-    expect(paired).toContain('container: node:22-bookworm-slim');
-    expect(paired).toContain('environment: "Production EU"');
-    expect(paired).toContain(`INHERITI_AUTOMATION_CONNECTION_ID: "${id}"`);
-    expect(paired).toContain(`INHERITI_AUTOMATION_AUDIENCE: "urn:inheriti:automation:connection:${id}"`);
-    expect(paired).toContain('npm install --global --engine-strict @safetech/inheriti-cli@1.2.3');
-    expect(paired).toContain('inheriti automations pair redeem');
-    expect(paired).not.toContain('secret value');
-    const devRelease = { ...release, cliVersion: '0.0.14-dev.0' };
-    expect(githubAutomationWorkflow({ release: devRelease, environment: 'test', planId: id, connectionId: id, selector: 'account.password' })).toContain('cli-version: "0.0.14-dev.0"');
-    await expect(createAutomationSetupOperations({ apiUrl: 'http://localhost:3400/integrations/', organizationId: org, environment: 'TEST', getBearerToken: async () => 'jwt', fetchImpl: async () => new Response(JSON.stringify({ ok: true, result: devRelease })) }).getVerifiedGithubRelease()).resolves.toEqual(devRelease);
-    const stgRelease = { ...release, cliVersion: '0.0.14-stg.0' };
-    expect(githubAutomationWorkflow({ release: stgRelease, environment: 'staging', planId: id, connectionId: id, selector: 'account.password' })).toContain('cli-version: "0.0.14-stg.0"');
-    await expect(createAutomationSetupOperations({ apiUrl: 'http://localhost:3400/integrations/', organizationId: org, environment: 'TEST', getBearerToken: async () => 'jwt', fetchImpl: async () => new Response(JSON.stringify({ ok: true, result: stgRelease })) }).getVerifiedGithubRelease()).resolves.toEqual(stgRelease);
-    for (const cliVersion of ['0.0.14-dev.01', '0.0.14-stg.01', '0.0.14-stg.0;echo secret', '0.0.14-dev.0;echo secret', 'latest', '0.0.14-stg']) {
-      expect(() => githubAutomationWorkflow({ release: { ...release, cliVersion }, environment: 'test', planId: id, connectionId: id, selector: 'account.password' })).toThrow('Invalid GitHub workflow input');
-    }
-    expect(githubAutomationWorkflow({ release, environment: 'production', planId: id, connectionId: id, selector: '123-asset.password' })).toContain('INHERITI_SECRET=123-asset.password');
-    expect(() => githubAutomationWorkflow({ release: { ...release, actionRef: 'main' }, environment: 'production', planId: id, connectionId: id, selector: 'account.password' })).toThrow();
-    expect(() => githubAutomationWorkflow({ release, environment: 'production', planId: id, connectionId: id, selector: 'account.password\nBAD=secret' })).toThrow();
-    for (const selector of ['-account.password', 'account-.password', '_account.password', 'account_.password', 'account.-password', 'account.1password', `${'a'.repeat(65)}.password`]) {
-      expect(() => githubAutomationWorkflow({ release, environment: 'production', planId: id, connectionId: id, selector })).toThrow('Invalid GitHub workflow input');
-    }
+  it('retrieves only pinned verified releases for runtime installation', async () => {
+    const getRelease = (cliVersion: string, actionRef = 'a'.repeat(40)) => createAutomationSetupOperations({
+      apiUrl: 'http://localhost:3400/integrations/', organizationId: org, environment: 'TEST', getBearerToken: async () => 'jwt',
+      fetchImpl: async () => Response.json({ ok: true, result: { actionRepository: 'safetechio/inheriti-integrations', actionRef, cliVersion } }),
+    }).getVerifiedGithubRelease();
+    for (const version of ['1.2.3', '0.0.14-dev.0', '0.0.14-stg.0'])
+      await expect(getRelease(version)).resolves.toMatchObject({ cliVersion: version });
+    for (const version of ['0.0.14-dev.01', '0.0.14-stg.01', '0.0.14-stg.0;echo secret', '0.0.14-dev.0;echo secret', 'latest', '0.0.14-stg'])
+      await expect(getRelease(version)).rejects.toThrow('Invalid verified GitHub release');
+    await expect(getRelease('1.2.3', 'main')).rejects.toThrow('Invalid verified GitHub release');
     for (const status of [400, 404]) {
       const unavailable = createAutomationSetupOperations({ apiUrl: 'http://localhost:3400/integrations/', organizationId: org, environment: 'TEST', getBearerToken: async () => 'jwt', fetchImpl: async () => new Response('{}', { status }) });
       await expect(unavailable.getVerifiedGithubRelease()).rejects.toThrow('automation_verified_release_unavailable');
       await expect(unavailable.listConnections()).rejects.toThrow(status === 400 ? 'automation_setup_request_failed' : 'automation_setup_permission_denied');
     }
   });
+
+  it('accepts the Business workflow only for the exact selected GitHub trust', async () => {
+    const trust = { method: 'GITHUB_ACTIONS_OIDC', repositoryName: 'owner/repo', environment: 'production',
+      workflow: 'owner/repo/.github/workflows/deploy.yml@refs/heads/release/v2' } as const;
+    const location = { repository: 'owner/repo', path: '.github/workflows/deploy.yml', branch: 'release/v2' };
+    const body = { planId: id, selector: 'account.password', includePairing: true };
+    const result = { workflow: 'name: Business workflow', environment: 'production', location };
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ ok: true, result }));
+    const operations = createAutomationSetupOperations({ apiUrl: 'http://business.localhost:3400/integrations/',
+      organizationId: org, environment: 'TEST', getBearerToken: async () => 'jwt', fetchImpl });
+    await expect(operations.prepareGithubWorkflow(id, body, trust)).resolves.toBe(result.workflow);
+    expect(fetchImpl).toHaveBeenCalledWith(`http://business.localhost:3400/integrations/v1/automation-connections/${id}/github-workflow`, {
+      method: 'POST', headers: { Authorization: 'Bearer jwt', 'x-organization-id': org, 'x-elements-environment': 'TEST', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    fetchImpl.mockImplementationOnce(async () => Response.json({ ok: true, result: { ...result, location: { ...location, branch: 'another' } } }));
+    await expect(operations.prepareGithubWorkflow(id, body, trust)).rejects.toThrow('automation_connection_changed');
+    fetchImpl.mockImplementationOnce(async () => Response.json({ ok: true, result: { ...result, environment: 'another' } }));
+    await expect(operations.prepareGithubWorkflow(id, body, trust)).rejects.toThrow('automation_connection_changed');
+    fetchImpl.mockImplementationOnce(async () => Response.json({ ok: true, result: { ...result, workflow: ' ' } }));
+    await expect(operations.prepareGithubWorkflow(id, body, trust)).rejects.toThrow('Invalid Business API response');
+    fetchImpl.mockImplementationOnce(async () => Response.json({ error: 'automation_verified_release_unavailable' }, { status: 400 }));
+    await expect(operations.prepareGithubWorkflow(id, body, trust)).rejects.toThrow('automation_verified_release_unavailable');
+    fetchImpl.mockImplementationOnce(async () => new Response('{}', { status: 404 }));
+    await expect(operations.prepareGithubWorkflow(id, body, trust)).rejects.toThrow('automation_setup_permission_denied');
+    expect(fetchImpl).toHaveBeenCalledTimes(6);
+  });
+
   it('routes management through Elements operator auth with selected organization and exact payload', async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const fetchImpl = vi.fn(async (url: URL | RequestInfo, init: RequestInit = {}) => {
@@ -161,7 +159,7 @@ describe('automation setup', () => {
     const loading = new Promise<[]>((resolve) => { release = () => resolve([]); });
     const controller = new AbortController();
     const open = vi.fn();
-    const operations = { getVerifiedGithubRelease: vi.fn(),
+    const operations = { getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
       listConnections: () => loading, listPlans: async () => [], listMembers: async () => [], listGrants: async () => [],
       getConnection: vi.fn(), createConnection: vi.fn(), verifyConnection: vi.fn(), startPairing: vi.fn(), changeTrust: vi.fn(), disableConnection: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn(), replaceResponsibleMember: vi.fn(), revokeGrant: vi.fn(),
     };
@@ -174,7 +172,7 @@ describe('automation setup', () => {
 
   it('proof-only browser accepts proof by protected POST and returns safe metadata', async () => {
     let opened = '';
-    const operations = { getVerifiedGithubRelease: vi.fn(),
+    const operations = { getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
       getConnection: async () => ({ id, name: 'CI', provider: 'GITHUB' as const, environment: 'TEST' as const, status: 'PENDING_VERIFICATION', trust: { method: 'GITHUB_ACTIONS_OIDC' as const, repositoryName: 'acme/ci', environment: 'test', workflow: 'ci.yml' } }),
       verifyConnection: vi.fn(async () => {}), startPairing: vi.fn(), listConnections: vi.fn(), listPlans: vi.fn(), listMembers: vi.fn(), listGrants: vi.fn(), createConnection: vi.fn(), changeTrust: vi.fn(), disableConnection: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn(), replaceResponsibleMember: vi.fn(), revokeGrant: vi.fn(),
     };
@@ -197,7 +195,7 @@ describe('automation setup', () => {
 
   it('appends the generated connection ID to a Google audience base', async () => {
     let opened = '';
-    const operations = { getVerifiedGithubRelease: vi.fn(),
+    const operations = { getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
       listConnections: async () => [], listPlans: async () => [], listMembers: async () => [], listGrants: async () => [],
       getConnection: vi.fn(), createConnection: vi.fn(async (_input: Parameters<AutomationSetupOperations['createConnection']>[0]) => {}), verifyConnection: vi.fn(), startPairing: vi.fn(), changeTrust: vi.fn(), disableConnection: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn(), replaceResponsibleMember: vi.fn(), revokeGrant: vi.fn(),
     };
@@ -222,7 +220,7 @@ describe('automation setup', () => {
 
   it('keeps deployment and provider environments separate, and exposes Portable fields', async () => {
     let opened = '';
-    const operations = { getVerifiedGithubRelease: vi.fn(),
+    const operations = { getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
       listConnections: async () => [], listPlans: async () => [], listMembers: async () => [], listGrants: async () => [],
       getConnection: vi.fn(), createConnection: vi.fn(async () => {}), verifyConnection: vi.fn(), startPairing: vi.fn(), changeTrust: vi.fn(), disableConnection: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn(), replaceResponsibleMember: vi.fn(), revokeGrant: vi.fn(),
     };
@@ -241,7 +239,7 @@ describe('automation setup', () => {
 
   it('rejects a posted trust method that does not match the connection provider', async () => {
     let opened = '';
-    const operations = { getVerifiedGithubRelease: vi.fn(),
+    const operations = { getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
       listConnections: async () => [{ id, name: 'CI', provider: 'GITHUB' as const, environment: 'TEST' as const, status: 'VERIFIED', trust: { method: 'GITHUB_ACTIONS_OIDC' as const, repositoryName: 'owner/repo', environment: 'test', workflow: 'publish.yml' } }],
       listPlans: async () => [], listMembers: async () => [], listGrants: async () => [],
       getConnection: vi.fn(), createConnection: vi.fn(), verifyConnection: vi.fn(), startPairing: vi.fn(), changeTrust: vi.fn(), disableConnection: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn(), replaceResponsibleMember: vi.fn(), revokeGrant: vi.fn(),
@@ -262,7 +260,7 @@ describe('automation setup', () => {
 
   it('uses a local capability path, CSRF, and POST-only proof', async () => {
     let opened = '';
-    const operations = { getVerifiedGithubRelease: vi.fn(),
+    const operations = { getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
       listConnections: async () => [{ id, name: 'CI', provider: 'GITHUB' as const, environment: 'TEST' as const, status: 'PENDING_VERIFICATION', trust: { method: 'GITHUB_ACTIONS_OIDC' as const, repositoryName: 'owner/repo', environment: 'test', workflow: 'publish.yml' } }],
       listPlans: async () => [], listMembers: async () => [], listGrants: async () => [],
       getConnection: vi.fn(), createConnection: vi.fn(), verifyConnection: vi.fn(), startPairing: vi.fn(), changeTrust: vi.fn(), disableConnection: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn(), replaceResponsibleMember: vi.fn(), revokeGrant: vi.fn(),
