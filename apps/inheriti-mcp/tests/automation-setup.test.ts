@@ -4,11 +4,11 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 const mock = vi.hoisted(() => ({
   connections: vi.fn(), grants: vi.fn(), members: vi.fn(), browser: vi.fn(), open: vi.fn(), close: vi.fn(), complete: vi.fn(),
   createConnection: vi.fn(), changeTrust: vi.fn(), disableConnection: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn(), replaceResponsibleMember: vi.fn(), revokeGrant: vi.fn(),
-  getConnection: vi.fn(), getVerifiedGithubRelease: vi.fn(), startPairing: vi.fn(),
+  getConnection: vi.fn(), prepareGithubWorkflow: vi.fn(), getVerifiedGithubRelease: vi.fn(), startPairing: vi.fn(),
 }));
 vi.mock('@safetech/inheriti-elements-core/node-base', async importOriginal => ({
   ...await importOriginal<typeof import('@safetech/inheriti-elements-core/node-base')>(),
-  createAutomationSetupOperations: () => ({ listConnections: mock.connections, listGrants: mock.grants, listMembers: mock.members, getConnection: mock.getConnection, getVerifiedGithubRelease: mock.getVerifiedGithubRelease, startPairing: mock.startPairing, createConnection: mock.createConnection,
+  createAutomationSetupOperations: () => ({ listConnections: mock.connections, listGrants: mock.grants, listMembers: mock.members, getConnection: mock.getConnection, prepareGithubWorkflow: mock.prepareGithubWorkflow, getVerifiedGithubRelease: mock.getVerifiedGithubRelease, startPairing: mock.startPairing, createConnection: mock.createConnection,
     changeTrust: mock.changeTrust, disableConnection: mock.disableConnection, createGrant: mock.createGrant,
     activateGrant: mock.activateGrant, replaceResponsibleMember: mock.replaceResponsibleMember, revokeGrant: mock.revokeGrant }),
   runLocalAutomationProofBrowser: mock.browser,
@@ -69,9 +69,12 @@ it('returns only allowlisted connection and grant metadata', async () => {
 it('registers GitHub usage tool and returns verified workflow destination and YAML', async () => {
   mock.grants.mockResolvedValueOnce([{ id: 'grant', planId: 'plan', connectionId: 'connection', status: 'ACTIVE', responsibleMemberId: 'member' }]);
   mock.getConnection.mockResolvedValueOnce({ id: 'connection', name: 'CI', provider: 'GITHUB', status: 'VERIFIED', trust: { method: 'GITHUB_ACTIONS_OIDC', repositoryName: 'owner/repo', environment: 'production', workflow: 'owner/repo/.github/workflows/deploy.yml@refs/heads/release/v2' } });
-  mock.getVerifiedGithubRelease.mockResolvedValueOnce({ actionRepository: 'safetechio/inheriti-integrations', actionRef: 'a'.repeat(40), cliVersion: '1.2.3' });
+  mock.prepareGithubWorkflow.mockResolvedValueOnce([
+    `uses: safetechio/inheriti-integrations/integrations/github-actions@${'a'.repeat(40)}`,
+    'INHERITI_SECRET=123-asset.password',
+  ].join('\n'));
   const registered = new Map<string, (input: unknown) => Promise<unknown>>();
-  const operations = vi.spyOn(MetadataTools.prototype as never, 'automationOperations').mockResolvedValue({ organizationId: 'org', operations: { listGrants: mock.grants, getConnection: mock.getConnection, getVerifiedGithubRelease: mock.getVerifiedGithubRelease } } as never);
+  const operations = vi.spyOn(MetadataTools.prototype as never, 'automationOperations').mockResolvedValue({ organizationId: 'org', operations: { listGrants: mock.grants, getConnection: mock.getConnection, prepareGithubWorkflow: mock.prepareGithubWorkflow } } as never);
   const registration = vi.spyOn(McpServer.prototype, 'registerTool').mockImplementation(((name: string, _schema: unknown, handler: (input: unknown) => Promise<unknown>) => { registered.set(name, handler); return {} as never; }) as never);
   let result: unknown;
   try {
@@ -81,6 +84,8 @@ it('registers GitHub usage tool and returns verified workflow destination and YA
   const text = (result as { content: { text: string }[] }).content[0]!.text;
   expect(JSON.parse(text)).toMatchObject({ location: { repository: 'owner/repo', path: '.github/workflows/deploy.yml', branch: 'release/v2' }, workflow: expect.stringContaining('INHERITI_SECRET=123-asset.password') });
   expect(text).toContain('github-actions@' + 'a'.repeat(40));
+  expect(mock.prepareGithubWorkflow).toHaveBeenCalledExactlyOnceWith('connection', { planId: 'plan', selector: '123-asset.password' },
+    expect.objectContaining({ repositoryName: 'owner/repo', environment: 'production' }));
   expect(text).not.toContain('private-token');
 });
 

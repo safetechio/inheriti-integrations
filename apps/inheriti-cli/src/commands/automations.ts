@@ -9,7 +9,6 @@ import {
   automationRuntimeInstallInstructions,
   createAutomationSetupOperations,
   createNativeWindowSession,
-  githubAutomationWorkflow,
   githubAutomationWorkflowLocation,
   inspectCloudIdentity,
   inspectEc2AutomationInstance,
@@ -321,11 +320,7 @@ export async function automationManage(
     const selector = options['--field'];
     if (!selector) { terminal.writeError('Field required: pass --field asset.field from the plan Data tab.'); return 1; }
     const location = githubAutomationWorkflowLocation(connection.trust.repositoryName, connection.trust.workflow);
-    const release = await operations.getVerifiedGithubRelease();
-    const workflow = githubAutomationWorkflow({
-      release, environment: connection.trust.environment,
-      planId, connectionId: connection.id, selector,
-    });
+    const workflow = await operations.prepareGithubWorkflow(connection.id, { planId, selector }, connection.trust);
     terminal.write(
       `Save this workflow in ${location.repository}/${location.path} on branch ${location.branch}. ` +
       'The file and branch must match the verified connection.',

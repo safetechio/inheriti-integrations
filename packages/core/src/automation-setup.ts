@@ -31,6 +31,11 @@ export function automationRuntimeInstallInstructions({ cliVersion }: { cliVersio
 }
 export type AutomationSetupOperations = {
   getVerifiedGithubRelease(): Promise<VerifiedGithubRelease>;
+  prepareGithubWorkflow(
+    connectionId: string,
+    input: { planId: string; selector: string; includePairing?: boolean },
+    expectedTrust: Extract<AutomationTrust, { method: 'GITHUB_ACTIONS_OIDC' }>,
+  ): Promise<string>;
   listConnections(): Promise<AutomationConnection[]>;
   getConnection(id: string): Promise<AutomationConnection>;
   createConnection(input: { id: string; name: string; provider: AutomationProvider; environment: 'TEST' | 'LIVE'; trust: AutomationTrust; managingTeamId?: string }): Promise<void>;
@@ -67,15 +72,18 @@ export function createAutomationSetupOperations(options: {
       const availability = await businessAvailabilityError(response);
       if (availability) throw availability;
       const grantAction = method === 'POST' && /\/automation-grants(?:\/[^/]+\/activate)?$/u.test(url);
-      const detail: unknown = response.status === 400 && grantAction
+      const workflowAction = method === 'POST' && url.endsWith('/github-workflow');
+      const detail: unknown = (response.status === 400 && grantAction) || (workflowAction && (response.status === 400 || response.status === 404))
         ? await response.json().catch(() => undefined) : undefined;
-      const grantError = detail && typeof detail === 'object' && 'error' in detail && typeof detail.error === 'string' &&
+      const error = detail && typeof detail === 'object' && 'error' in detail && typeof detail.error === 'string' ? detail.error : undefined;
+      const grantError = grantAction && error &&
         (url.endsWith('/activate')
           ? ['automation_connection_verification_required', 'automation_grant_already_active', 'automation_grant_revoked',
             'automation_connection_changed', 'automation_grant_changed']
-          : ['automation_grant_already_exists', 'automation_connection_changed']).includes(detail.error)
-        ? detail.error : undefined;
+          : ['automation_grant_already_exists', 'automation_connection_changed']).includes(error)
+        ? error : undefined;
       const code = grantError ? grantError
+        : workflowAction && error === 'automation_verified_release_unavailable' ? error
         : (response.status === 400 || response.status === 404) && url.endsWith('/verified-github-release') ? 'automation_verified_release_unavailable'
         : response.status === 401 ? 'automation_setup_authentication_required'
         : response.status === 403 || response.status === 404 ? 'automation_setup_permission_denied'
@@ -104,6 +112,18 @@ export function createAutomationSetupOperations(options: {
       const value = await request(`${connections}/verified-github-release`);
       if (!record(value) || value.actionRepository !== 'safetechio/inheriti-integrations' || typeof value.actionRef !== 'string' || !/^[a-f0-9]{40}$/i.test(value.actionRef) || typeof value.cliVersion !== 'string' || !VERIFIED_CLI_VERSION.test(value.cliVersion)) throw new Error('Invalid verified GitHub release');
       return value as VerifiedGithubRelease;
+    },
+    prepareGithubWorkflow: async (connectionId, input, expectedTrust) => {
+      const expected = githubAutomationWorkflowLocation(expectedTrust.repositoryName, expectedTrust.workflow);
+      const value = await request(`${connections}/${encodeURIComponent(connectionId)}/github-workflow`, 'POST', input);
+      if (!record(value) || typeof value.workflow !== 'string' || !value.workflow.trim() ||
+          typeof value.environment !== 'string' || !record(value.location) ||
+          typeof value.location.repository !== 'string' || typeof value.location.path !== 'string' ||
+          typeof value.location.branch !== 'string') throw new Error('Invalid Business API response');
+      if (value.environment !== expectedTrust.environment || value.location.repository !== expected.repository ||
+          value.location.path !== expected.path || value.location.branch !== expected.branch)
+        throw Object.assign(new Error('automation_connection_changed'), { code: 'automation_connection_changed' });
+      return value.workflow;
     },
     listConnections: async () => items<AutomationConnection>(await request(connections), connectionValid),
     getConnection: async (id) => { const item = await request(`${connections}/${encodeURIComponent(id)}`); if (!item || typeof item !== 'object' || !connectionValid(item)) throw new Error('Invalid Business API response'); return item as AutomationConnection; },
@@ -147,30 +167,4 @@ export function githubAutomationWorkflowLocation(repositoryName: string, workflo
 export function isGithubAutomationSelector(selector: string): boolean {
   const separator = selector.indexOf('.');
   return separator > 0 && separator === selector.lastIndexOf('.') && validateAssetIntegrationCode(selector.slice(0, separator)) && /^[A-Za-z][A-Za-z0-9]*$/.test(selector.slice(separator + 1));
-}
-
-export function githubAutomationWorkflow(input: { release: VerifiedGithubRelease; environment: string; planId: string; connectionId: string; selector: string; includePairing?: boolean }): string {
-  const { release, environment, planId, connectionId, selector } = input;
-  if (release.actionRepository !== 'safetechio/inheriti-integrations' || !/^[a-f0-9]{40}$/i.test(release.actionRef) || !VERIFIED_CLI_VERSION.test(release.cliVersion) || !isGithubAutomationSelector(selector) || [environment, planId, connectionId].some(value => !value || /[\r\n]/.test(value))) throw new Error('Invalid GitHub workflow input');
-  return [
-    'name: Inheriti secret usage', ...(input.includePairing ? [
-      "run-name: ${{ inputs.pair_inheriti && format('Inheriti pairing {0}', inputs.pairing_attempt) || 'Inheriti secret usage' }}",
-      'on:', '  push:', '    paths:', "      - '.github/workflows/**'", '  workflow_dispatch:', '    inputs:', '      pair_inheriti:', '        type: boolean', '        default: false',
-      '      pairing_attempt:', '        type: string', '        required: false',
-    ] : ['on: workflow_dispatch']),
-    'permissions:', '  contents: read', '  id-token: write', 'jobs:',
-    ...(input.includePairing ? [
-      '  pair-inheriti:', "    if: ${{ github.event_name == 'workflow_dispatch' && inputs.pair_inheriti }}", '    runs-on: ubuntu-latest', '    container: node:22-bookworm-slim',
-      `    environment: ${JSON.stringify(environment)}`, '    steps:', '      - name: Pair Inheriti connection',
-      '        env:', `          INHERITI_AUTOMATION_CONNECTION_ID: ${JSON.stringify(connectionId)}`,
-      `          INHERITI_AUTOMATION_AUDIENCE: ${JSON.stringify(AutomationProviderValue.from('GITHUB').expectedAudience(connectionId)!)}`,
-      '        run: |', `          npm install --global --engine-strict @safetech/inheriti-cli@${release.cliVersion}`,
-      '          inheriti automations pair redeem',
-    ] : []),
-    '  use-secret:', ...(input.includePairing ? ["    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.pair_inheriti }}"] : []), '    runs-on: ubuntu-latest', `    environment: ${JSON.stringify(environment)}`, '    steps:',
-    `      - uses: ${release.actionRepository}/integrations/github-actions@${release.actionRef}`, '        with:',
-    `          cli-version: ${JSON.stringify(release.cliVersion)}`, `          plan: ${JSON.stringify(planId)}`,
-    `          connection-id: ${JSON.stringify(connectionId)}`, `          audience: ${JSON.stringify(AutomationProviderValue.from('GITHUB').expectedAudience(connectionId)!)}`,
-    '          env: |', `            INHERITI_SECRET=${selector}`, `          run: ${JSON.stringify('test -n "$INHERITI_SECRET"')}`,
-  ].join('\n');
 }

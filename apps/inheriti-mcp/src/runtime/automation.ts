@@ -3,7 +3,6 @@ import {
   automationRuntimeInstallInstructions,
   createAutomationSetupOperations,
   createNativeWindowSession,
-  githubAutomationWorkflow,
   githubAutomationWorkflowLocation,
   runLocalAutomationProofBrowser,
 } from '@safetech/inheriti-elements-core/node-base';
@@ -71,19 +70,12 @@ export async function githubAutomationUsage(
   )
     throw coded('automation_verified_github_required');
   const location = githubAutomationWorkflowLocation(connection.trust.repositoryName, connection.trust.workflow);
-  const release = await selected.operations.getVerifiedGithubRelease();
   return {
     organizationId: selected.organizationId,
     planId,
     connectionId,
     location,
-    workflow: githubAutomationWorkflow({
-      release,
-      environment: connection.trust.environment,
-      planId,
-      connectionId,
-      selector,
-    }),
+    workflow: await selected.operations.prepareGithubWorkflow(connectionId, { planId, selector }, connection.trust),
     instruction: [
       `Save this YAML in ${location.repository}/${location.path} on branch ${location.branch}.`,
       'The file and branch must match the verified connection.',
