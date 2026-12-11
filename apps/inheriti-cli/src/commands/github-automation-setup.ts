@@ -15,8 +15,9 @@ import { connectionChoice, operationalConnections } from './automation-choices.j
 import { managingTeamIdPattern } from './automation-provider.js';
 import { MESSAGES } from './errors.js';
 
-const usage = `Usage: ${CLI_COMMAND} automations setup github --connection ID --plan ID --field ASSET.FIELD [--apply] [--retry]`;
-const createUsage = `Usage: ${CLI_COMMAND} automations create github [--repository OWNER/REPO] [--environment GH_ENV] [--workflow FILE.yml] [--managing-team ID]`;
+const usage = `Usage: ${CLI_COMMAND} automations setup github --connection ID --plan ID (--map-all | --only ASSET.FIELD ... | --map NAME=ASSET.FIELD ...) [--apply] [--retry]`;
+const MAPPING = /^([A-Za-z_][A-Za-z0-9_]*)=(.+)$/;
+const createUsage = `Usage: ${CLI_COMMAND} automations create github [--repository OWNER/REPO] [--environment GH_ENV] [--workflow FILE.yml] [--managing-team ID] [--id CONNECTION_ID]`;
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const workflowPattern = /^[A-Za-z0-9_.-]+\.ya?ml$/;
 const branchPattern = /^[A-Za-z0-9._/-]+$/;
@@ -75,14 +76,18 @@ export async function githubAutomationSetup(
   context: CliContext, configuration: CliConfiguration, terminal: Terminal, argv: readonly string[],
   dependencies: { run?: Gh; operations?: AutomationSetupOperations; wait?: (ms: number) => Promise<void>; select?: typeof promptSelect } = {},
 ): Promise<number> {
-  let options: { plan?: string; field?: string; connection?: string; apply?: boolean; retry?: boolean };
+  let options: { plan?: string; connection?: string; apply?: boolean; retry?: boolean; 'map-all'?: boolean; only?: string[]; map?: string[] };
   try {
     options = parseArgs({ args: [...argv], options: {
-      plan: { type: 'string' }, field: { type: 'string' }, connection: { type: 'string' }, apply: { type: 'boolean' }, retry: { type: 'boolean' },
+      plan: { type: 'string' }, connection: { type: 'string' }, apply: { type: 'boolean' }, retry: { type: 'boolean' },
+      'map-all': { type: 'boolean' }, only: { type: 'string', multiple: true }, map: { type: 'string', multiple: true },
     }, strict: true }).values as typeof options;
   } catch { terminal.writeError(usage); return 1; }
-  if ((!terminal.interactive && (!options.plan || !options.field || !options.connection)) ||
-      (options.field && !isGithubAutomationSelector(options.field))) {
+  const mappings = (options.map ?? []).map(item => MAPPING.exec(item)).map(match => match ? { envName: match[1]!, selector: match[2]! } : undefined);
+  const hasSelection = options['map-all'] === true || Boolean(options.only?.length) || mappings.length > 0;
+  if ((!terminal.interactive && (!options.plan || !hasSelection || !options.connection)) || mappings.some(item => !item) ||
+      (options['map-all'] && options.only?.length) ||
+      [...(options.only ?? []), ...mappings.map(item => item!.selector)].some(selector => !isGithubAutomationSelector(selector))) {
     terminal.writeError(usage); return 1;
   }
   const run = dependencies.run ?? gh;
@@ -96,11 +101,18 @@ export async function githubAutomationSetup(
     const plan = options.plan ?? await select('Which protected plan?', (await operations.listPlans()).map(item => ({ value: item.id, description: item.name ?? item.title ?? item.id })));
     if (!plan) throw new Error('Plan required.');
     const selectedPlan = await context.core.getPlan(plan);
-    const field = options.field ?? await select('Which plan field?', resolveAutomationFieldMappings(selectedPlan.assets, { mapAll: true })
+    const chosen = hasSelection ? undefined : await select('Which plan field?', resolveAutomationFieldMappings(selectedPlan.assets, { mapAll: true })
       .map(item => ({ value: item.selector, description: item.selector })));
-    if (!field) throw new Error('Plan field required.');
-    if (!resolveAutomationFieldMappings(selectedPlan.assets, { onlyFields: [field], mappings: [] }).length)
-      throw new Error('Selected field is not available in the plan.');
+    if (!hasSelection && !chosen) throw new Error('Plan field required.');
+    let values: { selector: string; envName: string }[];
+    try {
+      values = resolveAutomationFieldMappings(selectedPlan.assets, {
+        ...(options['map-all'] ? { mapAll: true } : {}),
+        ...(options.only?.length || chosen ? { onlyFields: options.only ?? [chosen!] } : {}),
+        mappings: mappings.map(item => item!),
+      });
+    } catch { throw new Error('Selected fields are not available in the plan.'); }
+    const fieldSummary = values.map(item => `${item.envName}=${item.selector}`).join(', ');
     const connectionId = options.connection ?? await select('Which GitHub connection?', operationalConnections(await operations.listConnections())
       .filter(item => item.provider === 'GITHUB' && item.environment === configuration.environment && ['PENDING_VERIFICATION', 'VERIFIED'].includes(item.status))
       .map(item => ({ value: item.id, description: connectionChoice(item).name })));
@@ -124,9 +136,9 @@ export async function githubAutomationSetup(
     if (!repo.permissions || record(repo.permissions).push !== true)
       throw new Error('GitHub repository write permission is required to commit the Inheriti workflow. Check repository access for the current gh account.');
     if (branch !== value(repo, 'default_branch')) throw new Error('Initial manual dispatch requires the repository default branch.');
-    const yaml = devArtifact ? githubAutomationDevWorkflow({ environment, planId: plan, connectionId, selector: field,
+    const yaml = devArtifact ? githubAutomationDevWorkflow({ environment, planId: plan, connectionId, values,
       artifact: { cliVersion: devArtifact.profile.cliVersion, sha256: devArtifact.profile.sha256, downloadOrigin: devArtifact.profile.downloadOrigin } })
-      : await operations.prepareGithubWorkflow(connectionId, { planId: plan, selector: field, includePairing: true }, selected.trust);
+      : await operations.prepareGithubWorkflow(connectionId, { planId: plan, values, includePairing: true }, selected.trust);
     let existing: Record<string, unknown> | undefined;
     let empty = false;
     try { existing = await api(run, `repos/${repositoryName}/contents/${path}?ref=${encodeURIComponent(branch)}`); }
@@ -140,7 +152,7 @@ export async function githubAutomationSetup(
     const replaceOwnedDev = !!devArtifact && !!existingText && existingText !== yaml && isManagedGithubDevWorkflow(existingText, connectionId);
     if (existing && (!existingText || existingText !== yaml && !replaceOwnedDev))
       throw new Error(`Workflow ${path} already exists with different content; refusing to overwrite it.`);
-    terminal.write(`GitHub setup: ${repositoryName}/${path}@${branch}; environment ${environment}; plan ${plan}; field ${field}.`);
+    terminal.write(`GitHub setup: ${repositoryName}/${path}@${branch}; environment ${environment}; plan ${plan}; values ${fieldSummary}.`);
     terminal.write(`Use ${selected.status.toLowerCase()} connection ${connectionId}; ${replaceOwnedDev ? 'update pristine generated DEV workflow' : existing ? 'reuse generated workflow' : empty ? 'initialize empty repository with generated workflow' : 'commit generated workflow'}; ${selected.status === 'VERIFIED' ? 'skip pairing' : 'dispatch pairing-only job'}.`);
     terminal.write('Apply may commit to the default branch and, if identity is pending, dispatch the pairing job. A commit can trigger existing push workflows. Protected usage is not dispatched.');
     if (!options.apply && (!terminal.interactive || await select('Apply this GitHub workflow setup?', [
@@ -213,10 +225,10 @@ export async function githubAutomationCreate(
   context: CliContext, configuration: CliConfiguration, terminal: Terminal, argv: readonly string[],
   dependencies: { run?: Gh; operations?: AutomationSetupOperations } = {},
 ): Promise<number> {
-  let options: { repository?: string; environment?: string; workflow?: string; 'managing-team'?: string };
+  let options: { repository?: string; environment?: string; workflow?: string; 'managing-team'?: string; id?: string };
   try {
     options = parseArgs({ args: [...argv], options: {
-      repository: { type: 'string' }, environment: { type: 'string' }, workflow: { type: 'string' }, 'managing-team': { type: 'string' },
+      repository: { type: 'string' }, environment: { type: 'string' }, workflow: { type: 'string' }, 'managing-team': { type: 'string' }, id: { type: 'string' },
     }, strict: true }).values as typeof options;
   } catch { terminal.writeError(createUsage); return 1; }
   const managingTeamId = options['managing-team']?.toLowerCase();
@@ -225,6 +237,11 @@ export async function githubAutomationCreate(
     return 1;
   }
   const managingTeam = managingTeamId === undefined ? {} : { managingTeamId };
+  const reservedId = options.id?.toLowerCase();
+  if (reservedId !== undefined && !managingTeamIdPattern.test(reservedId)) {
+    terminal.writeError('--id must be a connection UUID.');
+    return 1;
+  }
   const environment = options.environment ?? 'inheriti';
   const filename = options.workflow ?? 'inheriti.yml';
   if ((options.repository && !repoPattern.test(options.repository)) || !workflowPattern.test(filename) ||
@@ -257,7 +274,9 @@ export async function githubAutomationCreate(
     const active = matches.filter(isActive);
     if (active.length > 1) throw new Error('Multiple active matching GitHub connections; select one explicitly for setup.');
     const disabledIds = matches.filter(item => !active.includes(item)).map(item => item.id).sort();
-    const id = active[0]?.id ?? connectionIdFor(configuration.apiUrl, context.organization!.id,
+    if (reservedId && active.length && active[0]!.id !== reservedId)
+      throw new Error(`Another active connection already uses this workflow: ${active[0]!.id}. Disable it or use it instead.`);
+    const id = reservedId ?? active[0]?.id ?? connectionIdFor(configuration.apiUrl, context.organization!.id,
       { trust, environment: configuration.environment, ...managingTeam, ...(disabledIds.length ? { disabledIds } : {}) });
     if (!active.length) {
       try { await operations.createConnection({ id, name: `${name} Inheriti`, provider: 'GITHUB', environment: configuration.environment, trust, ...managingTeam }); }

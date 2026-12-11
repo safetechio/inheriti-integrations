@@ -50,7 +50,7 @@ The default GitHub environment is `inheriti` and the default file is `.github/wo
 
 ```bash
 inheriti automations setup github --organization ORGANISATION_ID \
-  --connection CONNECTION_ID --plan PLAN_ID --field ASSET.FIELD --apply
+  --connection CONNECTION_ID --plan PLAN_ID --map NAME=ASSET.FIELD [--map NAME=ASSET.FIELD ...] --apply
 ```
 
 Setup uses the connection's stored identity, writes or reuses its dedicated generated workflow and verifies the connection through GitHub. It never creates a connection or changes plan access. `--apply` commits the file on the default branch; its narrow push trigger registers the workflow in Actions, with both jobs skipped on that push. The CLI then dispatches pairing explicitly. The commit can also trigger other existing push workflows. Without `--apply`, setup only previews its actions. An unrelated file is never overwritten. Missing permissions, a missing verified Action/CLI release or an expired pairing window stop setup without claiming success.

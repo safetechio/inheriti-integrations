@@ -13,7 +13,7 @@ const team = '9fcd3f5c-f016-44b0-9c19-024f5693bdef';
 const otherTeam = '9fcd3f5c-f016-44b0-9c19-024f5693bdee';
 const selected: AutomationConnection = { id, name: 'Existing', provider: 'GITHUB' as const, environment: 'TEST' as const, status: 'VERIFIED', trust };
 const workflow = 'name: Workflow prepared by Business';
-const setupArgs = ['--connection', id, '--plan', id, '--field', 'account.password'];
+const setupArgs = ['--connection', id, '--plan', id, '--map', 'INHERITI_SECRET=account.password'];
 function fixture(opts: { connection?: typeof selected; connections?: typeof selected[]; existing?: string; empty?: boolean; releaseFails?: boolean; discoveryFails?: boolean; ghMissing?: boolean | undefined; authFails?: boolean | undefined; scopes?: string } = {}) {
   const output: string[] = [];
   const errors: string[] = [];
@@ -219,7 +219,7 @@ describe('GitHub workflow setup', () => {
   });
   it('requires a selected connection', async () => {
     const f = fixture();
-    expect(await setup(f, ['--plan', id, '--field', 'account.password', '--apply'])).toBe(1);
+    expect(await setup(f, ['--plan', id, '--map', 'INHERITI_SECRET=account.password', '--apply'])).toBe(1);
     expect(f.run).not.toHaveBeenCalled();
     expect(f.operations.createConnection).not.toHaveBeenCalled();
     noGrants(f);
@@ -236,7 +236,7 @@ describe('GitHub workflow setup', () => {
     const f = fixture();
     expect(await setup(f, [...setupArgs, '--apply'])).toBe(0);
     expect(f.writes).toEqual(['PUT repos/owner/repo/contents/.github/workflows/protected.yml']);
-    expect(f.operations.prepareGithubWorkflow).toHaveBeenCalledWith(id, { planId: id, selector: 'account.password', includePairing: true }, trust);
+    expect(f.operations.prepareGithubWorkflow).toHaveBeenCalledWith(id, { planId: id, values: [{ selector: 'account.password', envName: 'INHERITI_SECRET' }], includePairing: true }, trust);
     const upload = f.run.mock.calls.find(([args]) => args.includes('PUT'))?.[1];
     expect(upload).toMatchObject({ content: Buffer.from(workflow).toString('base64') });
     expect(f.operations.createConnection).not.toHaveBeenCalled();

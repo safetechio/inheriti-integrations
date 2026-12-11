@@ -19,7 +19,7 @@ const id = '3a37e640-7588-433c-b922-6d0476f5caa0';
 const selected = { id, name: 'DEV', provider: 'GITHUB' as const, environment: 'TEST' as const, status: 'VERIFIED',
   trust: { method: 'GITHUB_ACTIONS_OIDC' as const, repositoryName: 'owner/repo', environment: 'inheriti',
     workflow: 'owner/repo/.github/workflows/inheriti.yml@refs/heads/main' } };
-const args = ['--connection', id, '--plan', id, '--field', 'account.password'];
+const args = ['--connection', id, '--plan', id, '--map', 'INHERITI_SECRET=account.password'];
 function fixture(existing?: string) {
   const output: string[] = [];
   const errors: string[] = [];
@@ -97,7 +97,7 @@ it('DEV apply commits before storing signed URL through raw stdin', async () => 
 });
 it('refreshes the artifact secret for an unchanged verified workflow without new commit or pairing', async () => {
   const existing = githubAutomationDevWorkflow({ environment: 'inheriti', planId: id, connectionId: id,
-    selector: 'account.password', artifact: { cliVersion: '0.0.24-dev.1', sha256: 'a'.repeat(64), downloadOrigin: 'https://tunnel.example' } });
+    values: [{ selector: 'account.password', envName: 'INHERITI_SECRET' }], artifact: { cliVersion: '0.0.24-dev.1', sha256: 'a'.repeat(64), downloadOrigin: 'https://tunnel.example' } });
   const f = fixture(existing);
   expect(await setup(f, ['--apply'])).toBe(0);
   expect(f.writes).toHaveLength(1);
@@ -106,7 +106,7 @@ it('refreshes the artifact secret for an unchanged verified workflow without new
 });
 it('replaces only pristine managed DEV workflow with an atomic SHA', async () => {
   const existing = githubAutomationDevWorkflow({ environment: 'inheriti', planId: id, connectionId: id,
-    selector: 'account.password', artifact: { cliVersion: '0.0.24-dev.0', sha256: 'b'.repeat(64), downloadOrigin: 'https://tunnel.example' } });
+    values: [{ selector: 'account.password', envName: 'INHERITI_SECRET' }], artifact: { cliVersion: '0.0.24-dev.0', sha256: 'b'.repeat(64), downloadOrigin: 'https://tunnel.example' } });
   const f = fixture(existing);
   expect(await setup(f, ['--apply'])).toBe(0);
   expect(f.writes[0]?.body).toMatchObject({ sha: 'c'.repeat(40) });

@@ -14,6 +14,21 @@ export type AutomationConnection = { id: string; name: string; provider: Automat
 export type AutomationGrant = { id: string; planId: string; connectionId: string; responsibleMemberId: string; status: string };
 export type AutomationPlan = { id: string; title?: string; name?: string };
 export type AutomationMember = { id: string; firstName?: string; lastName?: string; email?: string; status?: string; masterKeyStatus?: string };
+export type AutomationWorkflowValue = { selector: string; envName: string };
+export type ApprovedAutomationDestination =
+  | 'github-actions' | 'aws-ecs' | 'aws-ec2' | 'google-cloud-run-service' | 'google-cloud-run-job' | 'portable-runner';
+export type ApprovedAutomationField = { asset: string; field?: string; envName?: string };
+export type ApprovedAutomationWorkload = Partial<Record<'project' | 'region' | 'cluster' | 'service' | 'job' | 'instance', string>>;
+/** What the customer approved in Business for an automation, without any secret value. */
+export type ApprovedAutomationSetup = {
+  setupId: string; status: string; planId: string; connectionId: string; grantId: string;
+  provider: AutomationProvider; destination: ApprovedAutomationDestination;
+  responsibleMemberType: string; responsibleMemberId?: string;
+  serviceName: string; credentialLabel: string; repository?: string;
+  fields: ApprovedAutomationField[]; workload: ApprovedAutomationWorkload;
+};
+const APPROVED_DESTINATIONS = ['github-actions', 'aws-ecs', 'aws-ec2', 'google-cloud-run-service', 'google-cloud-run-job', 'portable-runner'];
+const WORKLOAD_KEYS = ['project', 'region', 'cluster', 'service', 'job', 'instance'];
 export type VerifiedGithubRelease = { actionRepository: string; actionRef: string; cliVersion: string };
 const VERIFIED_CLI_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:dev|stg)\.(0|[1-9]\d*))?$/;
 export function automationRuntimeInstallInstructions({ cliVersion }: { cliVersion: string }) {
@@ -31,9 +46,10 @@ export function automationRuntimeInstallInstructions({ cliVersion }: { cliVersio
 }
 export type AutomationSetupOperations = {
   getVerifiedGithubRelease(): Promise<VerifiedGithubRelease>;
+  getApprovedSetup(setupId: string): Promise<ApprovedAutomationSetup>;
   prepareGithubWorkflow(
     connectionId: string,
-    input: { planId: string; selector: string; includePairing?: boolean },
+    input: { planId: string; values: AutomationWorkflowValue[]; includePairing?: boolean },
     expectedTrust: Extract<AutomationTrust, { method: 'GITHUB_ACTIONS_OIDC' }>,
   ): Promise<string>;
   listConnections(): Promise<AutomationConnection[]>;
@@ -107,7 +123,22 @@ export function createAutomationSetupOperations(options: {
   const connectionValid = (item: unknown) => record(item) && typeof item.id === 'string' && typeof item.name === 'string' && providerValid(item.provider, item.trust) && typeof item.status === 'string' &&
     (item.managingTeamId == null || typeof item.managingTeamId === 'string');
   const grantValid = (item: unknown) => record(item) && typeof item.id === 'string' && typeof item.planId === 'string' && typeof item.connectionId === 'string' && typeof item.responsibleMemberId === 'string' && typeof item.status === 'string';
+  const optionalString = (value: unknown) => value === undefined || value === null || typeof value === 'string';
+  const approvedSetupValid = (value: unknown): value is ApprovedAutomationSetup => record(value) &&
+    ['setupId', 'status', 'planId', 'connectionId', 'grantId', 'responsibleMemberType', 'serviceName', 'credentialLabel']
+      .every(key => typeof value[key] === 'string') &&
+    ['GITHUB', 'GOOGLE_CLOUD', 'AWS', 'PORTABLE'].includes(value.provider as string) &&
+    APPROVED_DESTINATIONS.includes(value.destination as string) &&
+    optionalString(value.responsibleMemberId) && optionalString(value.repository) &&
+    Array.isArray(value.fields) && value.fields.every(item => record(item) && typeof item.asset === 'string' &&
+      optionalString(item.field) && optionalString(item.envName)) &&
+    record(value.workload) && Object.entries(value.workload).every(([key, item]) => WORKLOAD_KEYS.includes(key) && typeof item === 'string');
   return {
+    getApprovedSetup: async setupId => {
+      const value = await request(`${base}/automation-setups/${encodeURIComponent(setupId)}`);
+      if (!approvedSetupValid(value)) throw new Error('Invalid Business API response');
+      return value;
+    },
     getVerifiedGithubRelease: async () => {
       const value = await request(`${connections}/verified-github-release`);
       if (!record(value) || value.actionRepository !== 'safetechio/inheriti-integrations' || typeof value.actionRef !== 'string' || !/^[a-f0-9]{40}$/i.test(value.actionRef) || typeof value.cliVersion !== 'string' || !VERIFIED_CLI_VERSION.test(value.cliVersion)) throw new Error('Invalid verified GitHub release');

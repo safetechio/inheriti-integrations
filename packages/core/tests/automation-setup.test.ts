@@ -33,7 +33,7 @@ describe('automation setup', () => {
     const trust = { method: 'GITHUB_ACTIONS_OIDC', repositoryName: 'owner/repo', environment: 'production',
       workflow: 'owner/repo/.github/workflows/deploy.yml@refs/heads/release/v2' } as const;
     const location = { repository: 'owner/repo', path: '.github/workflows/deploy.yml', branch: 'release/v2' };
-    const body = { planId: id, selector: 'account.password', includePairing: true };
+    const body = { planId: id, values: [{ selector: 'account.password', envName: 'ACCOUNT_PASSWORD' }], includePairing: true };
     const result = { workflow: 'name: Business workflow', environment: 'production', location };
     const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ ok: true, result }));
     const operations = createAutomationSetupOperations({ apiUrl: 'http://business.localhost:3400/integrations/',

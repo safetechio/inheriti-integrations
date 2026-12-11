@@ -173,7 +173,7 @@ export { createNodeAutomationRevealClient } from '@safetech/inheriti-client-sdk/
 export { readOrganizationPreferences, saveOrganizationPreferences } from './node-organization-preferences.js';
 export { createAutomationSetupOperations, automationRuntimeInstallInstructions, githubAutomationWorkflowLocation, isGithubAutomationSelector } from './automation-setup.js';
 export { githubAutomationDevWorkflow, isManagedGithubDevWorkflow, githubDevArtifactSecretName } from './github-dev-workflow.js';
-export type { AutomationSetupOperations, AutomationConnection, AutomationGrant, AutomationTrust, AutomationProvider, AutomationPlan, AutomationMember, VerifiedGithubRelease } from './automation-setup.js';
+export type { AutomationSetupOperations, AutomationConnection, AutomationGrant, AutomationTrust, AutomationProvider, AutomationPlan, AutomationMember, AutomationWorkflowValue, ApprovedAutomationSetup, ApprovedAutomationField, VerifiedGithubRelease } from './automation-setup.js';
 export { AUTOMATION_PROVIDERS, AutomationProviderValue } from './automation-provider.js';
 export { generateAutomationRuntimeBundle } from './automation-runtime-setup.js';
 export type { AutomationRuntimeInput, AutomationRuntimeBundle } from './automation-runtime-setup.js';

@@ -71,7 +71,8 @@ it('prints GitHub usage only for an active grant and verified connection with ex
   expect(printed).toContain(`uses: safetechio/inheriti-integrations/integrations/github-actions@${'a'.repeat(40)}`);
   expect(printed).toContain('INHERITI_SECRET=123-asset.password');
   expect(printed).not.toContain('NEVER_PRINT');
-  expect(prepareGithubWorkflow).toHaveBeenCalledExactlyOnceWith('connection-1', { planId: 'plan-1', selector: '123-asset.password' },
+  expect(prepareGithubWorkflow).toHaveBeenCalledExactlyOnceWith('connection-1',
+    { planId: 'plan-1', values: [{ selector: '123-asset.password', envName: 'INHERITI_SECRET' }] },
     expect.objectContaining({ repositoryName: 'owner/repo', environment: 'production' }));
 });
 

@@ -84,7 +84,7 @@ it('registers GitHub usage tool and returns verified workflow destination and YA
   const text = (result as { content: { text: string }[] }).content[0]!.text;
   expect(JSON.parse(text)).toMatchObject({ location: { repository: 'owner/repo', path: '.github/workflows/deploy.yml', branch: 'release/v2' }, workflow: expect.stringContaining('INHERITI_SECRET=123-asset.password') });
   expect(text).toContain('github-actions@' + 'a'.repeat(40));
-  expect(mock.prepareGithubWorkflow).toHaveBeenCalledExactlyOnceWith('connection', { planId: 'plan', selector: '123-asset.password' },
+  expect(mock.prepareGithubWorkflow).toHaveBeenCalledExactlyOnceWith('connection', { planId: 'plan', values: [{ selector: '123-asset.password', envName: 'INHERITI_SECRET' }] },
     expect.objectContaining({ repositoryName: 'owner/repo', environment: 'production' }));
   expect(text).not.toContain('private-token');
 });

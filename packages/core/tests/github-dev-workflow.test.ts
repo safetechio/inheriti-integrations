@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { githubAutomationDevWorkflow, githubDevArtifactSecretName, isManagedGithubDevWorkflow } from '../src/github-dev-workflow.js';
 
 const id = '00000000-0000-4000-8000-000000000002';
-const input = { environment: 'Production EU', planId: id, connectionId: id, selector: 'account.password',
+const input = { environment: 'Production EU', planId: id, connectionId: id, values: [{ selector: 'account.password', envName: 'INHERITI_SECRET' }],
   artifact: { cliVersion: '0.0.24-dev.3', sha256: 'a'.repeat(64), downloadOrigin: 'https://downloads.example' } };
 
 describe('GitHub DEV workflow', () => {
@@ -37,6 +37,16 @@ describe('GitHub DEV workflow', () => {
     expect(() => githubAutomationDevWorkflow({ ...input, artifact: { ...input.artifact, sha256: 'bad' } })).toThrow();
     expect(() => githubAutomationDevWorkflow({ ...input, environment: 'prod\nsecret: value' })).toThrow();
     expect(() => githubAutomationDevWorkflow({ ...input, connectionId: 'bad' })).toThrow();
+    expect(() => githubAutomationDevWorkflow({ ...input, values: [] })).toThrow();
+    expect(() => githubAutomationDevWorkflow({ ...input, values: [{ selector: 'account.password', envName: 'INHERITI_AUTOMATION_AUDIENCE' }] })).toThrow();
+  });
+
+  it('exposes several plan values to the protected usage job', () => {
+    const yaml = githubAutomationDevWorkflow({ ...input, values: [
+      { selector: 'stripe.secretKey', envName: 'STRIPE_SECRET_KEY' }, { selector: 'ledger.password', envName: 'LEDGER_DB_PASSWORD' },
+    ] });
+    expect(yaml).toContain('--env STRIPE_SECRET_KEY=stripe.secretKey --env LEDGER_DB_PASSWORD=ledger.password');
+    expect(yaml).toContain('test -n \\"$STRIPE_SECRET_KEY\\" && test -n \\"$LEDGER_DB_PASSWORD\\"');
   });
 
   it('recognizes only unchanged generated content for the selected connection', () => {

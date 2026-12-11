@@ -19,6 +19,7 @@ import { requireCliUpdate, updateCli } from './commands/update.js';
 import type { Terminal } from './output.js';
 import { setup } from './commands/setup.js';
 import { registerCliCancel } from './cancellation.js';
+import { automationFinishSetup } from './commands/automation-finish-setup.js';
 import { automationManage, automationMetadata, automationRuntimeInstructions, automationRuntimeInstallEc2 } from './commands/automations.js';
 import { automationRuntimeImage } from './commands/automation-runtime-image.js';
 import { automationSetup } from './commands/automation-setup.js';
@@ -165,7 +166,7 @@ export async function run(
       return await organizationCommand(context, configuration, defaultConfigurationPath(environmentVariables), terminal, rest);
     }
     if (command === 'automations') {
-      if (!['list', 'grants', 'create', 'verify', 'trust', 'disable', 'usage', 'runtime', 'grant', 'setup', 'publish', 'pair', 'status'].includes(rest[0] ?? '')) { terminal.writeError(commandUsage(['automations'], environmentVariables)); return 1; }
+      if (!['list', 'grants', 'create', 'verify', 'trust', 'disable', 'usage', 'runtime', 'grant', 'setup', 'publish', 'pair', 'status', 'finish-setup'].includes(rest[0] ?? '')) { terminal.writeError(commandUsage(['automations'], environmentVariables)); return 1; }
       if (!configuration.business) { terminal.writeError(MESSAGES.business_context_required!); return 1; }
       if (rest[0] === 'pair' && rest[1] === 'redeem' && rest.length === 2) {
         await pairAutomationIdentity(configuration.apiUrl, environmentVariables);
@@ -193,12 +194,18 @@ export async function run(
         }
         terminal.writeError(commandUsage(['automations', 'runtime'], environmentVariables)); return 1;
       }
-      const scopedAutomation = (rest[0] === 'setup' && rest[1] === 'github') || (rest[0] === 'create' && rest[1] === 'github') || rest[0] === 'grant' || rest[0] === 'status'
+      const scopedAutomation = (rest[0] === 'setup' && rest[1] === 'github') || (rest[0] === 'create' && rest[1] === 'github') || rest[0] === 'grant' || rest[0] === 'status' || rest[0] === 'finish-setup'
         ? extractOrganization(rest) : undefined;
       if (scopedAutomation && 'error' in scopedAutomation) { terminal.writeError(scopedAutomation.error); return 1; }
       const organization = await selectedOrganization(context, configuration, defaultConfigurationPath(environmentVariables), terminal, scopedAutomation?.organizationId);
       const scoped = createCliContext(configuration, defaultSessionPath(environmentVariables), organization.id);
       scoped.organization = organization;
+      if (rest[0] === 'finish-setup') {
+        const controller = new AbortController();
+        const unregister = registerCliCancel(controller);
+        try { return await automationFinishSetup(scoped, configuration, terminal, (scopedAutomation?.argv ?? rest).slice(1), controller.signal); }
+        finally { unregister(); }
+      }
       if (rest[0] === 'status') {
         const controller = new AbortController();
         const unregister = registerCliCancel(controller);

@@ -75,7 +75,7 @@ export async function githubAutomationUsage(
     planId,
     connectionId,
     location,
-    workflow: await selected.operations.prepareGithubWorkflow(connectionId, { planId, selector }, connection.trust),
+    workflow: await selected.operations.prepareGithubWorkflow(connectionId, { planId, values: [{ selector, envName: 'INHERITI_SECRET' }] }, connection.trust),
     instruction: [
       `Save this YAML in ${location.repository}/${location.path} on branch ${location.branch}.`,
       'The file and branch must match the verified connection.',
