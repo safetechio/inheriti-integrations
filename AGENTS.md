@@ -21,3 +21,9 @@ When a user-facing CLI behavior changes, update the relevant skill reference and
 Every CLI publication must update the matching manifest in `integrations/github-actions/`: `verified-dev-release.json` for dev, `verified-stg-release.json` for stg, and `verified-release.json` for prod. Update only the published environment. Pin the exact published npm version and the tested 40-character GitHub Action commit SHA; never use moving tags or invent verification evidence. Follow the verification requirements in `integrations/github-actions/README.md` and the release workflow in the private Client SDK repository.
 
 The Business API reads these files from this repository's `main` branch. A CLI release is incomplete until its validated manifest is pushed to `main`, synchronized into `dev`, and its public raw URL returns HTTP 200 with the expected version and SHA. Record manifest verification separately from npm publication and installer pipeline success.
+
+## SafeKey Agent SDK boundary
+
+SafeKey Agent SDK implementation and tests belong to the private `safetechio/safekey-agent-sdk` repository. This public repository owns only its deployment template and versioned compiled release assets. Never add SDK implementation files, tests, source maps, or private repository archives here.
+
+Pin the CLI and starter to the same public release URL and verified SHA-512 integrity. Public SDK release tags must point to public commits with no SDK source in their ancestry. Local CLI builds vendor the exact released tarball; `SAFEKEY_AGENT_SDK_TARBALL` may supply those same verified bytes without a download.

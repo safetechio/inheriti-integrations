@@ -25,3 +25,9 @@ CLI, IDE, MCP, Go, Workspace, Importer, and Guard use the selected strategy. Sto
 ## CLI agent skill
 
 Run `inheriti skill install` in a terminal to choose Codex, Claude Code, both, or another skills folder. The CLI saves a successful selection in `skill-install.json` beside its configuration and refreshes the selected skill on later commands. For scripts, use `inheriti skill install --target codex|claude|all` or `--directory ABSOLUTE_PATH`. npm postinstall often has no terminal, so it prints the install command; the first interactive CLI command can also offer the selector. Start a new agent session after installation.
+
+## SafeKey Agent SDK dependency
+
+The [SafeKey Agent starter](apps/safekey-agent-starter/template/README.md) is public. The SDK is maintained separately in the private `safetechio/safekey-agent-sdk` repository. Both the CLI and the starter use the same versioned, compiled SDK tarball from this repository's GitHub Releases. Keep their exact dependency URLs and lockfile integrity values aligned when upgrading the SDK.
+
+Local CLI builds bundle the pinned tarball so the generated starter can install it from `vendor/`. Set `SAFEKEY_AGENT_SDK_TARBALL` to an existing copy of that tarball to avoid downloading it again; the build checks its SHA-512 against the starter lockfile. Deployment-specific builds retain the public release URL and reject the local tarball override.
