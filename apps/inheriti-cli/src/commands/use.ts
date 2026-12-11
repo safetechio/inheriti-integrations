@@ -58,7 +58,15 @@ export async function usePlan(
     const unknown = selectors.find((selector) => !available.has(selector));
     if (unknown) throw new UsePlanInvalid(`Unknown plan field: ${unknown}`);
 
-    await consumePlanFields(context, terminal, planId, plan, fields, deadline.signal, async (consumed) => {
+    // Redrawing reveal progress can erase output from the child sharing this terminal.
+    const revealTerminal: Terminal = options.output === 'inherit' ? {
+      write: (line) => terminal.write(line),
+      writeError: (line) => terminal.writeError(line),
+      interactive: terminal.interactive,
+      stdoutIsTTY: terminal.stdoutIsTTY,
+      columns: terminal.columns,
+    } : terminal;
+    await consumePlanFields(context, revealTerminal, planId, plan, fields, deadline.signal, async (consumed) => {
       const values = new Map(consumed.map(({ selector, value }) => [selector, renderRequestedValue(value)]));
       try { lifecycle = await executeWithSecrets(options, values, deadline.signal); }
       finally { values.clear(); }

@@ -124,6 +124,37 @@ describe('plans use', () => {
     expect(output.lines.join('\n')).not.toContain('fixture-secret-never-print');
   });
 
+  it.each(['inherit', undefined] as const)('keeps reveal progress compatible with child output mode %s', async (mode) => {
+    const createLiveRegion = vi.fn(() => ({ update: vi.fn(), close: vi.fn() }));
+    const output = Object.assign(terminal(), { interactive: true, stdoutIsTTY: true, createLiveRegion });
+    const input = context();
+    const reveal = input.core.withReveal as ReturnType<typeof vi.fn>;
+    const consume = reveal.getMockImplementation()!;
+    reveal.mockImplementation(async (planId, options, work) => {
+      options.onProgress({ phase: 'WAITING_FOR_AUTHENTICATION' });
+      await consume(planId, options, work);
+      options.onProgress({ phase: 'OPEN' });
+    });
+    vi.stubEnv('GITHUB_ACTIONS', undefined);
+    try {
+      await usePlan(input as never, output, 'plan-1', {
+        ...(mode === undefined ? {} : { output: mode }),
+        envs: [{ name: 'APP_TOKEN', selector: 'service.token' }], tempFiles: [], sockets: [], fds: [],
+        command: [process.execPath, '-e', "if (!process.env.APP_TOKEN) process.exit(9); console.log('Application check passed.')"],
+      });
+      if (mode === 'inherit') {
+        expect(createLiveRegion).not.toHaveBeenCalled();
+        expect(output.lines).toContain('Authentication request sent to SafeKey Mobile. Confirm it to continue.');
+      } else {
+        expect(createLiveRegion).toHaveBeenCalledOnce();
+        expect(createLiveRegion.mock.results[0]!.value.update).toHaveBeenCalledWith(expect.stringContaining('Secret delivered securely'));
+      }
+      expect(output.lines.at(-1)).toBe('Command completed. Secret values were not printed by Inheriti.');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('delivers independently through a dedicated descriptor', async () => {
     const output = terminal();
     await usePlan(context() as never, output, 'plan-1', {
