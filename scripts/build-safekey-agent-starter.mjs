@@ -1,26 +1,42 @@
-import { spawnSync } from 'node:child_process';
-import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
+import { lstat, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { buildDeployment } from './build-deployment.mjs';
+import { packageDirectory } from './package-directory.mjs';
 
 const sdkName = '@safetech/safekey-agent-sdk';
-const tarballPattern = /^safetech-safekey-agent-sdk-\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?\.tgz$/u;
 const integrityPattern = /^sha512-[A-Za-z0-9+/]{86}==$/u;
 
-export async function buildSafeKeyAgentSdk(root) {
-  const sdk = resolve(root, '../../packages/safekey-agent-sdk');
-  await rm(join(sdk, 'dist'), { recursive: true, force: true });
-  const compile = spawnSync(process.execPath,
-    [createRequire(import.meta.url).resolve('typescript/bin/tsc'), '-p', 'tsconfig.build.json'],
-    { cwd: sdk, stdio: 'inherit' });
-  if (compile.status !== 0) throw new Error('Could not build the SafeKey Agent SDK.');
+export async function readSafeKeyAgentSdkPin(root) {
+  const template = resolve(root, '../safekey-agent-starter/template');
+  const manifest = JSON.parse(await readFile(join(template, 'package.json'), 'utf8'));
+  const lock = JSON.parse(await readFile(join(template, 'package-lock.json'), 'utf8'));
+  const cliManifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+  const pin = lock.packages[`node_modules/${sdkName}`];
+  const version = pin?.version;
+  const filename = `safetech-safekey-agent-sdk-${version}.tgz`;
+  const url = `https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v${version}/${filename}`;
+  if (!/^\d+\.\d+\.\d+$/u.test(version) || manifest.dependencies[sdkName] !== url ||
+      cliManifest.dependencies[sdkName] !== url || lock.packages[''].dependencies[sdkName] !== url ||
+      pin.resolved !== url || !integrityPattern.test(pin.integrity)) {
+    throw new Error('The CLI and SafeKey Agent starter must pin the same versioned SDK release and its SHA-512 integrity.');
+  }
+  const sdk = await packageDirectory(root, sdkName);
+  const installed = JSON.parse(await readFile(join(sdk, 'package.json'), 'utf8'));
+  if (installed.name !== sdkName || installed.version !== version) {
+    throw new Error('Installed SafeKey Agent SDK does not match the pinned release.');
+  }
+  return { version, filename, url, integrity: pin.integrity };
 }
 
-export async function buildSafeKeyAgentStarter(root, output) {
+export async function buildSafeKeyAgentStarter(root, output, pin, options = {}) {
   const template = resolve(root, '../safekey-agent-starter/template');
-  const deployment = buildDeployment();
+  const deployment = options.deployment ?? buildDeployment();
+  const tarballPath = options.tarballPath ?? process.env.SAFEKEY_AGENT_SDK_TARBALL;
+  const local = !deployment || deployment === 'local';
+  if (!local && tarballPath !== undefined) {
+    throw new Error('SAFEKEY_AGENT_SDK_TARBALL is only supported for local builds.');
+  }
 
   // Include only source files so local enrollment data never enters a CLI package.
   const names = [
@@ -35,56 +51,32 @@ export async function buildSafeKeyAgentStarter(root, output) {
     return [name, await readFile(path, 'utf8')];
   }));
   const files = Object.fromEntries(entries);
-  const manifest = JSON.parse(files['package.json']);
-  if (!deployment || deployment === 'local') {
-    await bundleWorkspaceSdk(resolve(root, '../../packages/safekey-agent-sdk'), output, files, manifest);
-  } else {
-    const lock = JSON.parse(files['package-lock.json']);
-    const pin = lock.packages[`node_modules/${sdkName}`];
-    const version = pin?.version;
-    const url = `https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v${version}/safetech-safekey-agent-sdk-${version}.tgz`;
-    if (!/^\d+\.\d+\.\d+$/u.test(version) || manifest.dependencies[sdkName] !== url ||
-        lock.packages[''].dependencies[sdkName] !== url || pin.resolved !== url || !integrityPattern.test(pin.integrity)) {
-      throw new Error('SafeKey Agent starter must pin a versioned SDK release and its SHA-512 integrity.');
-    }
+  if (local) {
+    await bundleReleasedSdk(output, files, pin, tarballPath, options.fetchImpl ?? fetch);
   }
   // npm pack can strip nested .gitignore and package-lock.json files.
   await writeFile(join(output, 'safekey-agent-starter.json'), JSON.stringify(files));
 }
 
-async function bundleWorkspaceSdk(sdk, output, files, manifest) {
-  const staging = await mkdtemp(join(tmpdir(), 'safekey-agent-starter-'));
-  const vendor = join(staging, 'vendor');
-  const windows = process.platform === 'win32';
-  const npm = (args, cwd, options) => spawnSync(windows ? 'npm.cmd' : 'npm', args, { cwd, shell: windows, ...options });
-  try {
-    await mkdir(vendor);
-    const pack = npm(['pack', '--json', '--ignore-scripts', '--pack-destination', windows ? `"${vendor}"` : vendor],
-      sdk, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
-    if (pack.status !== 0) throw new Error('Could not package the SafeKey Agent SDK.');
-    const [packed] = JSON.parse(pack.stdout);
-    if (packed.name !== sdkName || !tarballPattern.test(packed.filename) || !integrityPattern.test(packed.integrity)) {
-      throw new Error('Unexpected SafeKey Agent SDK tarball.');
-    }
-    const vendorPath = `file:vendor/${packed.filename}`;
-    manifest.dependencies[sdkName] = vendorPath;
-    files['package.json'] = `${JSON.stringify(manifest, null, 2)}\n`;
-    const lock = JSON.parse(files['package-lock.json']);
-    // Always resolve the SDK from this workspace's tarball, including when the version is unchanged.
-    delete lock.packages[`node_modules/${sdkName}`];
-    await writeFile(join(staging, 'package.json'), files['package.json']);
-    await writeFile(join(staging, 'package-lock.json'), `${JSON.stringify(lock, null, 2)}\n`);
-    const install = npm(['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], staging, { stdio: 'inherit' });
-    if (install.status !== 0) throw new Error('Could not lock the local SafeKey Agent SDK.');
-    files['package-lock.json'] = await readFile(join(staging, 'package-lock.json'), 'utf8');
-    const pinned = JSON.parse(files['package-lock.json']).packages[`node_modules/${sdkName}`];
-    if (pinned?.version !== packed.version || pinned.resolved !== vendorPath || pinned.integrity !== packed.integrity) {
-      throw new Error('SafeKey Agent starter lockfile does not match the bundled SDK tarball.');
-    }
-    files['.dockerignore'] += `!vendor\n!vendor/${packed.filename}\n`;
-    files.Dockerfile = files.Dockerfile.replace('RUN npm ci', 'COPY vendor/ ./vendor/\nRUN npm ci');
-    await copyFile(join(vendor, packed.filename), join(output, packed.filename));
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-  }
+async function bundleReleasedSdk(output, files, pin, tarballPath, fetchImpl) {
+  const tarball = tarballPath === undefined ? await downloadSdk(pin.url, fetchImpl) : await readFile(tarballPath);
+  const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
+  if (integrity !== pin.integrity) throw new Error('SafeKey Agent SDK tarball does not match the pinned SHA-512 integrity.');
+  const vendorPath = `file:vendor/${pin.filename}`;
+  const manifest = JSON.parse(files['package.json']);
+  manifest.dependencies[sdkName] = vendorPath;
+  files['package.json'] = `${JSON.stringify(manifest, null, 2)}\n`;
+  const lock = JSON.parse(files['package-lock.json']);
+  lock.packages[''].dependencies[sdkName] = vendorPath;
+  lock.packages[`node_modules/${sdkName}`].resolved = vendorPath;
+  files['package-lock.json'] = `${JSON.stringify(lock, null, 2)}\n`;
+  files['.dockerignore'] += `!vendor\n!vendor/${pin.filename}\n`;
+  files.Dockerfile = files.Dockerfile.replace('RUN npm ci', 'COPY vendor/ ./vendor/\nRUN npm ci');
+  await writeFile(join(output, pin.filename), tarball);
+}
+
+async function downloadSdk(url, fetchImpl) {
+  const response = await fetchImpl(url);
+  if (!response.ok) throw new Error(`Could not download the pinned SafeKey Agent SDK: HTTP ${response.status}.`);
+  return Buffer.from(await response.arrayBuffer());
 }

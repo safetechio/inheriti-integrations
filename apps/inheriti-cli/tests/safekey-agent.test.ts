@@ -63,7 +63,7 @@ describe('SafeKey Agent local commands', () => {
 
   it('generates a release-pinned starter without a bundled tarball', async () => {
     const root = await directory();
-    const asset = 'https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v0.1.0/safetech-safekey-agent-sdk-0.1.0.tgz';
+    const asset = 'https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v0.1.1/safetech-safekey-agent-sdk-0.1.1.tgz';
     const manifest = starterManifest(asset);
     await writeFile(join(root, 'safekey-agent-starter.json'), JSON.stringify({
       'package.json': manifest, 'package-lock.json': '{}',

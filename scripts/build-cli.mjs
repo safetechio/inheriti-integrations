@@ -9,7 +9,7 @@ import { optionalDevtoolsPlugin } from './optional-devtools-plugin.mjs';
 import { packageDirectory } from './package-directory.mjs';
 import { buildDefines, writeBuildDeployment } from './build-deployment.mjs';
 import { buildNativeWindow } from './build-native-window.mjs';
-import { buildSafeKeyAgentSdk, buildSafeKeyAgentStarter } from './build-safekey-agent-starter.mjs';
+import { readSafeKeyAgentSdkPin, buildSafeKeyAgentStarter } from './build-safekey-agent-starter.mjs';
 
 /**
  * Builds the CLI as one ESM entry point with declared native and Google Cloud dependencies.
@@ -23,7 +23,7 @@ const root = process.cwd();
 const output = resolve(root, 'dist');
 
 await rm(output, { recursive: true, force: true });
-await buildSafeKeyAgentSdk(root);
+const agentSdkPin = await readSafeKeyAgentSdkPin(root);
 
 // Types are still checked against the real project; the bundle is what ships.
 const typecheck = spawnSync(process.execPath,
@@ -57,7 +57,7 @@ await cp(resolve(root, 'src/assets'), resolve(output, 'assets'), { recursive: tr
 await cp(resolve(root, '../../packages/core/assets/fontawesome6-solid.ttf'), resolve(output, 'assets/font-icons.ttf'));
 await cp(resolve(root, '../../packages/core/assets/FONT-AWESOME-LICENSE.txt'), resolve(output, 'assets/FONT-AWESOME-LICENSE.txt'));
 await cp(resolve(root, 'src/templates'), resolve(output, 'templates'), { recursive: true });
-await buildSafeKeyAgentStarter(root, output);
+await buildSafeKeyAgentStarter(root, output, agentSdkPin);
 
 // Core resolves its SSDP worker as `new URL('./workers/…', import.meta.url)`, which now points at the
 // bundle's own directory — so the worker has to sit beside it.
