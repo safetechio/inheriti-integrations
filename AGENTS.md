@@ -27,3 +27,9 @@ The Business API reads these files from this repository's `main` branch. A CLI r
 SafeKey Agent SDK implementation and tests belong to the private `safetechio/safekey-agent-sdk` repository. This public repository owns only its deployment template and versioned compiled release assets. Never add SDK implementation files, tests, source maps, or private repository archives here.
 
 Pin the CLI and starter to the same public release URL and verified SHA-512 integrity. Public SDK release tags must point to public commits with no SDK source in their ancestry. Local CLI builds vendor the exact released tarball; `SAFEKEY_AGENT_SDK_TARBALL` may supply those same verified bytes without a download.
+
+A change to the SDK's shipped implementation, public contract, dependencies or other package contents requires a new immutable SDK version when released from its private source repository. CLI- or template-only changes do not require an SDK bump unless they need changed SDK contents. Never overwrite or reuse a published or withdrawn SDK release. Keep the SDK off npm; use public GitHub Release tarballs.
+
+On SDK upgrades, update `apps/inheriti-cli/package.json`, root `pnpm-lock.yaml`, and `apps/safekey-agent-starter/template/package.json` and `package-lock.json` together. Verify the shared exact tarball URL, version and SHA-512 integrity against the actual public bytes. Run the affected script and CLI checks, build the CLI, generate a fresh starter, and verify clean installation, build and Docker build. The local tarball option does not accept unreleased SDK builds. The private SDK repository owns the release runbook.
+
+A separate CLI release is necessary to deliver an updated embedded starter and SDK to users of previously published CLI packages. Existing agents require an explicit dependency and lockfile upgrade, compatibility verification and redeployment with persistent data and required key versions preserved.
