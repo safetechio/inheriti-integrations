@@ -47,7 +47,7 @@ importers:
         version: link:../../packages/core
       '@safetech/safekey-agent-sdk':
         specifier: https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v0.1.1/safetech-safekey-agent-sdk-0.1.1.tgz
-        version: https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v0.1.1/safetech-safekey-agent-sdk-0.1.1.tgz
+        version: https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v0.1.1/safetech-safekey-agent-sdk-0.1.1.tgz(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2))
       clipboardy:
         specifier: 5.3.2
         version: 5.3.2
@@ -261,8 +261,8 @@ importers:
         specifier: 2.1.0
         version: 2.1.0
       '@safetech/inheriti-client-sdk':
-        specifier: 1.17.35
-        version: 1.17.35(@tanstack/react-query@5.103.2(react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zustand@5.0.15(@types/react@19.3.0)(react@19.3.0))
+        specifier: 1.17.36
+        version: 1.17.36(@tanstack/react-query@5.103.2(react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zustand@5.0.15(@types/react@19.3.0)(react@19.3.0))
     devDependencies:
       '@safetech/inheriti-core-sdk':
         specifier: 4.0.45
@@ -285,8 +285,8 @@ importers:
         specifier: 6.3.0
         version: 6.3.0
       '@safetech/inheriti-client-sdk':
-        specifier: 1.17.35
-        version: 1.17.35(@tanstack/react-query@5.103.2(react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zustand@5.0.15(@types/react@19.3.0)(react@19.3.0))
+        specifier: 1.17.36
+        version: 1.17.36(@tanstack/react-query@5.103.2(react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zustand@5.0.15(@types/react@19.3.0)(react@19.3.0))
       '@safetech/inheriti-core-sdk':
         specifier: 4.0.45
         version: 4.0.45(@tanstack/react-query@5.103.2(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(sonner@2.0.8(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(zustand@5.0.15(@types/react@19.3.0)(react@19.3.0))
@@ -305,16 +305,6 @@ importers:
         version: 4.0.45(@tanstack/react-query@5.103.2(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(sonner@2.0.8(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(zustand@5.0.15(@types/react@19.3.0)(react@19.3.0))
 
 packages:
-
-  '@safetech/safekey-agent-sdk@https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v0.1.1/safetech-safekey-agent-sdk-0.1.1.tgz':
-    resolution: {integrity: sha512-PcWFkdD/YKcKfnb6h+4aD4JcPTj9/Qo3Tw2rM8BRG0LuS0vG5KEgeO2cVWiYsNodjA3RQkKV2TCwTM4Uk5zWMg==, tarball: https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v0.1.1/safetech-safekey-agent-sdk-0.1.1.tgz}
-    version: 0.1.1
-    engines: {node: '>=22.0.0'}
-    peerDependencies:
-      '@nestjs/common': ^12.6.3
-    peerDependenciesMeta:
-      '@nestjs/common':
-        optional: true
 
   '@alcalzone/ansi-tokenize@0.3.1':
     resolution: {integrity: sha512-cUD0PT0YX+rImRhfn7BfMRduP/tX/Zqt/N0dHlAyn2RlcJssCb5KsCJkhln61eh9vuJDkH8wKn3L8zJzzWXPFg==}
@@ -1962,8 +1952,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@safetech/inheriti-client-sdk@1.17.35':
-    resolution: {integrity: sha512-J6STyGG4aQS/vDP/I9lF/Q8Rc2PugrHkCihxC5SG8c/XwPu7yLl/svhftMp2zzus4tB7qlAL7lkhBnaTqVNZsw==}
+  '@safetech/inheriti-client-sdk@1.17.36':
+    resolution: {integrity: sha512-UTgC4wzOn2/Km3wdohz+WP/aEKlJ0nRaqOZckTW4swIQ7DMEHQIUy267duW7Y7C45YmGjnrsYFPBNwvRc0WWcw==}
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.1.0
@@ -1976,6 +1966,16 @@ packages:
       react-dom: ^18.2.0 || ^19.0.0
       sonner: '*'
       zustand: '*'
+
+  '@safetech/safekey-agent-sdk@https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v0.1.1/safetech-safekey-agent-sdk-0.1.1.tgz':
+    resolution: {integrity: sha512-PcWFkdD/YKcKfnb6h+4aD4JcPTj9/Qo3Tw2rM8BRG0LuS0vG5KEgeO2cVWiYsNodjA3RQkKV2TCwTM4Uk5zWMg==, tarball: https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v0.1.1/safetech-safekey-agent-sdk-0.1.1.tgz}
+    version: 0.1.1
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@nestjs/common': ^12.6.3
+    peerDependenciesMeta:
+      '@nestjs/common':
+        optional: true
 
   '@safetech/safekey-sdk@1.0.1':
     resolution: {integrity: sha512-S/IBanW2YeM3k51xVXfIfcRI+iArYnw+sRYi2kbIoRa1t7+NWhbBFVo+JJSWaa/Y8AZYXW1aeuoOHK0apfOoZA==}
@@ -6881,10 +6881,6 @@ packages:
 
 snapshots:
 
-  '@safetech/safekey-agent-sdk@https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v0.1.1/safetech-safekey-agent-sdk-0.1.1.tgz':
-    dependencies:
-      uuid: 11.1.1
-
   '@alcalzone/ansi-tokenize@0.3.1':
     dependencies:
       ansi-styles: 6.2.3
@@ -7628,7 +7624,8 @@ snapshots:
       '@babel/helper-string-parser': 7.29.7
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@borewit/text-codec@0.2.3': {}
+  '@borewit/text-codec@0.2.3':
+    optional: true
 
   '@bramus/specificity@2.4.3':
     dependencies:
@@ -8494,7 +8491,8 @@ snapshots:
       - typescript
       - yaml
 
-  '@lukeed/csprng@1.1.0': {}
+  '@lukeed/csprng@1.1.0':
+    optional: true
 
   '@malept/cross-spawn-promise@2.0.0':
     dependencies:
@@ -8642,6 +8640,7 @@ snapshots:
       uid: 2.0.2
     transitivePeerDependencies:
       - supports-color
+    optional: true
 
   '@noble/hashes@1.8.0': {}
 
@@ -8910,7 +8909,7 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.63.4':
     optional: true
 
-  '@safetech/inheriti-client-sdk@1.17.35(@tanstack/react-query@5.103.2(react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zustand@5.0.15(@types/react@19.3.0)(react@19.3.0))':
+  '@safetech/inheriti-client-sdk@1.17.36(@tanstack/react-query@5.103.2(react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zustand@5.0.15(@types/react@19.3.0)(react@19.3.0))':
     dependencies:
       '@safetech/inheriti-core-sdk': 4.0.45(@tanstack/react-query@5.103.2(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(sonner@2.0.8(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(zustand@5.0.15(@types/react@19.3.0)(react@19.3.0))
       '@safetech/safekey-sdk': 1.0.1
@@ -8982,6 +8981,12 @@ snapshots:
       - bufferutil
       - supports-color
       - utf-8-validate
+
+  '@safetech/safekey-agent-sdk@https://github.com/safetechio/inheriti-integrations/releases/download/safekey-agent-sdk-v0.1.1/safetech-safekey-agent-sdk-0.1.1.tgz(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2))':
+    dependencies:
+      uuid: 11.1.1
+    optionalDependencies:
+      '@nestjs/common': 12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)
 
   '@safetech/safekey-sdk@1.0.1':
     dependencies:
@@ -9239,8 +9244,10 @@ snapshots:
       token-types: 6.2.0
     transitivePeerDependencies:
       - supports-color
+    optional: true
 
-  '@tokenizer/token@0.3.0': {}
+  '@tokenizer/token@0.3.0':
+    optional: true
 
   '@types/aria-query@5.0.4': {}
 
@@ -11065,6 +11072,7 @@ snapshots:
       uint8array-extras: 1.6.0
     transitivePeerDependencies:
       - supports-color
+    optional: true
 
   filelist@1.0.6:
     dependencies:
@@ -11648,7 +11656,8 @@ snapshots:
     dependencies:
       safer-buffer: 2.1.2
 
-  ieee754@1.2.1: {}
+  ieee754@1.2.1:
+    optional: true
 
   ignore@5.3.2: {}
 
@@ -11817,7 +11826,8 @@ snapshots:
       editions: 6.22.0
       textextensions: 6.11.0
 
-  iterare@1.2.1: {}
+  iterare@1.2.1:
+    optional: true
 
   jackspeak@3.4.3:
     dependencies:
@@ -12086,7 +12096,8 @@ snapshots:
     dependencies:
       uc.micro: 2.1.0
 
-  load-esm@1.0.3: {}
+  load-esm@1.0.3:
+    optional: true
 
   lodash.camelcase@4.3.0: {}
 
@@ -13737,7 +13748,8 @@ snapshots:
       unified: 11.0.5
       vfile: 6.0.3
 
-  reflect-metadata@0.2.2: {}
+  reflect-metadata@0.2.2:
+    optional: true
 
   regenerate-unicode-properties@10.3.0:
     dependencies:
@@ -14310,6 +14322,7 @@ snapshots:
   strtok3@10.8.0:
     dependencies:
       '@tokenizer/token': 0.3.0
+    optional: true
 
   structured-headers@0.4.1: {}
 
@@ -14491,6 +14504,7 @@ snapshots:
       '@borewit/text-codec': 0.2.3
       '@tokenizer/token': 0.3.0
       ieee754: 1.2.1
+    optional: true
 
   toqr@0.1.1: {}
 
@@ -14520,7 +14534,8 @@ snapshots:
 
   tslib@2.8.1: {}
 
-  tslib@2.9.1: {}
+  tslib@2.9.1:
+    optional: true
 
   tsscmp@1.0.6: {}
 
@@ -14574,8 +14589,10 @@ snapshots:
   uid@2.0.2:
     dependencies:
       '@lukeed/csprng': 1.1.0
+    optional: true
 
-  uint8array-extras@1.6.0: {}
+  uint8array-extras@1.6.0:
+    optional: true
 
   underscore@1.13.8: {}
 
