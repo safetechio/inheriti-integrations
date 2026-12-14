@@ -9,6 +9,15 @@ export function isExplicitAutomationDenial(error: unknown): boolean {
   return ['governance_denied', 'reveal_denied'].includes(String(value?.code ?? value?.message ?? ''));
 }
 
+export function automationExitCode(error: unknown, portable: boolean): number {
+  if (isExplicitAutomationDenial(error)) return 77;
+  const failure = error as { code?: unknown; exitCode?: unknown } | null;
+  const status = failure?.exitCode;
+  if (portable && failure?.code === 'child_command_failed' && typeof status === 'number' &&
+      Number.isInteger(status) && status > 0 && status < 256 && status !== 77) return status;
+  return 1;
+}
+
 export function messageFor(error: unknown, business = false, automationCommand?: string): string {
   return withHttpDiagnostic(operatorMessageFor(error, business, automationCommand), error);
 }
@@ -172,6 +181,14 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   automation_setup_authentication_required: 'Sign in again to manage automation.',
   automation_setup_permission_denied: 'You cannot manage automation for this organisation or plan.',
   automation_setup_request_failed: 'Inheriti® Business did not accept this automation request. Check your access and entries.',
+  automation_job_denied: 'Business did not authorize the workload. Check the runner identity and active connection in Business before restarting.',
+  automation_job_response_invalid: 'Business returned an invalid workload session. Check the service status before restarting.',
+  automation_job_unreachable: 'Cannot reach Business. Check the runner network and retry startup. No cached secret was used.',
+  automation_reveal_denied: 'Business did not release the secret. Review plan access and required approvals before restarting.',
+  automation_portable_key_missing: 'Runner signing key unavailable. Restore the original key and its restricted mount or approve a replacement in Business.',
+  automation_portable_key_permissions_invalid: 'Use a private key file owned by the service user with mode 600 and no extra links.',
+  automation_portable_key_invalid: 'Restore the original Ed25519 runner key or approve a replacement in Business.',
+  'Agent reveal custody belongs to another Job.': 'Business returned a release for a different job. Access stopped. Review the job in Business.',
   automation_portable_public_key_invalid: 'Portable --public-key must be a canonical Ed25519 PEM public key. Pass only the public key, including its BEGIN/END lines.',
   automation_safekey_agent_sdk_update_required: 'This Inheriti CLI build lacks Client SDK support for SafeKey Agent custody. Install a compatible CLI build.',
   automation_connection_verification_required: `Inheriti® Business cannot activate this grant until its connection is verified. Run the appropriate \`${CLI_COMMAND} automations pair\` command, then retry. See \`${CLI_COMMAND} help automations pair\`.`,

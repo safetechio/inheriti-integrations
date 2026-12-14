@@ -10,7 +10,7 @@ export type AutomationTrust =
   | { method: 'GOOGLE_CLOUD_SERVICE_ACCOUNT_OIDC'; audience: string; serviceAccountSubject: string }
   | { method: 'AWS_IAM_ROLE'; roleArn: string }
   | { method: 'PORTABLE_SIGNED_ASSERTION'; keyId: string; publicKey: string; runnerSubject: string; environment: string };
-export type AutomationConnection = { id: string; name: string; provider: AutomationProvider; environment: 'TEST' | 'LIVE'; status: string; trust: AutomationTrust; managingTeamId?: string | null };
+export type AutomationConnection = { id: string; revision?: number; name: string; provider: AutomationProvider; environment: 'TEST' | 'LIVE'; status: string; trust: AutomationTrust; managingTeamId?: string | null };
 export type AutomationGrant = { id: string; planId: string; connectionId: string; responsibleMemberId: string; status: string };
 export type AutomationPlan = { id: string; title?: string; name?: string };
 export type AutomationMember = { id: string; firstName?: string; lastName?: string; email?: string; status?: string; masterKeyStatus?: string };
@@ -22,7 +22,7 @@ export type ApprovedAutomationWorkload = Partial<Record<'project' | 'region' | '
 /** What the customer approved in Business for an automation, without any secret value. */
 export type ApprovedAutomationSetup = {
   setupId: string; status: string; planId: string; connectionId: string; grantId: string;
-  provider: AutomationProvider; destination: ApprovedAutomationDestination;
+  provider: AutomationProvider; destination: ApprovedAutomationDestination; runnerMode?: 'LOCAL' | 'DEPLOYMENT';
   responsibleMemberType: string; responsibleMemberId?: string;
   serviceName: string; credentialLabel: string; repository?: string;
   fields: ApprovedAutomationField[]; workload: ApprovedAutomationWorkload;
@@ -57,7 +57,7 @@ export type AutomationSetupOperations = {
   createConnection(input: { id: string; name: string; provider: AutomationProvider; environment: 'TEST' | 'LIVE'; trust: AutomationTrust; managingTeamId?: string }): Promise<void>;
   verifyConnection(id: string, proof: string): Promise<void>;
   startPairing(id: string, pairingId?: string): Promise<{ expiresAt: string }>;
-  changeTrust(id: string, trust: AutomationTrust): Promise<void>;
+  changeTrust(id: string, trust: AutomationTrust, expectedRevision?: number): Promise<void>;
   disableConnection(id: string): Promise<void>;
   listGrants(planId: string): Promise<AutomationGrant[]>;
   createGrant(planId: string, input: { id: string; connectionId: string; responsibleMemberId: string }): Promise<void>;
@@ -129,13 +129,15 @@ export function createAutomationSetupOperations(options: {
       .every(key => typeof value[key] === 'string') &&
     ['GITHUB', 'GOOGLE_CLOUD', 'AWS', 'PORTABLE'].includes(value.provider as string) &&
     APPROVED_DESTINATIONS.includes(value.destination as string) &&
+    (value.runnerMode === undefined || (value.provider === 'PORTABLE' && value.destination === 'portable-runner' &&
+      (value.runnerMode === 'LOCAL' || value.runnerMode === 'DEPLOYMENT'))) &&
     optionalString(value.responsibleMemberId) && optionalString(value.repository) &&
     Array.isArray(value.fields) && value.fields.every(item => record(item) && typeof item.asset === 'string' &&
       optionalString(item.field) && optionalString(item.envName)) &&
     record(value.workload) && Object.entries(value.workload).every(([key, item]) => WORKLOAD_KEYS.includes(key) && typeof item === 'string');
   return {
     getApprovedSetup: async setupId => {
-      const value = await request(`${base}/automation-setups/${encodeURIComponent(setupId)}`);
+      const value = await request(`${base}/automation-setups/${encodeURIComponent(setupId)}?runnerEnrollment=challenge-v1`);
       if (!approvedSetupValid(value)) throw new Error('Invalid Business API response');
       return value;
     },
@@ -166,7 +168,7 @@ export function createAutomationSetupOperations(options: {
           Date.parse(value.expiresAt) <= Date.now()) throw new Error('Invalid Business API response');
       return { expiresAt: value.expiresAt };
     },
-    changeTrust: async (id, trust) => { await request(`${connections}/${encodeURIComponent(id)}/trust`, 'PATCH', { trust }); },
+    changeTrust: async (id, trust, expectedRevision) => { await request(`${connections}/${encodeURIComponent(id)}/trust`, 'PATCH', { trust, expectedRevision }); },
     disableConnection: async (id) => { await request(`${connections}/${encodeURIComponent(id)}`, 'DELETE'); },
     listGrants: async (planId) => items<AutomationGrant>(await request(grants(planId)), grantValid),
     createGrant: async (planId, input) => { await request(grants(planId), 'POST', input); },

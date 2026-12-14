@@ -22,13 +22,21 @@ export async function pairAutomationIdentity(
   const jobRequest = async (path: string, _credential: string | undefined, body?: object): Promise<unknown> => {
     const response = await transport(new URL(path, root), {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      redirect: 'error', signal: AbortSignal.timeout(15000),
     });
     if (!response.ok) throw await businessAvailabilityError(response) ?? new Error('automation_pairing_failed');
     const value: unknown = await response.json();
     if (!isRecord(value) || value.ok !== true) throw new Error('automation_pairing_failed');
     return value.result;
   };
-  const proof = await identity.proof(connectionId, audience, environment, transport, jobRequest);
+  let challenge: string | undefined;
+  if (environment.INHERITI_AUTOMATION_PROVIDER === 'PORTABLE' && environment.INHERITI_AUTOMATION_KEY_ID === 'enroll_v1_' + connectionId) {
+    const result = await jobRequest('integrations/v1/automation-identity-pairings/challenge', undefined, { connectionId });
+    if (!isRecord(result) || typeof result.challenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(result.challenge))
+      throw new Error('automation_pairing_failed');
+    challenge = result.challenge;
+  }
+  const proof = await identity.proof(connectionId, audience, environment, transport, jobRequest, challenge);
   await jobRequest('integrations/v1/automation-identity-pairings/redeem', undefined, { connectionId, proof });
 }
 
@@ -58,6 +66,9 @@ export async function withAutomationSecrets<T>(
       method: 'POST',
       headers: { ...(credential ? { authorization: `Bearer ${credential}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
+      redirect: 'error', signal: AbortSignal.timeout(15000),
+    }).catch((cause: unknown) => {
+      throw new Error('automation_job_unreachable', { cause });
     });
     if (!response.ok) throw await businessAvailabilityError(response) ?? new Error('automation_job_denied');
     const payload: unknown = await response.json();

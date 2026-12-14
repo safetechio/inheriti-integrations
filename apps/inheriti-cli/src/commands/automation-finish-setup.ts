@@ -1,3 +1,9 @@
+import { prepareRunnerDeployment } from './runner-deployment.js';
+import { hostname } from 'node:os';
+import { guidedDeployment, nextDeploymentStep } from './guided-deployment.js';
+import { composePreview } from './runner-compose.js';
+import { portableRunnerSetup, runnerKeyPath as targetKeyPath } from './portable-runner-setup.js';
+import { pairAutomationIdentity } from '../automation-secrets.js';
 import { parseArgs } from 'node:util';
 import { createAutomationSetupOperations, resolveAutomationFieldMappings } from '@safetech/inheriti-elements-core/node-base';
 import type {
@@ -16,14 +22,14 @@ import { pairEc2AutomationInstance } from './automation-pair-ec2.js';
 import { pairGoogleAutomationWorkload } from './automation-pair-google.js';
 import { MESSAGES } from './errors.js';
 
-const usage = `Usage: ${CLI_COMMAND} automations finish-setup --setup SETUP_ID [--project ID] [--region REGION] [--cluster NAME] ` +
-  '[--service NAME] [--job NAME] [--instance ID] [--expect-revision REVISION] [--expect-role IAM_ROLE_ARN]';
+const usage = `Usage: ${CLI_COMMAND} automations finish-setup --setup CODE_OR_ID [--details] [--on-runner|--prepare-deployment] [--project ID] [--region REGION] [--cluster NAME] ` +
+  '[--service NAME] [--job NAME] [--instance ID] [--expect-revision REVISION] [--expect-role IAM_ROLE_ARN] [--run-as-user USER -- /path/to/app ARGS...]';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const WORKLOAD_VALUE = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,511}$/;
 
 type WorkloadDetail = 'project' | 'region' | 'cluster' | 'service' | 'job' | 'instance';
 type Workload = Partial<Record<WorkloadDetail, string>>;
-type Options = Workload & { setup?: string; 'expect-revision'?: string; 'expect-role'?: string };
+type Options = Workload & { 'prepare-deployment'?: boolean; details?: boolean; 'run-as-user'?: string; setup?: string; 'on-runner'?: boolean; 'expect-revision'?: string; 'expect-role'?: string };
 
 const WORKLOAD_DETAILS: Record<ApprovedAutomationSetup['destination'], readonly WorkloadDetail[]> = {
   'github-actions': [],
@@ -47,45 +53,118 @@ export async function automationFinishSetup(
   context: CliContext, configuration: CliConfiguration, terminal: Terminal, argv: readonly string[], signal: AbortSignal,
   dependencies: { operations?: AutomationSetupOperations } = {},
 ): Promise<number> {
+  const separator = argv.indexOf('--');
+  const command = separator < 0 ? [] : argv.slice(separator + 1);
   let options: Options;
   try {
-    options = parseArgs({ args: [...argv], strict: true, options: {
-      setup: { type: 'string' }, project: { type: 'string' }, region: { type: 'string' }, cluster: { type: 'string' },
+    options = parseArgs({ args: argv.slice(0, separator < 0 ? argv.length : separator), strict: true, options: {
+      'prepare-deployment': { type: 'boolean' }, details: { type: 'boolean' }, 'run-as-user': { type: 'string' }, setup: { type: 'string' }, 'on-runner': { type: 'boolean' }, project: { type: 'string' }, region: { type: 'string' }, cluster: { type: 'string' },
       service: { type: 'string' }, job: { type: 'string' }, instance: { type: 'string' },
       'expect-revision': { type: 'string' }, 'expect-role': { type: 'string' },
     } }).values as Options;
   } catch { terminal.writeError(usage); return 1; }
-  if (!options.setup || !UUID.test(options.setup)) { terminal.writeError(usage); return 1; }
+  const code = /^([a-f0-9]{4})-([a-f0-9]{8})$/.exec(options.setup?.toLowerCase() ?? '');
+  if (!options.setup || (!UUID.test(options.setup) && !code)) { terminal.writeError(usage); return 1; }
   if (!(await context.core.getAccessToken())) { terminal.writeError('Sign in with inheriti login before finishing the setup.'); return 1; }
+  if (code && (!terminal.interactive || !context.organization!.id.toLowerCase().startsWith(code[1]!))) {
+    terminal.writeError('Use the widget code in an interactive terminal for the approved organisation.');
+    return 1;
+  }
   const operations = dependencies.operations ?? createAutomationSetupOperations({ apiUrl: configuration.apiUrl,
     organizationId: context.organization!.id, environment: configuration.environment, getBearerToken: () => context.core.getAccessToken() });
 
   let setup: ApprovedAutomationSetup;
   try { setup = await operations.getApprovedSetup(options.setup.toLowerCase()); }
   catch {
-    terminal.writeError('This setup was not found for your account in the selected organisation. Pass --organization ID, ' +
+    terminal.writeError(code ? 'Setup code unavailable or expired. Resume setup in the widget and copy the current command.' : 'This setup was not found for your account in the selected organisation. Pass --organization ID, ' +
       'or approve the setup in Inheriti® Business first.');
     return 1;
   }
   try {
+    const id = setup.setupId.toLowerCase();
+    if (!UUID.test(id) || setup.connectionId.toLowerCase() !== id ||
+        (code ? !id.startsWith(code[2]!) : id !== options.setup.toLowerCase())) throw new Error('The returned setup does not match the requested setup.');
+    const remote = options['prepare-deployment'];
+    if (setup.runnerMode && Boolean(remote) !== (setup.runnerMode === 'DEPLOYMENT'))
+      throw new Error('This command does not match the approved runner location. Copy the setup command from the widget again.');
+    if (remote && (!terminal.interactive || options['on-runner'] || setup.destination !== 'portable-runner' || setup.provider !== 'PORTABLE'))
+      throw new Error('Use --prepare-deployment only in an interactive custom runner setup without --on-runner.');
+    if (setup.destination === 'portable-runner' && !remote && !code && !options['on-runner'])
+      throw new Error('Run finish-setup on the intended runner with --on-runner. It creates a restricted signing key there if needed.');
+    if (options['on-runner'] && setup.destination !== 'portable-runner') throw new Error('--on-runner requires a portable runner setup.');
     const workload = await completeWorkload(setup, options, terminal);
-    const values = await planValues(context, setup);
-    summarize(terminal, setup, workload, values);
-    if (terminal.interactive && await promptSelect('Finish this setup?', [
+    const { values, planName } = await planValues(context, setup);
+    const deployment = await guidedDeployment(setup, terminal.interactive, signal, options['run-as-user'], command);
+    if (!deployment || signal.aborted) return 0;
+    summarize(terminal, setup, workload, values, remote);
+    let responsible = setup.responsibleMemberType === 'SERVICE' ? 'SafeKey Agent' : 'Organisation member';
+    if (setup.responsibleMemberId) {
+      const members = await operations.listMembers().catch(() => []);
+      const member = members.find(item => item.id === setup.responsibleMemberId);
+      const name = [member?.firstName, member?.lastName].filter(Boolean).join(' ');
+      if (name) responsible += ` (${name})`;
+    }
+    terminal.write(`Organisation: ${context.organization!.name}. Plan: ${planName}. Responsible: ${responsible}.`);
+    if (options.details) terminal.write(`Organisation: ${context.organization!.id}. Plan: ${setup.planId}. Responsible: ${setup.responsibleMemberId ?? setup.responsibleMemberType}.`);
+    if (!['github-actions', 'portable-runner'].includes(setup.destination) &&
+        !deployment.includes('--apply') && !deployment.includes('--install'))
+      terminal.write('Preview applies to deployment only. Confirming will still connect the identity and grant plan access.');
+    const compose = !remote && terminal.interactive && setup.destination === 'portable-runner'
+      ? await composePreview(terminal, values.map(value => value.envName), targetKeyPath(setup.connectionId)) : undefined;
+    if (compose === null || signal.aborted) return 0;
+    if (!remote && terminal.interactive && await promptSelect(setup.destination === 'portable-runner'
+      ? `Register this machine as the runner for ${setup.serviceName} in ${context.organization!.name}?`
+      : 'Finish this setup?', [
       { value: 'yes', description: 'Yes, connect the workload and give it access to the plan' },
       { value: 'no', description: 'No, stop here' },
     ], signal) !== 'yes') return 0;
 
+    if (!options.details && terminal.interactive) {
+      const original = terminal;
+      terminal = Object.create(original) as Terminal;
+      terminal.write = line => {
+        if (!/^(Connection created|Grant (created|activated|already active|already exists)): /.test(line)) original.write(line);
+      };
+    }
     const run = async (step: string, command: Promise<number>) => {
       terminal.write(`\n${step}…`);
       if (await command !== 0) throw new StepFailed(step);
     };
-    const connection = await operations.getConnection(setup.connectionId).catch(() => undefined);
-    if (setup.destination === 'github-actions') {
+    if (remote) {
+      if (!await prepareRunnerDeployment(setup, values, configuration, operations, terminal, signal)) return 0;
+      await ensurePlanAccess(operations, setup, run, context, configuration, terminal, signal);
+      terminal.write('Plan access active. Use the startup command shown on the target. Check first use in Business.');
+      return 0;
+    }
+    let runnerKeyPath: string | undefined;
+    const connection = (await operations.listConnections()).find(item => item.id === setup.connectionId);
+    if (connection && (connection.provider !== setup.provider || connection.environment !== configuration.environment ||
+        !['VERIFIED', 'PENDING_VERIFICATION'].includes(connection.status)))
+      throw new Error('The reserved connection is unavailable or does not match this deployment. Review it in Business.');
+    if (setup.destination === 'portable-runner') {
+      const keyPath = process.env.INHERITI_AUTOMATION_PRIVATE_KEY_FILE;
+      if (signal.aborted) return 0;
+      const runner = await portableRunnerSetup(setup, configuration.environment, connection, keyPath);
+      if (!connection) await run('Registering this runner', automationManage(context, configuration, terminal, signal,
+        ['create', '--id', setup.connectionId, '--name', setup.serviceName, '--provider', 'PORTABLE',
+          '--deployment-environment', configuration.environment, ...runner.flags]));
+      if (connection?.status !== 'VERIFIED') {
+        await operations.startPairing(setup.connectionId);
+        await pairAutomationIdentity(configuration.apiUrl, runner.identity);
+        terminal.write('Runner identity verified.');
+      }
+      runnerKeyPath = runner.identity.INHERITI_AUTOMATION_PRIVATE_KEY_FILE;
+    } else if (setup.destination === 'github-actions') {
       if (!connection) await run('Creating the GitHub connection', githubAutomationCreate(context, configuration, terminal,
         ['--id', setup.connectionId, ...(setup.repository ? ['--repository', setup.repository] : [])]));
+      let preview = false;
       await run('Adding the workflow and verifying GitHub', githubAutomationSetup(context, configuration, terminal,
-        ['--connection', setup.connectionId, '--plan', setup.planId, ...values.flatMap(value => ['--map', `${value.envName}=${value.selector}`]), '--apply']));
+        ['--connection', setup.connectionId, '--plan', setup.planId, ...values.flatMap(value => ['--map', `${value.envName}=${value.selector}`]), ...(terminal.interactive ? [] : ['--apply'])],
+        { onPreview: () => { preview = true; } }));
+      if (preview) {
+        terminal.write('Preview only. Run setup again to apply the workflow and grant access.');
+        return 0;
+      }
     } else {
       if (!connection) await run('Creating the connection', automationManage(context, configuration, terminal, signal,
         ['create', '--id', setup.connectionId, '--name', setup.serviceName, '--provider', setup.provider,
@@ -95,13 +174,13 @@ export async function automationFinishSetup(
     await ensurePlanAccess(operations, setup, run, context, configuration, terminal, signal);
     if (setup.destination !== 'github-actions') await run('Preparing the workload configuration', automationSetup(context, configuration, terminal,
       ['--plan', setup.planId, '--connection', setup.connectionId, ...values.flatMap(value => ['--map', `${value.envName}=${value.selector}`]),
-        ...workloadFlags(setup, workload)]));
-    terminal.write(`\nDone: ${setup.serviceName} is connected and can use ${values.length} value${values.length === 1 ? '' : 's'} from the plan. ` +
-      `Check it any time with ${CLI_COMMAND} automations status --plan ${setup.planId} --connection ${setup.connectionId}.`);
+        ...workloadFlags(setup, workload), ...deployment], runnerKeyPath, compose));
+    terminal.write(`Plan access active for ${setup.serviceName}.${compose ? '' : ' ' + nextDeploymentStep(setup.destination, deployment)}`);
+    terminal.write('Check progress in the widget. Protection is active after the workload first uses a secret.');
     return 0;
   } catch (error) {
     if (error instanceof StepFailed) {
-      terminal.writeError(`\n${error.message} did not finish. Fix the problem above and rerun ${CLI_COMMAND} automations finish-setup --setup ${setup.setupId}; finished steps are skipped.`);
+      terminal.writeError(`\n${error.message} did not finish. Fix the problem above and repeat the setup command from the widget. Finished connection and grant steps are skipped.`);
       return 1;
     }
     const message = error instanceof Error ? error.message : 'Setup failed.';
@@ -111,11 +190,11 @@ export async function automationFinishSetup(
 }
 
 async function completeWorkload(setup: ApprovedAutomationSetup, options: Options, terminal: Terminal): Promise<Workload> {
-  if (setup.destination === 'portable-runner')
-    throw new Error(`Portable runners are set up on the runner itself. Follow ${CLI_COMMAND} help automations create for the PORTABLE provider.`);
   const workload: Workload = {};
   for (const detail of WORKLOAD_DETAILS[setup.destination]) {
-    let value = options[detail] ?? setup.workload[detail];
+    if (setup.workload[detail] && options[detail] && setup.workload[detail] !== options[detail])
+      throw new Error(`${WORKLOAD_LABELS[detail]} differs from the approved setup. Review the destination in Business.`);
+    let value = setup.workload[detail] || options[detail];
     if (!value && terminal.interactive) value = (await promptText(WORKLOAD_LABELS[detail], 'Type the value · Esc cancels'))?.trim();
     if (!value) throw new Error(`${WORKLOAD_LABELS[detail]} is missing. Pass --${detail} VALUE.`);
     if (!WORKLOAD_VALUE.test(value)) throw new Error(`${WORKLOAD_LABELS[detail]} is not valid.`);
@@ -126,15 +205,17 @@ async function completeWorkload(setup: ApprovedAutomationSetup, options: Options
 
 async function planValues(context: CliContext, setup: ApprovedAutomationSetup) {
   const plan = await context.core.getPlan(setup.planId);
-  const selectors = setup.fields.flatMap(field => selectorsFor(plan.assets, field));
+  const selectors: string[] = [];
   const overrides = setup.fields.flatMap(field => {
     const own = selectorsFor(plan.assets, field);
+    if (!own.length) throw new Error('The values approved for this setup are no longer in the plan. Approve the setup again in Business.');
+    selectors.push(...own);
     return field.envName && own.length === 1 ? [{ selector: own[0]!, envName: field.envName }] : [];
   });
   try {
-    return resolveAutomationFieldMappings(plan.assets, setup.fields.length
+    return { planName: plan.name, values: resolveAutomationFieldMappings(plan.assets, setup.fields.length
       ? { onlyFields: [...new Set(selectors)], mappings: overrides }
-      : { mapAll: true });
+      : { mapAll: true }) };
   } catch {
     throw new Error('The values approved for this setup are no longer in the plan. Approve the setup again in Business.');
   }
@@ -147,11 +228,15 @@ function selectorsFor(assets: ReadonlyArray<{ id: string; code?: string; isBinar
   return names.map(name => `${asset.code ?? asset.id}.${name}`);
 }
 
-function summarize(terminal: Terminal, setup: ApprovedAutomationSetup, workload: Workload, values: { selector: string; envName: string }[]) {
+function summarize(terminal: Terminal, setup: ApprovedAutomationSetup, workload: Workload, values: { selector: string; envName: string }[], remote = false) {
   terminal.write(`Approved setup: ${setup.serviceName} (${setup.destination}).`);
   const where = Object.entries(workload).map(([key, value]) => `${key} ${value}`).join(', ');
   if (where) terminal.write(`Workload: ${where}.`);
-  if (setup.repository) terminal.write(`Repository: ${setup.repository}. Run this inside a clone of it.`);
+  if (!remote && setup.destination === 'portable-runner') {
+    terminal.write(`Runner: ${JSON.stringify(hostname())}. App folder: ${JSON.stringify(process.cwd())}.`);
+    terminal.write('Setup uses a local signing key, registers only its public key and saves inheriti-start.sh here.');
+  }
+  if (setup.repository && setup.destination === 'github-actions') terminal.write(`Repository: ${setup.repository}. Run this inside a clone of it.`);
   terminal.write(`Values: ${values.map(value => `${value.envName} ← ${value.selector}`).join(', ')}.`);
   terminal.write('Steps: connect the workload, verify its identity, give it access to the plan and prepare its configuration. No credential value is shown.');
 }
@@ -184,6 +269,8 @@ async function ensurePlanAccess(
   context: CliContext, configuration: CliConfiguration, terminal: Terminal, signal: AbortSignal,
 ): Promise<void> {
   const grant = (await operations.listGrants(setup.planId)).find(item => item.id === setup.grantId);
+  if (grant && (grant.connectionId !== setup.connectionId || (setup.responsibleMemberId && grant.responsibleMemberId !== setup.responsibleMemberId)))
+    throw new Error('The existing grant does not match the approved setup.');
   if (grant?.status === 'ACTIVE') return;
   if (!grant) await run('Giving the workload access to the plan', automationManage(context, configuration, terminal, signal,
     ['grant', 'create', '--plan', setup.planId, '--id', setup.grantId, '--connection', setup.connectionId,

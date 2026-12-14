@@ -1,15 +1,23 @@
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { ApprovedAutomationSetup, AutomationSetupOperations } from '@safetech/inheriti-elements-core/node-base';
 
 const commands = vi.hoisted(() => ({
-  githubAutomationCreate: vi.fn(async () => 0),
-  githubAutomationSetup: vi.fn(async () => 0),
-  automationManage: vi.fn(async () => 0),
-  automationSetup: vi.fn(async () => 0),
-  pairAwsAutomationService: vi.fn(async () => 0),
-  pairEc2AutomationInstance: vi.fn(async () => 0),
-  pairGoogleAutomationWorkload: vi.fn(async () => 0),
+  promptSelect: vi.fn<() => Promise<string | undefined>>(),
+  promptText: vi.fn<() => Promise<string | undefined>>(),
+  pairAutomationIdentity: vi.fn(async () => {}),
+  githubAutomationCreate: vi.fn(async (..._args: unknown[]) => 0),
+  githubAutomationSetup: vi.fn(async (..._args: unknown[]) => 0),
+  automationManage: vi.fn(async (..._args: unknown[]) => 0),
+  automationSetup: vi.fn(async (..._args: unknown[]) => 0),
+  pairAwsAutomationService: vi.fn(async (..._args: unknown[]) => 0),
+  pairEc2AutomationInstance: vi.fn(async (..._args: unknown[]) => 0),
+  pairGoogleAutomationWorkload: vi.fn(async (..._args: unknown[]) => 0),
 }));
+vi.mock('../src/render/select.js', () => ({ promptSelect: commands.promptSelect, promptText: commands.promptText }));
+vi.mock('../src/automation-secrets.js', () => ({ pairAutomationIdentity: commands.pairAutomationIdentity }));
 vi.mock('../src/commands/github-automation-setup.js', () => ({
   githubAutomationCreate: commands.githubAutomationCreate, githubAutomationSetup: commands.githubAutomationSetup,
 }));
@@ -38,26 +46,86 @@ const assets = [
   { id: 'unused', code: 'unused', fieldNames: ['token'] },
 ];
 
-function fixture(approved: ApprovedAutomationSetup, state: { connectionStatus?: string; grantStatus?: string } = {}) {
+function fixture(approved: ApprovedAutomationSetup, state: { connectionStatus?: string; grantStatus?: string; interactive?: boolean } = {}) {
   Object.values(commands).forEach(command => command.mockClear());
   const output: string[] = [];
   const errors: string[] = [];
   const operations = {
     getApprovedSetup: vi.fn(async () => approved),
-    getConnection: vi.fn(async () => {
-      if (!state.connectionStatus) throw new Error('automation_setup_permission_denied');
-      return { id: setupId, status: state.connectionStatus };
-    }),
-    listGrants: vi.fn(async () => state.grantStatus ? [{ id: grantId, status: state.grantStatus }] : []),
+    listMembers: async () => [{ id: 'agent-1', firstName: 'Payments agent' }],
+    listConnections: vi.fn(async () => state.connectionStatus ? [{ id: setupId, provider: approved.provider, environment: 'TEST', status: state.connectionStatus }] : []),
+    startPairing: vi.fn(async () => ({})),
+    listGrants: vi.fn(async () => state.grantStatus ? [{ id: grantId, connectionId: approved.connectionId, responsibleMemberId: approved.responsibleMemberId, status: state.grantStatus }] : []),
   } as unknown as AutomationSetupOperations;
-  const context = { organization: { id: 'org' }, core: { getAccessToken: async () => 'token', getPlan: async () => ({ assets }) } };
-  const terminal = { interactive: false, write: (line: string) => output.push(line), writeError: (line: string) => errors.push(line) };
+  const context = { organization: { id: 'abcd-org', name: 'Acme' }, core: { getAccessToken: async () => 'token', getPlan: async () => ({ assets, name: 'Payments' }) } };
+  const terminal = { interactive: !!state.interactive, write: (line: string) => output.push(line), writeError: (line: string) => errors.push(line) };
   const run = (argv: string[]) => automationFinishSetup(context as never, { environment: 'TEST', apiUrl: 'https://api.example' } as never,
     terminal as never, argv, new AbortController().signal, { operations });
   return { run, output, errors };
 }
 
 describe('automations finish-setup', () => {
+  it.each([
+    ['aws-ecs', 'AWS', { region: 'eu-west-1', cluster: 'payments', service: 'api' }, commands.pairAwsAutomationService],
+    ['google-cloud-run-service', 'GOOGLE_CLOUD', { project: 'acme', region: 'europe-west1', service: 'api' }, commands.pairGoogleAutomationWorkload],
+  ] as const)('uses the approved target for %s', async (destination, provider, workload, pair) => {
+    const { run } = fixture({ ...settlementJob, destination, provider, workload });
+    expect(await run(['--setup', setupId])).toBe(0);
+    expect(pair).toHaveBeenCalledOnce();
+    expect(commands.automationSetup).toHaveBeenCalledOnce();
+    for (const value of Object.values(workload)) expect(pair.mock.calls[0]?.[3]).toContain(value);
+  });
+
+  it('requires EC2 service details before changing access and forwards the complete command', async () => {
+    const { run, output } = fixture({ ...settlementJob, destination: 'aws-ec2', provider: 'AWS',
+      workload: { region: 'eu-west-1', instance: 'i-12345678' } });
+    expect(await run(['--setup', setupId])).toBe(1);
+    expect(await run(['--setup', setupId, '--run-as-user', 'root', '--', '/bin/app'])).toBe(1);
+    expect(commands.automationManage).not.toHaveBeenCalled();
+    const args = ['--run-as-user', 'payments', '--', '/usr/bin/node', '/srv/app.js'];
+    expect(await run(['--setup', setupId, ...args])).toBe(0);
+    expect(commands.pairEc2AutomationInstance).toHaveBeenCalledOnce();
+    expect((commands.automationSetup.mock.calls[0]?.[3] as string[]).slice(-11)).toEqual([
+      '--region', 'eu-west-1', '--instance', 'i-12345678', '--service-name', 'settlement-worker', ...args]);
+    expect(output.join(' ')).toContain('Preview only');
+  });
+
+  it('requires explicit runner selection, pairs the reserved identity and protects the key', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'inheriti-test-runner-'));
+    vi.stubEnv('INHERITI_ELEMENTS_STATE_DIR', directory);
+    vi.stubEnv('INHERITI_AUTOMATION_PRIVATE_KEY_FILE', undefined);
+    try {
+      const { run, output } = fixture({ ...settlementJob, destination: 'portable-runner', provider: 'PORTABLE', workload: {} });
+      expect(await run(['--setup', setupId])).toBe(1);
+      expect(commands.automationManage).not.toHaveBeenCalled();
+      expect(await run(['--setup', setupId, '--on-runner'])).toBe(0);
+      const path = join(directory, 'runners', setupId + '.pem');
+      expect((await stat(path)).mode & 0o777).toBe(0o600);
+      expect(commands.pairAutomationIdentity).toHaveBeenCalledWith('https://api.example', expect.objectContaining({
+        INHERITI_AUTOMATION_CONNECTION_ID: setupId, INHERITI_AUTOMATION_PRIVATE_KEY_FILE: path,
+      }));
+      expect(output.join(' ')).not.toContain('PRIVATE KEY');
+      expect(commands.automationSetup.mock.calls[0]?.[4]).toBe(path);
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('stops before granting access if one approved field disappeared', async () => {
+    const { run, errors } = fixture({ ...settlementJob, fields: [{ asset: 'ledger' }, { asset: 'stripe', field: 'deleted' }] });
+    expect(await run(['--setup', setupId, '--project', 'acme'])).toBe(1);
+    expect(errors.join(' ')).toContain('no longer in the plan');
+    expect(commands.automationManage).not.toHaveBeenCalled();
+  });
+
+  it('does not overwrite an approved target with a command-line override', async () => {
+    const { run, errors } = fixture(settlementJob);
+    expect(await run(['--setup', setupId, '--project', 'acme', '--region', 'us-east1'])).toBe(1);
+    expect(errors.join(' ')).toContain('differs from the approved setup');
+    expect(commands.automationManage).not.toHaveBeenCalled();
+  });
+
   it('asks for a workload detail nobody provided instead of guessing it', async () => {
     const { run, errors } = fixture(settlementJob);
 
@@ -102,12 +170,94 @@ describe('automations finish-setup', () => {
     expect(commands.automationSetup).not.toHaveBeenCalled();
   });
 
+  it('does not grant plan access when GitHub review ends at preview', async () => {
+    const { run, output } = fixture({ ...settlementJob, provider: 'GITHUB', destination: 'github-actions',
+      repository: 'acme/payments', workload: {} }, { interactive: true });
+    commands.promptSelect.mockResolvedValueOnce('yes');
+    commands.githubAutomationSetup.mockImplementationOnce(async (...args) => {
+      (args[4] as { onPreview: () => void }).onPreview();
+      return 0;
+    });
+    expect(await run(['--setup', setupId])).toBe(0);
+    expect(commands.githubAutomationSetup.mock.calls[0]?.[3]).not.toContain('--apply');
+    expect(commands.automationManage).not.toHaveBeenCalled();
+    expect(output.join(' ')).toContain('Preview only');
+  });
+
+  it('checks the widget code and confirms the intended machine once before pairing', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'inheriti-test-widget-'));
+    vi.stubEnv('INHERITI_ELEMENTS_STATE_DIR', directory);
+    vi.stubEnv('INHERITI_AUTOMATION_PRIVATE_KEY_FILE', undefined);
+    try {
+      const { run, output } = fixture({ ...settlementJob, provider: 'PORTABLE', destination: 'portable-runner',
+        workload: {} }, { interactive: true });
+      expect(await run(['--setup', 'FFFF-3A37E640'])).toBe(1);
+      expect(await run(['--setup', 'ABCD-FFFFFFFF'])).toBe(1);
+      expect(commands.promptSelect).not.toHaveBeenCalled();
+      expect(commands.automationManage).not.toHaveBeenCalled();
+      commands.promptSelect.mockResolvedValueOnce('yes');
+      expect(await run(['--setup', 'ABCD-3A37E640'])).toBe(0);
+      expect(commands.promptSelect).toHaveBeenCalledOnce();
+      expect(commands.pairAutomationIdentity).toHaveBeenCalledOnce();
+      expect(output.join(' ')).toContain('Acme. Plan: Payments. Responsible: SafeKey Agent (Payments agent)');
+      expect(output.join(' ')).toContain(process.cwd());
+      expect(output.join(' ')).not.toContain(setupId);
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('stops before registering a runner when the user declines the machine confirmation', async () => {
+    vi.stubEnv('INHERITI_AUTOMATION_PRIVATE_KEY_FILE', undefined);
+    try {
+      const { run } = fixture({ ...settlementJob, provider: 'PORTABLE', destination: 'portable-runner',
+        workload: {} }, { interactive: true });
+      commands.promptSelect.mockResolvedValueOnce(undefined);
+      expect(await run(['--setup', 'ABCD-3A37E640'])).toBe(0);
+      expect(commands.promptSelect).toHaveBeenCalledTimes(1);
+      expect(commands.automationManage).not.toHaveBeenCalled();
+      expect(commands.pairAutomationIdentity).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('stops with the rerun command when a step fails', async () => {
     const { run, errors } = fixture(settlementJob);
     commands.pairGoogleAutomationWorkload.mockResolvedValueOnce(1);
 
     expect(await run(['--setup', setupId, '--project', 'acme-payments'])).toBe(1);
-    expect(errors.join('\n')).toContain(`automations finish-setup --setup ${setupId}`);
+    expect(errors.join('\n')).toContain('repeat the setup command');
     expect(commands.automationManage).toHaveBeenCalledOnce();
   });
+});
+
+it('does not register this machine or grant access when the deployment preview is cancelled', async () => {
+  const { run, output } = fixture({ ...settlementJob, destination: 'portable-runner', provider: 'PORTABLE',
+    workload: {} }, { interactive: true });
+  commands.promptSelect.mockResolvedValueOnce('no');
+  expect(await run(['--setup', 'ABCD-3A37E640', '--prepare-deployment'])).toBe(0);
+  expect(output.join(' ')).toContain('inheriti-runner.json');
+  expect(output.join(' ')).not.toContain('Runner:');
+  expect(commands.automationManage).not.toHaveBeenCalled();
+  expect(commands.automationSetup).not.toHaveBeenCalled();
+  expect(commands.pairAutomationIdentity).not.toHaveBeenCalled();
+  expect(await run(['--setup', setupId, '--prepare-deployment', '--on-runner'])).toBe(1);
+});
+
+it('rejects deployment preparation for cloud providers', async () => {
+  const { run } = fixture(settlementJob, { interactive: true });
+  expect(await run(['--setup', setupId, '--prepare-deployment'])).toBe(1);
+  expect(commands.promptSelect).not.toHaveBeenCalled();
+  expect(commands.automationManage).not.toHaveBeenCalled();
+});
+
+it.each(['LOCAL', 'DEPLOYMENT'] as const)('rejects a command that contradicts the approved %s mode', async runnerMode => {
+  const { run } = fixture({ ...settlementJob, provider: 'PORTABLE', destination: 'portable-runner', runnerMode, workload: {} }, { interactive: true });
+  const argv = ['--setup', 'ABCD-3A37E640'];
+  if (runnerMode === 'LOCAL') argv.push('--prepare-deployment');
+  expect(await run(argv)).toBe(1);
+  expect(commands.promptSelect).not.toHaveBeenCalled();
+  expect(commands.automationManage).not.toHaveBeenCalled();
 });

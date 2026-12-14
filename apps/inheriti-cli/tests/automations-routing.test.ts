@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
+const finish = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => 0));
+vi.mock('../src/commands/automation-finish-setup.js', () => ({ automationFinishSetup: finish }));
+
 const { manage, metadata, publish, selectedOrganization, context, setup } = vi.hoisted(() => ({
   setup: vi.fn(async () => 0), manage: vi.fn(async () => 0), metadata: vi.fn(async () => 0),
   publish: vi.fn(async () => 0),
@@ -130,4 +133,23 @@ it.each([
     return;
   }
   expect(manage).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.any(AbortSignal), args);
+});
+
+it('routes the widget shortcut with its organisation and requires an interactive terminal', async () => {
+  const args = ['setup', 'setup-id', '--organization', 'org-1', '--on-runner'];
+  expect((await run('local', args, false)).code).toBe(1);
+  expect(finish).not.toHaveBeenCalled();
+  expect((await run('local', args)).code).toBe(0);
+  expect(finish.mock.calls[0]?.[3]).toEqual(['--setup', 'setup-id', '--on-runner']);
+  expect(selectedOrganization).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(), 'org-1');
+});
+
+it('routes the remote setup command and never requires an operator session for enrollment', async () => {
+  expect((await run('dev', ['setup', 'ABCD-3A37E640', '--prepare-deployment'])).code).toBe(0);
+  expect(finish.mock.calls[0]?.[3]).toEqual(['--setup', 'ABCD-3A37E640', '--prepare-deployment']);
+  context.mockClear();
+  const { code, output } = await run('dev', ['setup', '--enroll'], false);
+  expect(code).toBe(1);
+  expect(output.writeError).toHaveBeenCalledWith(expect.stringContaining('interactive Business CLI'));
+  expect(context).not.toHaveBeenCalled();
 });

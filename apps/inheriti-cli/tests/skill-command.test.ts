@@ -94,3 +94,28 @@ it('does not write preferences through a linked configuration directory', async 
   expect(await installSkill(f.packageRoot, f.env, f.terminal, ['--target', 'codex'])).toBe(1);
   await expect(readFile(join(other, 'skill-install.json'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
+
+it('remembers an explicit skip across commands and allows later manual installation', async () => {
+  const f = await fixture();
+  const terminal = { ...f.terminal, interactive: true };
+  expect(await installSkill(f.packageRoot, f.env, terminal, [], true)).toBe(0);
+  expect(prompts.select).not.toHaveBeenCalled();
+  prompts.select.mockResolvedValueOnce('skip');
+  expect(await installSkill(f.packageRoot, f.env, terminal, [])).toBe(0);
+  expect(await readSkillChoice(f.env)).toEqual({ agent: 'skip' });
+  expect(await installSkill(f.packageRoot, f.env, terminal, [], true)).toBe(0);
+  expect(prompts.select).toHaveBeenCalledOnce();
+  expect(f.lines).toEqual([]);
+  await expect(readFile(join(f.root, '.codex', 'skills', 'inheriti-cli', 'SKILL.md'))).rejects.toMatchObject({ code: 'ENOENT' });
+  prompts.select.mockResolvedValueOnce('codex');
+  expect(await installSkill(f.packageRoot, f.env, terminal, [])).toBe(0);
+  expect(await readSkillChoice(f.env)).toEqual({ agent: 'codex' });
+  expect(await readFile(join(f.root, '.codex', 'skills', 'inheriti-cli', 'SKILL.md'), 'utf8')).toBe('# Skill\n');
+});
+
+it('does not save a decision when the first prompt is dismissed', async () => {
+  const f = await fixture();
+  prompts.select.mockResolvedValueOnce(undefined);
+  expect(await installSkill(f.packageRoot, f.env, { ...f.terminal, interactive: true }, [], true)).toBe(0);
+  expect(await readSkillChoice(f.env)).toBeUndefined();
+});

@@ -1,0 +1,5 @@
+*
+!runner.js
+!package.json
+!Dockerfile
+!ssdp-v2.node-worker.js

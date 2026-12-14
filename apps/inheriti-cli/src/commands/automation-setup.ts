@@ -1,3 +1,5 @@
+import { saveComposeDeployment, type ComposePlan } from './runner-compose.js';
+import { saveRunnerLauncher } from './portable-runner-setup.js';
 import { CLI_COMMAND } from '../install-identity.js';
 import {
   createAutomationSetupOperations,
@@ -81,6 +83,8 @@ export async function automationSetup(
   configuration: CliConfiguration,
   terminal: Terminal,
   argv: readonly string[],
+  runnerKeyPath?: string,
+  compose?: ComposePlan,
 ): Promise<number> {
   if (argv[0] === 'github') return githubAutomationSetup(context, configuration, terminal, argv.slice(1));
   const separator = argv.indexOf('--');
@@ -178,6 +182,15 @@ export async function automationSetup(
       '--task-definition', '--container', '--script-path', '--save', '--apply', '--install', '--replace', '--image', '--cli-path', '--expect-revision'].some(key => options[key])) {
       terminal.writeError(usage);
       return 1;
+    }
+    if (compose) {
+      await saveComposeDeployment(compose, bundle.script, terminal);
+      return 0;
+    }
+    if (runnerKeyPath) {
+      await saveRunnerLauncher(bundle.script, runnerKeyPath);
+      terminal.write('Saved ./inheriti-start.sh. Keep this launcher on this runner.');
+      return 0;
     }
     printManualSummary();
     terminal.write('--- Launcher script (save as an executable file) ---');

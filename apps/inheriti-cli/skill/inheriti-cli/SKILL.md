@@ -5,6 +5,8 @@ description: Use the Inheriti® CLI to find, create, inspect, reveal, download, 
 
 # Inheriti® CLI
 
+Skill installation is optional. Regular commands never prompt for installation. Use a widget setup code only while its session is active. Run `inheriti skill install` only when the user wants to opt in.
+
 Turn the user's requested outcome into the smallest supported CLI workflow. Check `inheriti version` and `inheriti help` for the installed build; commands vary by Business deployment and feature flags. Read only the reference for the task at hand. The CLI handles sign-in, governance, custody, and progress; the agent supplies non-secret context and interprets safe status.
 
 In user-facing text, use **Inheriti®**, **Inheriti® Business**, **Inheriti® CLI**, and **Inheriti® MCP** when naming those products. Preserve technical literals such as `inheriti`, package names, flags, paths, and URLs exactly.

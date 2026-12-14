@@ -40,3 +40,13 @@ it('clears a stale choice and allows the sole current organization', async () =>
   expect(Object.values(JSON.parse(readFileSync(resolve(home, 'organizations.json'), 'utf8')))).toEqual([]);
   await expect(selectedOrganization(context('alice', []), configuration, path, terminal)).rejects.toThrow('organization_required');
 });
+
+it('resolves only unambiguous widget scopes without selecting another organisation', async () => {
+  const one = { id: 'abcd-one', name: 'Acme' };
+  const two = { id: 'abcd-two', name: 'Partner' };
+  const resolveCode = (available: typeof items) =>
+    selectedOrganization(context('widget', available), configuration, path, terminal, { prefix: 'abcd' });
+  await expect(resolveCode([one])).resolves.toEqual(one);
+  await expect(resolveCode([one, two])).rejects.toThrow('organization_selection_required');
+  await expect(resolveCode(items)).rejects.toThrow('organization_selection_required');
+});

@@ -11,7 +11,7 @@ type Transport = typeof fetch;
 abstract class AutomationIdentity {
   abstract complete(environment: Environment): boolean;
   abstract proof(connectionId: string, audience: string | undefined, environment: Environment,
-    transport: Transport, jobRequest: JobRequest): Promise<string>;
+    transport: Transport, jobRequest: JobRequest, pairingChallenge?: string): Promise<string>;
   validate(connectionId: string | undefined, audience: string | undefined, environment: Environment): void {
     if (!connectionId || (this.needsAudience && !audience)) throw new Error('automation_configuration_required');
     this.validateProvider(connectionId, audience, environment);
@@ -90,6 +90,29 @@ class AwsIdentity extends AutomationIdentity {
   }
 }
 
+export async function readPortableKey(path: string) {
+  if (process.platform === 'win32') throw new Error('automation_portable_key_permissions_unavailable');
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => {
+    throw new Error('automation_portable_key_missing');
+  });
+  let bytes: Buffer | undefined;
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 4096 ||
+        (stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.())
+      throw new Error('automation_portable_key_permissions_invalid');
+    bytes = await file.readFile();
+    const key = createPrivateKey(bytes);
+    if (key.asymmetricKeyType !== 'ed25519' ||
+        key.export({ type: 'pkcs8', format: 'pem' }).toString() !== bytes.toString())
+      throw new Error('automation_portable_key_invalid');
+    return key;
+  } finally {
+    bytes?.fill(0);
+    await file.close();
+  }
+}
+
 class PortableIdentity extends AutomationIdentity {
   protected override get needsAudience(): boolean { return false; }
   complete(environment: Environment): boolean {
@@ -100,36 +123,21 @@ class PortableIdentity extends AutomationIdentity {
     if (!this.complete(environment) || (audience && audience !== AutomationProviderValue.from('PORTABLE').expectedAudience(connectionId)))
       throw new Error('automation_portable_configuration_required');
   }
-  async proof(connectionId: string, _audience: string | undefined, environment: Environment): Promise<string> {
-    if (process.platform === 'win32') throw new Error('automation_portable_key_permissions_unavailable');
-    const path = environment.INHERITI_AUTOMATION_PRIVATE_KEY_FILE!;
-    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-    let bytes: Buffer | undefined;
-    try {
-      const stat = await file.stat();
-      if (!stat.isFile() || stat.nlink !== 1 || stat.size > 4096 ||
-          (stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.())
-        throw new Error('automation_portable_key_permissions_invalid');
-      bytes = await file.readFile();
-      const key = createPrivateKey(bytes);
-      if (key.asymmetricKeyType !== 'ed25519' ||
-          key.export({ type: 'pkcs8', format: 'pem' }).toString() !== bytes.toString())
-        throw new Error('automation_portable_key_invalid');
-      const now = Math.floor(Date.now() / 1000);
-      const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT', kid: environment.INHERITI_AUTOMATION_KEY_ID })).toString('base64url');
-      const claims = Buffer.from(JSON.stringify({
-        iss: 'urn:inheriti:automation:portable',
-        aud: AutomationProviderValue.from('PORTABLE').expectedAudience(connectionId),
-        sub: environment.INHERITI_AUTOMATION_RUNNER_SUBJECT,
-        environment: environment.INHERITI_AUTOMATION_ENVIRONMENT,
-        jti: randomBytes(24).toString('base64url'), iat: now, exp: now + 120,
-      })).toString('base64url');
-      const signed = `${header}.${claims}`;
-      return `${signed}.${sign(null, Buffer.from(signed), key).toString('base64url')}`;
-    } finally {
-      bytes?.fill(0);
-      await file.close();
-    }
+  async proof(connectionId: string, _audience: string | undefined, environment: Environment,
+    _transport: Transport, _jobRequest: JobRequest, pairingChallenge?: string): Promise<string> {
+    const key = await readPortableKey(environment.INHERITI_AUTOMATION_PRIVATE_KEY_FILE!);
+    const now = Math.floor(Date.now() / 1000);
+    const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT', kid: environment.INHERITI_AUTOMATION_KEY_ID })).toString('base64url');
+    const claims = Buffer.from(JSON.stringify({
+      iss: 'urn:inheriti:automation:portable',
+      aud: AutomationProviderValue.from('PORTABLE').expectedAudience(connectionId),
+      sub: environment.INHERITI_AUTOMATION_RUNNER_SUBJECT,
+      environment: environment.INHERITI_AUTOMATION_ENVIRONMENT,
+      ...(pairingChallenge && { pairingChallenge }),
+      jti: randomBytes(24).toString('base64url'), iat: now, exp: now + 120,
+    })).toString('base64url');
+    const signed = `${header}.${claims}`;
+    return `${signed}.${sign(null, Buffer.from(signed), key).toString('base64url')}`;
   }
 }
 

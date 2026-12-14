@@ -1,18 +1,16 @@
-import { chmod, cp, rm } from 'node:fs/promises';
+import { buildCliBundles } from './build-cli-bundles.mjs';
+import { writeBuildDeployment } from './build-deployment.mjs';
+import { cp, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { build } from 'esbuild';
-import { optionalToastPlugin } from './optional-toast-plugin.mjs';
-import { optionalDevtoolsPlugin } from './optional-devtools-plugin.mjs';
 import { packageDirectory } from './package-directory.mjs';
-import { buildDefines, writeBuildDeployment } from './build-deployment.mjs';
 import { buildNativeWindow } from './build-native-window.mjs';
 import { readSafeKeyAgentSdkPin, buildSafeKeyAgentStarter } from './build-safekey-agent-starter.mjs';
 
 /**
- * Builds the CLI as one ESM entry point with declared native and Google Cloud dependencies.
+ * Bundles the operator CLI and a standalone portable workload runtime.
  *
  * `tsc` alone emitted a `dist` whose imports still resolved through the workspace's `node_modules`,
  * so the packed tarball only ran on a machine that already had this checkout — the two SDKs were
@@ -31,28 +29,7 @@ const typecheck = spawnSync(process.execPath,
   { cwd: root, stdio: 'inherit' });
 if (typecheck.status !== 0) process.exit(typecheck.status ?? 1);
 
-// `src/main.ts` carries the shebang; esbuild hoists it to the top of the bundle.
-const entry = resolve(output, 'main.js');
-await build({
-  entryPoints: [resolve(root, 'src/main.ts')],
-  outfile: entry,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
-  target: 'node22',
-  sourcemap: true,
-  logLevel: 'info',
-  plugins: [optionalToastPlugin, optionalDevtoolsPlugin],
-  external: ['@napi-rs/keyring', '@google-cloud/secret-manager'],
-  alias: { react: resolve(root, 'node_modules/react') },
-  define: buildDefines(),
-  // Some transitive dependencies are still CommonJS, and esbuild's ESM output has no `require` to
-  // hand them — without this shim the bundle dies on its first `require('fs')`.
-  banner: {
-    js: "import { createRequire as __nodeCreateRequire } from 'node:module';\nconst require = __nodeCreateRequire(import.meta.url);",
-  },
-});
-await chmod(entry, 0o755);
+await buildCliBundles(root, output);
 await cp(resolve(root, 'src/assets'), resolve(output, 'assets'), { recursive: true });
 await cp(resolve(root, '../../packages/core/assets/fontawesome6-solid.ttf'), resolve(output, 'assets/font-icons.ttf'));
 await cp(resolve(root, '../../packages/core/assets/FONT-AWESOME-LICENSE.txt'), resolve(output, 'assets/FONT-AWESOME-LICENSE.txt'));

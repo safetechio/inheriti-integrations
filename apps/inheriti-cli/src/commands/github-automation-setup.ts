@@ -74,7 +74,7 @@ async function api(run: Gh, path: string, method?: string, body?: unknown): Prom
 
 export async function githubAutomationSetup(
   context: CliContext, configuration: CliConfiguration, terminal: Terminal, argv: readonly string[],
-  dependencies: { run?: Gh; operations?: AutomationSetupOperations; wait?: (ms: number) => Promise<void>; select?: typeof promptSelect } = {},
+  dependencies: { run?: Gh; operations?: AutomationSetupOperations; wait?: (ms: number) => Promise<void>; select?: typeof promptSelect; onPreview?: () => void } = {},
 ): Promise<number> {
   let options: { plan?: string; connection?: string; apply?: boolean; retry?: boolean; 'map-all'?: boolean; only?: string[]; map?: string[] };
   try {
@@ -157,7 +157,10 @@ export async function githubAutomationSetup(
     terminal.write('Apply may commit to the default branch and, if identity is pending, dispatch the pairing job. A commit can trigger existing push workflows. Protected usage is not dispatched.');
     if (!options.apply && (!terminal.interactive || await select('Apply this GitHub workflow setup?', [
       { value: 'no', description: 'No, preview only' }, { value: 'yes', description: 'Commit workflow and pair identity' },
-    ]) !== 'yes')) return 0;
+    ]) !== 'yes')) {
+      dependencies.onPreview?.();
+      return 0;
+    }
     const prepare = async () => {
       if (devArtifact) {
         const signedUrl = await uploadGithubDevArtifact(devArtifact);

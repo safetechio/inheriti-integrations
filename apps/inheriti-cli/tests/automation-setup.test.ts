@@ -360,3 +360,31 @@ it('shows an interactive preview and defaults to cancellation before applying', 
   expect(await automationSetup(context as never, configuration as never, output, applyArgs)).toBe(0);
   expect(applyEcsAutomation).toHaveBeenCalledTimes(1);
 });
+
+it('passes the guided EC2 answers through the real setup parser without installing during preview', async () => {
+  const { guidedDeployment } = await import('../src/commands/guided-deployment.js');
+  const { promptSelect, promptText } = await import('../src/render/select.js');
+  vi.mocked(promptText).mockResolvedValueOnce('payments').mockResolvedValueOnce('/usr/bin/node /srv/app.js');
+  vi.mocked(promptSelect).mockResolvedValueOnce('preview');
+  const flags = await guidedDeployment({ destination: 'aws-ec2', serviceName: 'payments' }, true, new AbortController().signal, undefined, []);
+  const output = { ...terminal(), interactive: true };
+  expect(await automationSetup(context as never, configuration as never, output, [
+    ...args.slice(0, 4), '--map', 'APP_SECRET=asset.password', '--region', 'us-east-1', '--instance', 'i-123', ...flags!,
+  ])).toBe(0);
+  expect(prepareEc2AutomationService).toHaveBeenCalledWith(expect.objectContaining({
+    serviceName: 'payments', runAsUser: 'payments', applicationCommand: ['/usr/bin/node', '/srv/app.js'],
+  }));
+  expect(installEc2AutomationService).not.toHaveBeenCalled();
+});
+
+it('requires final confirmation for a guided container update', async () => {
+  const { guidedDeployment } = await import('../src/commands/guided-deployment.js');
+  const { promptSelect, promptText } = await import('../src/render/select.js');
+  vi.mocked(promptSelect).mockResolvedValueOnce('apply').mockResolvedValueOnce('cancel');
+  vi.mocked(promptText).mockResolvedValueOnce('registry.example/payments:latest');
+  const flags = await guidedDeployment({ destination: 'aws-ecs', serviceName: 'worker' }, true, new AbortController().signal, undefined, []);
+  expect(await automationSetup(context as never, configuration as never, { ...terminal(), interactive: true },
+    [...args.slice(0, -2), ...flags!])).toBe(1);
+  expect(promptSelect).toHaveBeenLastCalledWith('Apply this cloud workload update?', expect.any(Array));
+  expect(applyEcsAutomation).not.toHaveBeenCalled();
+});

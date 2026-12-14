@@ -8,14 +8,14 @@ import type { Terminal } from '../output.js';
 import { promptSelect, promptText } from '../render/select.js';
 import { reconcileCliSkill } from '../skill-install.js';
 
-type Choice = { agent: 'codex' | 'claude' } | { agent: 'all' } | { agent: 'custom'; directory: string };
+type Choice = { agent: 'skip' } | { agent: 'codex' | 'claude' } | { agent: 'all' } | { agent: 'custom'; directory: string };
 type Preferences = { schema: 1; choice: Choice };
 const choices = [
   { value: 'codex', label: 'Codex', description: 'Install in Codex skills' },
   { value: 'claude', label: 'Claude Code', description: 'Install in Claude Code skills' },
   { value: 'all', label: 'Both', description: 'Install in Codex and Claude Code' },
   { value: 'custom', label: 'Other skills folder', description: 'Choose an absolute directory' },
-  { value: 'skip', label: 'Skip', description: 'Leave the skill uninstalled' },
+  { value: 'skip', label: 'Skip', description: 'Do not ask again on this CLI profile' },
 ] as const;
 const code = (error: unknown) => (error as NodeJS.ErrnoException)?.code;
 const preferencePath = (env: Readonly<Record<string, string | undefined>>) => join(dirname(defaultConfigurationPath(env)), 'skill-install.json');
@@ -25,7 +25,7 @@ function validChoice(value: unknown): value is Choice {
   const entry = value as Record<string, unknown>;
   const keys = Object.keys(entry);
   if (entry.agent === 'custom') return keys.length === 2 && typeof entry.directory === 'string' && isAbsolute(entry.directory);
-  return keys.length === 1 && (entry.agent === 'codex' || entry.agent === 'claude' || entry.agent === 'all');
+  return keys.length === 1 && (entry.agent === 'skip' || entry.agent === 'codex' || entry.agent === 'claude' || entry.agent === 'all');
 }
 async function safeDirectory(path: string, create: boolean): Promise<boolean> {
   try {
@@ -90,7 +90,16 @@ export async function installSkill(packageRoot: string, env: Readonly<Record<str
     if (args.length) choice = parseChoice(args, home);
     else if (terminal.interactive && !env.CI && owner(env)) {
       const selected = await promptSelect('Install the Inheriti CLI skill for', choices);
-      if (!selected || selected === 'skip') return 0;
+      if (!selected) return 0;
+      if (selected === 'skip') {
+        try {
+          if (!await readSkillChoice(env)) await saveSkillChoice(env, { agent: 'skip' });
+        } catch (error) {
+          terminal.writeError(`Could not save the skill preference: ${(error as Error).message}`);
+          return 1;
+        }
+        return 0;
+      }
       if (selected === 'custom') {
         const entered = await promptText('Absolute skills directory', 'Enter an absolute folder path · Esc cancels');
         if (entered === undefined) return 0;
@@ -100,11 +109,8 @@ export async function installSkill(packageRoot: string, env: Readonly<Record<str
     if (!choice || (args.length && !parseChoice(args, home))) {
       terminal.writeError(`Usage: ${CLI_COMMAND} skill install [--target codex|claude|all | --directory ABSOLUTE_PATH]`); return 1;
     }
-  } else if (!choice) {
-    if (terminal.interactive && !env.CI && owner(env)) return installSkill(packageRoot, env, terminal, []);
-    return 0;
   }
-  if (!choice) return 0;
+  if (!choice || choice.agent === 'skip') return 0;
   const selectedChoice = choice;
   const targets = selectedChoice.agent === 'all' ? ['codex', 'claude'] as const : [selectedChoice.agent] as const;
   const customOptions = selectedChoice.agent === 'custom' ? { agent: 'custom' as const, skillsDirectory: selectedChoice.directory } : undefined;

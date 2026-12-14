@@ -295,3 +295,17 @@ it('reports maintenance for automation management without replaying a grant muta
   await expect(operations.listConnections()).resolves.toEqual([]);
   expect(fetchImpl).toHaveBeenCalledTimes(2);
 });
+
+it('advertises the pairing contract and rejects incompatible setup modes', async () => {
+  const result = { setupId: id, connectionId: id, grantId: org, planId: org, serviceName: 'payments', credentialLabel: 'API',
+    status: 'AWAITING_DEPLOYMENT', responsibleMemberType: 'SERVICE', fields: [], workload: {},
+    provider: 'PORTABLE', destination: 'portable-runner', runnerMode: 'DEPLOYMENT' };
+  const operations = createAutomationSetupOperations({ apiUrl: 'http://localhost:3400/integrations/', organizationId: org,
+    environment: 'TEST', getBearerToken: async () => 'test', fetchImpl: async url => {
+      expect(new URL(String(url)).searchParams.get('runnerEnrollment')).toBe('challenge-v1');
+      return Response.json({ ok: true, result });
+    } });
+  await expect(operations.getApprovedSetup(id)).resolves.toMatchObject({ runnerMode: 'DEPLOYMENT' });
+  result.runnerMode = 'unknown';
+  await expect(operations.getApprovedSetup(id)).rejects.toThrow('Invalid Business API response');
+});

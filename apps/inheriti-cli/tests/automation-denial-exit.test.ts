@@ -25,3 +25,8 @@ it('returns a non-restarting status only for explicit automation denial', async 
   withAutomationSecrets.mockRejectedValueOnce(new Error('network failed'));
   expect(await run(argv, environment, output)).toBe(1);
 });
+
+it.each([[7, 7], [77, 1], [256, 1]])('propagates portable child exit %i while reserving 77 for denial', async (exitCode, expected) => {
+  withAutomationSecrets.mockRejectedValueOnce(Object.assign(new Error('child_command_failed'), { code: 'child_command_failed', exitCode }));
+  expect(await run(argv, { INHERITI_AUTOMATION_PROVIDER: 'PORTABLE' }, terminal())).toBe(expected);
+});

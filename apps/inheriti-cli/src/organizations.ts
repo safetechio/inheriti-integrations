@@ -55,7 +55,7 @@ export async function organizationCommand(
 
 export async function selectedOrganization(
   context: CliContext, configuration: CliConfiguration, configurationPath: string,
-  terminal: Terminal, override?: string,
+  terminal: Terminal, override?: string | { prefix: string },
 ): Promise<BusinessOrganization> {
   const path = resolve(dirname(configurationPath), 'organizations.json');
   const key = await preferenceKey(context, configuration);
@@ -63,6 +63,11 @@ export async function selectedOrganization(
   const selections = await readOrganizationPreferences(path);
   const saved = selections[key];
   if (saved && !items.some(({ id }) => id === saved)) { delete selections[key]; await saveOrganizationPreferences(path, selections); }
+  if (typeof override === 'object') {
+    const matches = items.filter(item => item.id.toLowerCase().startsWith(override.prefix));
+    if (matches.length !== 1) throw new OrganizationChoiceRequired('organization_selection_required', matches);
+    return matches[0]!;
+  }
   const selected = override ?? selections[key];
   if (selected) {
     const organization = items.find(({ id }) => id === selected);
