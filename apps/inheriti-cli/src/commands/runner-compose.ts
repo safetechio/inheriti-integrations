@@ -28,6 +28,57 @@ async function imageEntrypoint(image: unknown) {
   }
 }
 
+async function packageStart(files: string[]): Promise<string | undefined> {
+  if (!files.includes('package.json')) return;
+  const info = await lstat('package.json');
+  if (!info.isFile() || info.size > 512 * 1024) return;
+  let pkg: unknown;
+  try { pkg = JSON.parse(await readFile('package.json', 'utf8')); }
+  catch { return; }
+  if (!record(pkg) || !record(pkg.scripts) || typeof pkg.scripts.start !== 'string' || !pkg.scripts.start.trim()) return;
+  const managers = new Set<string>();
+  if (files.includes('yarn.lock')) managers.add('yarn');
+  if (files.includes('package-lock.json') || files.includes('npm-shrinkwrap.json')) managers.add('npm');
+  if (files.includes('pnpm-lock.yaml')) managers.add('pnpm');
+  if (pkg.packageManager !== undefined) {
+    const declared = typeof pkg.packageManager === 'string' && /^(yarn|npm|pnpm)@[0-9]/.exec(pkg.packageManager);
+    if (!declared) return;
+    managers.add(declared[1]!);
+  }
+  if (managers.size === 1) return './inheriti-start.sh ' + Array.from(managers)[0] + ' start';
+}
+
+export async function previewRunnerStart(terminal: Terminal, envNames: readonly string[], keyPath: string, signal?: AbortSignal) {
+  const files = await readdir('.');
+  const compose = names.some(name => files.includes(name));
+  const start = await packageStart(files);
+  const dockerfile = files.includes('Dockerfile');
+  const choices = [];
+  if (compose) choices.push({ value: 'compose', label: 'Docker Compose', description: 'Select a service and preview an override' });
+  if (start) choices.push({ value: 'package', label: start, description: 'Run the existing start script on this host' });
+  if (dockerfile && !compose) {
+    terminal.write('Dockerfile detected. A host launcher does not change an image. For containers, cancel and configure a Compose service.');
+  }
+  const manual = { value: 'manual', label: 'Other host command', description: 'Prefix your usual command with ./inheriti-start.sh' };
+  let mode = choices[0]?.value ?? 'manual';
+  if (choices.length > 1 || (dockerfile && !compose)) {
+    choices.push(manual, { value: 'cancel', label: 'Cancel', description: 'Leave setup unchanged' });
+    const choice = await promptSelect('How does this app start?', choices, signal);
+    if (!choice || choice === 'cancel') return null;
+    mode = choice;
+  }
+  if (mode === 'compose') {
+    const plan = await composePreview(terminal, envNames, keyPath);
+    if (!plan) return null;
+    return { compose: plan };
+  }
+  terminal.write('The launcher supplies environment variables at startup. It does not edit app files or start the service.');
+  terminal.write('Restart to load rotated values. The process stops when authorization expires.');
+  if (mode !== 'package' || !start) return {};
+  terminal.write('Detected package.json start script. Review the script before running: ' + start);
+  return { start };
+}
+
 export async function composePreview(terminal: Terminal, envNames: readonly string[], keyPath: string) {
   const files = await readdir('.');
   const bases = names.filter(name => files.includes(name));
@@ -86,7 +137,7 @@ export async function composePreview(terminal: Terminal, envNames: readonly stri
     embedded = choice === 'build';
   }
   if (embedded) {
-    const required = ['Dockerfile', 'runner.js', 'package.json', 'ssdp-v2.node-worker.js'];
+    const required = ['Dockerfile', 'runner.js', 'package.json'];
     const entries = await readdir(COMPOSE_RUNTIME, { withFileTypes: true }).catch(() => []);
     if (COMPOSE_RUNTIME.includes('$') || !required.every(file => entries.some(item => item.name === file && item.isFile())) ||
         entries.some(item => !item.isFile() || (!required.includes(item.name) && item.name !== '.dockerignore')) ||

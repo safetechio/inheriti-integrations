@@ -91,16 +91,16 @@ export async function githubAutomationSetup(
     terminal.writeError(usage); return 1;
   }
   const run = dependencies.run ?? gh;
-  const operations = dependencies.operations ?? createAutomationSetupOperations({ apiUrl: configuration.apiUrl,
+  const operations = context.terminalSetup?.operations ?? dependencies.operations ?? createAutomationSetupOperations({ apiUrl: configuration.apiUrl,
     organizationId: context.organization!.id, environment: configuration.environment, getBearerToken: () => context.core.getAccessToken() });
   try {
     terminal.write('Checking GitHub CLI, access and repository…');
     await preflight(run);
-    if (!(await context.core.getAccessToken())) throw new Error('Sign in before preparing automation.');
+    if (!context.terminalSetup && !(await context.core.getAccessToken())) throw new Error('Sign in before preparing automation.');
     const select = dependencies.select ?? promptSelect;
     const plan = options.plan ?? await select('Which protected plan?', (await operations.listPlans()).map(item => ({ value: item.id, description: item.name ?? item.title ?? item.id })));
     if (!plan) throw new Error('Plan required.');
-    const selectedPlan = await context.core.getPlan(plan);
+    const selectedPlan = context.terminalSetup?.plan ?? await context.core.getPlan(plan);
     const chosen = hasSelection ? undefined : await select('Which plan field?', resolveAutomationFieldMappings(selectedPlan.assets, { mapAll: true })
       .map(item => ({ value: item.selector, description: item.selector })));
     if (!hasSelection && !chosen) throw new Error('Plan field required.');
@@ -250,11 +250,11 @@ export async function githubAutomationCreate(
   if ((options.repository && !repoPattern.test(options.repository)) || !workflowPattern.test(filename) ||
       !environment.trim() || /[\r\n]/.test(environment)) { terminal.writeError(createUsage); return 1; }
   const run = dependencies.run ?? gh;
-  const operations = dependencies.operations ?? createAutomationSetupOperations({ apiUrl: configuration.apiUrl,
+  const operations = context.terminalSetup?.operations ?? dependencies.operations ?? createAutomationSetupOperations({ apiUrl: configuration.apiUrl,
     organizationId: context.organization!.id, environment: configuration.environment, getBearerToken: () => context.core.getAccessToken() });
   try {
     await preflight(run);
-    if (!(await context.core.getAccessToken())) throw new Error('Sign in before creating automation.');
+    if (!context.terminalSetup && !(await context.core.getAccessToken())) throw new Error('Sign in before creating automation.');
     let repository = options.repository;
     if (!repository) {
       try { repository = value(record(await run(['repo', 'view', '--json', 'nameWithOwner'])), 'nameWithOwner'); }

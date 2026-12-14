@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
+const signIn = vi.hoisted(() => vi.fn(async () => 0));
+vi.mock('../src/commands/login.js', async original => ({ ...(await original<object>()), login: signIn }));
 const finish = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => 0));
 vi.mock('../src/commands/automation-finish-setup.js', () => ({ automationFinishSetup: finish }));
 
@@ -17,13 +19,13 @@ vi.mock('../src/session.js', async original => ({ ...(await original<object>()),
 
 const terminal = (interactive = true) => ({ interactive, stdoutIsTTY: interactive, columns: 80, write: vi.fn(), writeError: vi.fn() });
 
-afterEach(() => { vi.doUnmock('../src/configuration.js'); vi.resetModules(); vi.clearAllMocks(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.doUnmock('../src/configuration.js'); vi.resetModules(); vi.clearAllMocks(); });
 
 async function run(deployment: 'local' | 'dev' | 'stg' | 'prod', args: string[], interactive = true) {
   vi.resetModules();
   vi.doMock('../src/configuration.js', async original => ({
     ...(await original<object>()), BUILD_DEPLOYMENT: deployment,
-    resolveConfiguration: () => ({ business: true, apiUrl: 'http://business.localhost:3400/integrations/', issuer: 'issuer', environment: 'TEST' }),
+    resolveConfiguration: () => ({ deployment, business: true, apiUrl: 'http://business.localhost:3400/integrations/', issuer: 'issuer', environment: 'TEST' }),
   }));
   const { run } = await import('../src/main.js');
   const output = terminal(interactive);
@@ -144,12 +146,71 @@ it('routes the widget shortcut with its organisation and requires an interactive
   expect(selectedOrganization).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(), 'org-1');
 });
 
-it('routes the remote setup command and never requires an operator session for enrollment', async () => {
-  expect((await run('dev', ['setup', 'ABCD-3A37E640', '--prepare-deployment'])).code).toBe(0);
+it.each(['automation', ''])('routes remote setup and enrollment with prefix %s', async prefix => {
+  const route = prefix ? [prefix, 'setup'] : ['setup'];
+  expect((await run('dev', [...route, 'ABCD-3A37E640', '--prepare-deployment'])).code).toBe(0);
   expect(finish.mock.calls[0]?.[3]).toEqual(['--setup', 'ABCD-3A37E640', '--prepare-deployment']);
   context.mockClear();
-  const { code, output } = await run('dev', ['setup', '--enroll'], false);
+  const { code, output } = await run('dev', [...route, '--enroll'], false);
   expect(code).toBe(1);
   expect(output.writeError).toHaveBeenCalledWith(expect.stringContaining('interactive Business CLI'));
+  expect(context).not.toHaveBeenCalled();
+});
+
+it('continues a fresh interactive setup after browser sign-in and stops on cancellation', async () => {
+  expect((await run('dev', ['setup', 'ABCD-3A37E640'])).code).toBe(0);
+  expect(signIn).toHaveBeenCalledTimes(1);
+  expect(finish).toHaveBeenCalledTimes(1);
+  signIn.mockResolvedValueOnce(1);
+  expect((await run('dev', ['setup', 'ABCD-3A37E640'])).code).toBe(1);
+  expect(finish).toHaveBeenCalledTimes(1);
+  await run('dev', ['setup', '--enroll'], false);
+  expect(signIn).toHaveBeenCalledTimes(2);
+});
+
+it.each([false, true])('scoped widget setup leaves the operator profile untouched (signed in %s)', async signedIn => {
+  const load = vi.fn(async () => signedIn);
+  const getAccessToken = vi.fn(async () => 'existing-login');
+  context.mockReturnValueOnce({ core: { getAccessToken }, sessions: { load } });
+  const paths: string[] = [];
+  const connectionId = '3a37e640-7588-433c-b922-6d0476f5caa0';
+  vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
+    const path = url.pathname.split('/automation-terminals/')[1]!;
+    paths.push(path);
+    expect(init.credentials).toBe('omit');
+    expect(new Headers(init.headers).has('authorization')).toBe(false);
+    const body = JSON.parse(String(init.body));
+    const result = (() => {
+      if (path === 'start') {
+        expect(body).toMatchObject({ version: expect.any(String), platform: process.platform + '-' + process.arch });
+        return { id: 'test', expiresAt: Date.now() + 120000, comparison: '01234567' };
+      }
+      if (path === 'proof/consume') return true;
+      if (path === 'request') {
+        expect(body.operation).toBe('setup');
+        return { organizationId: 'abcd-org', organization: 'Example', responsible: 'Member', plan: 'Test', assets: [{}],
+          setup: { connectionId, setupId: connectionId, serviceName: 'payments', responsibleMemberId: 'member', fields: [] } };
+      }
+    })();
+    return Response.json({ ok: true, result });
+  });
+  const result = await run('local', ['automation', 'setup', 'ABCD-3A37E640', '--terminal']);
+  expect(result.code).toBe(0);
+  expect(paths).toEqual(['start', 'proof/connect', 'proof/consume', 'request', 'proof/cancel']);
+  expect(finish.mock.calls[0]?.[3]).toEqual(['--setup', 'ABCD-3A37E640']);
+  expect(load).not.toHaveBeenCalled();
+  expect(getAccessToken).not.toHaveBeenCalled();
+  expect(signIn).not.toHaveBeenCalled();
+  expect(selectedOrganization).not.toHaveBeenCalled();
+});
+
+it('keeps general setup separate and rejects unsupported terminal authorization without login', async () => {
+  const general = await run('local', ['setup', '--help']);
+  expect(general.output.write).toHaveBeenCalledWith(expect.stringContaining('autocomplete'));
+  expect(general.output.write).not.toHaveBeenCalledWith(expect.stringContaining('CODE_OR_ID'));
+  const guided = await run('local', ['automation', 'setup', '--help']);
+  expect(guided.output.write).toHaveBeenCalledWith(expect.stringContaining('automation setup --enroll'));
+  expect((await run('dev', ['automation', 'setup', 'ABCD-3A37E640', '--terminal'])).code).toBe(1);
+  expect(signIn).not.toHaveBeenCalled();
   expect(context).not.toHaveBeenCalled();
 });

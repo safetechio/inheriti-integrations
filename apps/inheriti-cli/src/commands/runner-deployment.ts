@@ -9,7 +9,7 @@ import type { CliConfiguration } from '../configuration.js';
 import { CLI_COMMAND } from '../install-identity.js';
 import type { Terminal } from '../output.js';
 import { promptSelect, promptText } from '../render/select.js';
-import { composePreview, saveComposeDeployment } from './runner-compose.js';
+import { previewRunnerStart, saveComposeDeployment } from './runner-compose.js';
 import { portableRunnerSetup, runnerKeyPath, saveRunnerFile, saveRunnerLauncher } from './portable-runner-setup.js';
 
 const file = 'inheriti-runner.json';
@@ -42,7 +42,8 @@ function checkTrust(actual: AutomationConnection, expected: AutomationConnection
 }
 
 export async function prepareRunnerDeployment(setup: ApprovedAutomationSetup, mappings: Mapping[], config: CliConfiguration,
-  operations: AutomationSetupOperations, terminal: Terminal, signal: AbortSignal) {
+  operations: Pick<AutomationSetupOperations, 'listConnections' | 'getConnection' | 'createConnection' | 'startPairing'> &
+    Partial<Pick<AutomationSetupOperations, 'changeTrust'>>, terminal: Terminal, signal: AbortSignal) {
   const manifest: Manifest = { schema: 1, version, deployment: config.deployment ?? 'local', environment: config.environment,
     connectionId: setup.connectionId, planId: setup.planId, mappings: mappings.map(({ selector, envName }) => ({ selector, envName })) };
   const content = JSON.stringify(manifest, null, 2) + '\n';
@@ -53,7 +54,7 @@ export async function prepareRunnerDeployment(setup: ApprovedAutomationSetup, ma
     { value: 'no', description: 'Cancel' },
   ], signal) !== 'yes' || signal.aborted) return false;
   await saveRunnerFile(file, content, 0o600);
-  terminal.write(`Deploy ${file} with the app. On the target, use ${CLI_COMMAND} ${version} and run: ${CLI_COMMAND} setup --enroll`);
+  terminal.write(`Deploy ${file} with the app. On the target, use ${CLI_COMMAND} ${version} and run: ${CLI_COMMAND} automation setup --enroll`);
   const encoded = (await promptText('Target public key', 'Copy only the public code from the trusted target console. Esc pauses setup.'))?.trim();
   if (!encoded || signal.aborted) return false;
   if (!/^[A-Za-z0-9_-]{59}$/.test(encoded)) throw new Error('Invalid runner public code.');
@@ -66,7 +67,7 @@ export async function prepareRunnerDeployment(setup: ApprovedAutomationSetup, ma
   const replacing = existing?.trust.method === 'PORTABLE_SIGNED_ASSERTION' && existing.trust.publicKey.trim() !== publicKey.trim();
   if (existing && !replacing) checkTrust(existing, expected);
   if (existing && replacing) {
-    if (setup.runnerMode !== 'DEPLOYMENT' || existing.trust.method !== 'PORTABLE_SIGNED_ASSERTION' ||
+    if (!operations.changeTrust || setup.runnerMode !== 'DEPLOYMENT' || existing.trust.method !== 'PORTABLE_SIGNED_ASSERTION' ||
         existing.revision === undefined || !Number.isSafeInteger(existing.revision) || existing.revision < 1)
       throw new Error('Runner identity changed. Review access in Business before replacing this target.');
     checkTrust(existing, connectionFor(manifest, existing.trust.publicKey));
@@ -84,7 +85,7 @@ export async function prepareRunnerDeployment(setup: ApprovedAutomationSetup, ma
   ], signal) !== 'yes' || signal.aborted) return false;
   if (!existing) await operations.createConnection({ id: expected.id, provider: 'PORTABLE', environment: expected.environment,
     name: setup.serviceName, trust: expected.trust });
-  if (existing && replacing) await operations.changeTrust(existing.id, expected.trust, existing.revision);
+  if (existing && replacing && operations.changeTrust) await operations.changeTrust(existing.id, expected.trust, existing.revision);
   if (replacing || existing?.status !== 'VERIFIED') {
     const pending = await operations.getConnection(expected.id);
     checkTrust(pending, expected);
@@ -116,8 +117,9 @@ export async function enrollRunner(config: CliConfiguration, terminal: Terminal)
   const bundle = generateAutomationRuntimeBundle({ planId: data.planId, connection, mappings: data.mappings });
   terminal.write(`Target: ${JSON.stringify(hostname())} in ${JSON.stringify(process.cwd())}. Environment: ${data.environment}.`);
   terminal.write(`Variables: ${data.mappings.map(m => m.envName).join(', ')}. Keep the runner state outside the app on persistent storage.`);
-  const compose = await composePreview(terminal, data.mappings.map(m => m.envName), runnerKeyPath(data.connectionId));
-  if (compose === null) return 0;
+  const startup = await previewRunnerStart(terminal, data.mappings.map(m => m.envName), runnerKeyPath(data.connectionId));
+  if (startup === null) return 0;
+  const compose = startup.compose;
   if (await promptSelect(compose ? 'Accept this override and prepare the target key?' : 'Create or reuse a restricted key on this target?', [
     { value: 'no', description: 'Cancel' }, { value: 'yes', description: 'Continue on this machine' },
   ]) !== 'yes') return 0;
@@ -140,7 +142,7 @@ export async function enrollRunner(config: CliConfiguration, terminal: Terminal)
     try {
       await pairAutomationIdentity(config.apiUrl, runner.identity);
     } catch {
-      throw new Error('Verification failed. Check that Business supports target enrollment and the operator opened pairing for this key. Rerun setup --enroll with the same key.');
+      throw new Error('Verification failed. Check that Business supports target enrollment and the operator opened pairing for this key. Rerun automation setup --enroll with the same key.');
     }
   }
   if (compose) {
@@ -148,6 +150,7 @@ export async function enrollRunner(config: CliConfiguration, terminal: Terminal)
     return 0;
   }
   await saveRunnerLauncher(bundle.script, runner.identity.INHERITI_AUTOMATION_PRIVATE_KEY_FILE);
-  terminal.write('Launcher ready. After the operator confirms active access, run ./inheriti-start.sh followed by the original app command.');
+  terminal.write('Launcher ready. Wait for the operator to confirm active access.');
+  terminal.write(startup.start ?? 'Run ./inheriti-start.sh followed by the original app command.');
   return 0;
 }

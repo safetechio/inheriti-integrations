@@ -3,7 +3,7 @@ import type { NodeIntegrationCore, NodeIntegrationCoreOptions } from '@safetech/
 import type { CliConfiguration } from './configuration.js';
 import { FileOperatorSessionStore } from './session-store.js';
 import { createCliMasterKeySource } from './master-keys.js';
-import type { BusinessOrganization } from '@safetech/inheriti-elements-core/node-base';
+import type { BusinessOrganization, AutomationSetupOperations } from '@safetech/inheriti-elements-core/node-base';
 import { createCliSafeKeyPro } from './safekey-pro.js';
 import type { Terminal } from './output.js';
 import { selectCliCustodianDevice } from './safekey-pro.js';
@@ -14,6 +14,10 @@ export interface CliContext {
   authConfiguration: NodeIntegrationCoreOptions['configuration'];
   sessions: FileOperatorSessionStore;
   organization?: BusinessOrganization;
+  terminalSetup?: {
+    operations: AutomationSetupOperations;
+    plan: { name: string; assets: { id: string; code: string; fieldNames: string[] }[] };
+  };
   keyOwner: 'Application' | 'Organisation';
   keyVault?: CliKeyVault;
   safeKeyPro?: ReturnType<typeof createCliSafeKeyPro>;

@@ -14,6 +14,7 @@ const candidates = (...values: readonly (readonly [string, string])[]): Candidat
 const ROOT = candidates(
   ['login', 'Sign in'], ['logout', 'Sign out'], ['organizations', 'Manage Inheriti® Business organisations'],
   ['plans', 'List and use plans'], ['secrets', 'Machine-oriented secret delivery'],
+  ['automation', 'Set up an approved automation'],
   ['automations', 'Manage Inheriti® Business automations'],
   ['safekey-agent', 'Manage a SafeKey Agent'],
   ['skill', 'Install the agent skill'], ['setup', 'Enable shell autocomplete'], ['completion', 'Print shell completion'], ['help', 'Show help'], ['--help', 'Show help'],
@@ -130,6 +131,11 @@ function completionFor(context: Pick<CliContext, 'keyOwner'> | undefined, words:
       status: ['--url'],
     };
     return { kind: 'static', candidates: [...(options[subcommand!] ?? []).filter((option) => !rest.slice(0, -1).includes(option)), '--help'].map((value) => ({ value })) };
+  }
+  if (command === 'automation') {
+    if (words.length === 2) return { kind: 'static', candidates: candidates(['setup', 'Finish widget setup']) };
+    if (subcommand === 'setup') return { kind: 'static', candidates: candidates(['--enroll', 'Enroll this runner'], ['--help', 'Show help']) };
+    return { kind: 'none' };
   }
   if (command === 'setup') {
     const values = words.at(-2) === '--shell' ? COMPLETION_SHELLS : ['--yes', '--no-completion', '--shell', '--help'];

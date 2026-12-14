@@ -1,7 +1,7 @@
 import { prepareRunnerDeployment } from './runner-deployment.js';
 import { hostname } from 'node:os';
 import { guidedDeployment, nextDeploymentStep } from './guided-deployment.js';
-import { composePreview } from './runner-compose.js';
+import { previewRunnerStart } from './runner-compose.js';
 import { portableRunnerSetup, runnerKeyPath as targetKeyPath } from './portable-runner-setup.js';
 import { pairAutomationIdentity } from '../automation-secrets.js';
 import { parseArgs } from 'node:util';
@@ -65,12 +65,12 @@ export async function automationFinishSetup(
   } catch { terminal.writeError(usage); return 1; }
   const code = /^([a-f0-9]{4})-([a-f0-9]{8})$/.exec(options.setup?.toLowerCase() ?? '');
   if (!options.setup || (!UUID.test(options.setup) && !code)) { terminal.writeError(usage); return 1; }
-  if (!(await context.core.getAccessToken())) { terminal.writeError('Sign in with inheriti login before finishing the setup.'); return 1; }
+  if (!context.terminalSetup && !(await context.core.getAccessToken())) { terminal.writeError('Sign in with inheriti login before finishing the setup.'); return 1; }
   if (code && (!terminal.interactive || !context.organization!.id.toLowerCase().startsWith(code[1]!))) {
     terminal.writeError('Use the widget code in an interactive terminal for the approved organisation.');
     return 1;
   }
-  const operations = dependencies.operations ?? createAutomationSetupOperations({ apiUrl: configuration.apiUrl,
+  const operations = context.terminalSetup?.operations ?? dependencies.operations ?? createAutomationSetupOperations({ apiUrl: configuration.apiUrl,
     organizationId: context.organization!.id, environment: configuration.environment, getBearerToken: () => context.core.getAccessToken() });
 
   let setup: ApprovedAutomationSetup;
@@ -84,7 +84,7 @@ export async function automationFinishSetup(
     const id = setup.setupId.toLowerCase();
     if (!UUID.test(id) || setup.connectionId.toLowerCase() !== id ||
         (code ? !id.startsWith(code[2]!) : id !== options.setup.toLowerCase())) throw new Error('The returned setup does not match the requested setup.');
-    const remote = options['prepare-deployment'];
+    const remote = options['prepare-deployment'] || (!!code && setup.runnerMode === 'DEPLOYMENT');
     if (setup.runnerMode && Boolean(remote) !== (setup.runnerMode === 'DEPLOYMENT'))
       throw new Error('This command does not match the approved runner location. Copy the setup command from the widget again.');
     if (remote && (!terminal.interactive || options['on-runner'] || setup.destination !== 'portable-runner' || setup.provider !== 'PORTABLE'))
@@ -109,9 +109,10 @@ export async function automationFinishSetup(
     if (!['github-actions', 'portable-runner'].includes(setup.destination) &&
         !deployment.includes('--apply') && !deployment.includes('--install'))
       terminal.write('Preview applies to deployment only. Confirming will still connect the identity and grant plan access.');
-    const compose = !remote && terminal.interactive && setup.destination === 'portable-runner'
-      ? await composePreview(terminal, values.map(value => value.envName), targetKeyPath(setup.connectionId)) : undefined;
-    if (compose === null || signal.aborted) return 0;
+    const startup = !remote && terminal.interactive && setup.destination === 'portable-runner'
+      ? await previewRunnerStart(terminal, values.map(value => value.envName), targetKeyPath(setup.connectionId), signal) : undefined;
+    if (startup === null || signal.aborted) return 0;
+    const compose = startup?.compose;
     if (!remote && terminal.interactive && await promptSelect(setup.destination === 'portable-runner'
       ? `Register this machine as the runner for ${setup.serviceName} in ${context.organization!.name}?`
       : 'Finish this setup?', [
@@ -168,15 +169,17 @@ export async function automationFinishSetup(
     } else {
       if (!connection) await run('Creating the connection', automationManage(context, configuration, terminal, signal,
         ['create', '--id', setup.connectionId, '--name', setup.serviceName, '--provider', setup.provider,
-          '--deployment-environment', configuration.environment, ...createTarget(setup, workload)]));
+          '--deployment-environment', configuration.environment, ...(setup.provider === 'GOOGLE_CLOUD' ? ['--audience-base', new URL('v1/automation-connections', configuration.apiUrl).href] : []),
+          ...createTarget(setup, workload)]));
       if (connection?.status !== 'VERIFIED') await run('Verifying the workload identity', pair(context, configuration, terminal, signal, setup, workload, options));
     }
     await ensurePlanAccess(operations, setup, run, context, configuration, terminal, signal);
     if (setup.destination !== 'github-actions') await run('Preparing the workload configuration', automationSetup(context, configuration, terminal,
       ['--plan', setup.planId, '--connection', setup.connectionId, ...values.flatMap(value => ['--map', `${value.envName}=${value.selector}`]),
         ...workloadFlags(setup, workload), ...deployment], runnerKeyPath, compose));
-    terminal.write(`Plan access active for ${setup.serviceName}.${compose ? '' : ' ' + nextDeploymentStep(setup.destination, deployment)}`);
-    terminal.write('Check progress in the widget. Protection is active after the workload first uses a secret.');
+    terminal.write(`Plan access active for ${setup.serviceName}.`);
+    if (!compose) terminal.write(startup?.start ?? nextDeploymentStep(setup.destination, deployment));
+    terminal.write('Check delivery in the widget, then test an authenticated request from the application.');
     return 0;
   } catch (error) {
     if (error instanceof StepFailed) {
@@ -204,7 +207,11 @@ async function completeWorkload(setup: ApprovedAutomationSetup, options: Options
 }
 
 async function planValues(context: CliContext, setup: ApprovedAutomationSetup) {
-  const plan = await context.core.getPlan(setup.planId);
+  const plan = context.terminalSetup?.plan ?? await context.core.getPlan(setup.planId);
+  return approvedPlanValues(plan, setup);
+}
+
+export function approvedPlanValues(plan: { name: string; assets: Parameters<typeof resolveAutomationFieldMappings>[0] }, setup: ApprovedAutomationSetup) {
   const selectors: string[] = [];
   const overrides = setup.fields.flatMap(field => {
     const own = selectorsFor(plan.assets, field);

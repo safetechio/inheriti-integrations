@@ -23,8 +23,8 @@ export async function pairAwsAutomationService(
     terminal.writeError(usage);
     return 1;
   }
-  if (!(await context.core.getAccessToken())) { terminal.writeError('Sign in before pairing automation.'); return 1; }
-  const operations = createAutomationSetupOperations({
+  if (!context.terminalSetup && !(await context.core.getAccessToken())) { terminal.writeError('Sign in before pairing automation.'); return 1; }
+  const operations = context.terminalSetup?.operations ?? createAutomationSetupOperations({
     apiUrl: configuration.apiUrl, organizationId: context.organization!.id,
     environment: configuration.environment, getBearerToken: () => context.core.getAccessToken(),
   });

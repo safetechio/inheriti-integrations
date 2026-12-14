@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { verify } = require('node:crypto');
 const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 
 const planId = '02f2f0ad-0c54-4f71-a0f3-e5d85f68bf70';
 const tenantId = 'aaf062d7-9de6-4955-9f42-c14ff736dd9f';
@@ -15,7 +16,7 @@ let reconstructed = false;
 let closed = false;
 const releases = new Map();
 const confirmed = [];
-const material = JSON.parse(readFileSync('/material.json', 'utf8'));
+const material = JSON.parse(readFileSync(join(__dirname, 'material.json'), 'utf8'));
 const { createHash, createPublicKey, randomBytes } = require('node:crypto');
 
 globalThis.fetch = async (input, request) => {
@@ -26,7 +27,7 @@ globalThis.fetch = async (input, request) => {
     const { proof, connectionId } = JSON.parse(request.body);
     workloadId = connectionId;
     const [header, claims, signature] = proof.split('.');
-    assert(verify(null, Buffer.from(header + '.' + claims), readFileSync('/public.pem'), Buffer.from(signature, 'base64url')));
+    assert(verify(null, Buffer.from(header + '.' + claims), readFileSync(join(__dirname, 'public.pem')), Buffer.from(signature, 'base64url')));
     assert.equal(JSON.parse(Buffer.from(claims, 'base64url')).sub, connectionId);
     if (process.env.TEST_SCOPE === 'offline') throw new TypeError('Simulated network outage');
     if (!['mismatch', 'authorized'].includes(process.env.TEST_SCOPE)) {

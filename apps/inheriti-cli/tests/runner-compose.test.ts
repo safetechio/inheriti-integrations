@@ -1,12 +1,12 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { parse, stringify } from 'yaml';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { composePreview, saveComposeDeployment } from '../src/commands/runner-compose.js';
+import { composePreview, previewRunnerStart, saveComposeDeployment } from '../src/commands/runner-compose.js';
 import { CLI_VERSION } from '../src/cli-version.js';
 import { CLI_COMMAND } from '../src/install-identity.js';
 
@@ -110,19 +110,50 @@ exec "$@"
   }
 }, 65000);
 
-it.runIf(process.env.INHERITI_TEST_COMPOSE === '1')('starts the packaged API only after both Agent releases and successful reconstruction', async () => {
-  const docker = promisify(execFile);
-  const project = 'inheriti-runtime-' + root.split('-').at(-1)!.toLowerCase();
-  const compose = (...args: string[]) => docker('docker', ['compose', '-p', project, '-f', 'compose.yaml',
-    '-f', 'compose.inheriti.yaml', ...args], { timeout: 45000, env: { ...process.env, DOCKER_BUILDKIT: '0' } });
+async function buildRunnerFixture() {
+  const execute = promisify(execFile);
   runtime.path = join(root, 'dist', 'compose-runtime');
-  await docker(process.execPath, ['--input-type=module', '-e',
+  await execute(process.execPath, ['--input-type=module', '-e',
     "import {buildCliBundles} from '../../scripts/build-cli-bundles.mjs'; await buildCliBundles(process.cwd(),process.argv[1]);",
     join(root, 'dist')], { cwd, env: { ...process.env, INHERITI_BUILD_DEPLOYMENT: 'local' } });
   const pair = generateKeyPairSync('ed25519');
   await writeFile(key, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
   await writeFile('public.pem', pair.publicKey.export({ type: 'spki', format: 'pem' }));
-  await docker(process.execPath, ['tests/fixtures/runner-release.mjs', process.cwd()], { cwd, timeout: 15000 });
+  await execute(process.execPath, ['tests/fixtures/runner-release.mjs', process.cwd()], { cwd, timeout: 15000 });
+}
+
+it('reconstructs in the standalone CLI and runner without external worker files', async () => {
+  await buildRunnerFixture();
+  await symlink(join(cwd, 'node_modules'), join(root, 'node_modules'), 'junction');
+  await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module', version: CLI_VERSION }));
+  await expect(readFile(join(root, 'dist/workers/ssdp-v2.node-worker.js'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(readFile(join(runtime.path, 'ssdp-v2.node-worker.js'))).rejects.toMatchObject({ code: 'ENOENT' });
+  const connection = '3a37e640-7588-433c-b922-6d0476f5caa0';
+  const env = {
+    HOME: root, PATH: process.env.PATH, TEST_SCOPE: 'authorized',
+    INHERITI_AUTOMATION_PROVIDER: 'PORTABLE', INHERITI_AUTOMATION_CONNECTION_ID: connection,
+    INHERITI_AUTOMATION_KEY_ID: connection, INHERITI_AUTOMATION_RUNNER_SUBJECT: connection,
+    INHERITI_AUTOMATION_ENVIRONMENT: 'TEST', INHERITI_AUTOMATION_PRIVATE_KEY_FILE: key,
+  };
+  const runner = join(root, 'dist', 'runner.js');
+  await copyFile(join(runtime.path, 'runner.js'), runner);
+  for (const entry of [join(root, 'dist', 'main.js'), runner]) {
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, [
+      '--require', join(process.cwd(), 'business.cjs'), entry,
+      'secrets', 'exec', '02f2f0ad-0c54-4f71-a0f3-e5d85f68bf70', '--automation', '--env', 'API_TOKEN=stripe.key',
+      '--', process.execPath, '-e', "process.exit(process.env.API_TOKEN === 'synthetic-only' ? 0 : 1)",
+    ], { env, timeout: 20000 });
+    expect(stdout).toContain('AUTHORIZED_JOB_ENDED');
+    expect(stdout + stderr).not.toMatch(/UNEXPECTED_REQUEST|test-job-token|synthetic-only/);
+  }
+}, 60000);
+
+it.runIf(process.env.INHERITI_TEST_COMPOSE === '1')('starts the packaged API only after both Agent releases and successful reconstruction', async () => {
+  const docker = promisify(execFile);
+  const project = 'inheriti-runtime-' + root.split('-').at(-1)!.toLowerCase();
+  const compose = (...args: string[]) => docker('docker', ['compose', '-p', project, '-f', 'compose.yaml',
+    '-f', 'compose.inheriti.yaml', ...args], { timeout: 45000, env: { ...process.env, DOCKER_BUILDKIT: '0' } });
+  await buildRunnerFixture();
   await writeFile('probe', '');
   await writeFile('api.cjs', `
     const fs = require('node:fs')
@@ -184,3 +215,26 @@ it.runIf(process.env.INHERITI_TEST_COMPOSE === '1')('starts the packaged API onl
     if (built) await docker('docker', ['image', 'rm', image]);
   }
 }, 95000);
+
+it('suggests the project start script without displaying or executing its contents', async () => {
+  const content = JSON.stringify({ packageManager: 'yarn@4.1.0', scripts: { start: 'echo fixture-never-print > ran' } });
+  await writeFile('package.json', content);
+  expect(await previewRunnerStart(terminal, ['API_TOKEN'], key)).toEqual({ start: './inheriti-start.sh yarn start' });
+  expect(terminal.write.mock.calls.flat().join(' ')).not.toContain('fixture-never-print');
+  expect(await readFile('package.json', 'utf8')).toBe(content);
+  await expect(readFile('ran')).rejects.toMatchObject({ code: 'ENOENT' });
+  await writeFile('package-lock.json', '{}');
+  expect(await previewRunnerStart(terminal, [], key)).toEqual({});
+});
+
+it('lets the user choose a host process over Compose and cancel Dockerfile-only setup', async () => {
+  await write({});
+  await writeFile('package.json', JSON.stringify({ scripts: { start: 'node server.js' } }));
+  await writeFile('yarn.lock', '');
+  select.mockResolvedValueOnce('package');
+  expect(await previewRunnerStart(terminal, [], key)).toEqual({ start: './inheriti-start.sh yarn start' });
+  await rm('compose.yaml');
+  await writeFile('Dockerfile', 'FROM scratch');
+  select.mockResolvedValueOnce('cancel');
+  expect(await previewRunnerStart(terminal, [], key)).toBeNull();
+});

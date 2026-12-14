@@ -120,11 +120,11 @@ export async function automationSetup(
     terminal.writeError(usage);
     return 1;
   }
-  if (!(await context.core.getAccessToken())) {
+  if (!context.terminalSetup && !(await context.core.getAccessToken())) {
     terminal.writeError('Sign in before preparing automation.');
     return 1;
   }
-  const plan = await context.core.getPlan(options['--plan']);
+  const plan = context.terminalSetup?.plan ?? await context.core.getPlan(options['--plan']);
   const legacyMappings = options['--field'] && options['--env-name']
     ? [{ selector: options['--field'], envName: options['--env-name'] }] : [];
   const mappings = (() => {
@@ -143,7 +143,7 @@ export async function automationSetup(
     terminal.writeError('Check plan text fields and environment names. Unknown fields, duplicate names, or conflicting selections are invalid; use --map NAME=ASSET.FIELD to rename a generated name.');
     return 1;
   }
-  const operations = createAutomationSetupOperations({
+  const operations = context.terminalSetup?.operations ?? createAutomationSetupOperations({
     apiUrl: configuration.apiUrl,
     organizationId: context.organization!.id,
     environment: configuration.environment, getBearerToken: () => context.core.getAccessToken(),

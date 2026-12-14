@@ -30,13 +30,19 @@ The bundled [SafeKey Agent operator guide](skill/inheriti-cli/references/safekey
 
 After starting the Agent, use `inheriti safekey-agent enroll DIRECTORY --url LOOPBACK_URL --label LABEL` to confirm the link in the terminal and save its installation file. Use `inheriti safekey-agent plan grant-access --plan PLAN_ID --member MEMBER_ID` to grant direct plan access. An Owner delivers the Organisation Key from Inheriti® Business.
 
-For an approved automation, run `inheriti login` if needed, then `inheriti setup CODE` from the open widget. Add `--details` to review IDs. For a custom runner, confirm only on the trusted machine in the application folder. The CLI creates or reuses a local key. To use an existing key, set `INHERITI_AUTOMATION_PRIVATE_KEY_FILE` to its absolute path before setup.
+For an approved automation, run `inheriti automation setup CODE` from the open widget. If the widget includes `--terminal`, compare the codes in your authenticated Business window. Cloud and GitHub targets require a second check of the exact identity. This local TEST route leaves existing operator sessions untouched. Without that flag, a fresh profile opens SafeID and stores a normal CLI session. Add `--details` to review IDs. For a custom runner, confirm only on the trusted machine in the application folder. The CLI creates or reuses a local key. To use an existing key, set `INHERITI_AUTOMATION_PRIVATE_KEY_FILE` to its absolute path before setup.
 
 ### Prepare a custom runner on another machine
 
-Run `inheriti setup CODE --prepare-deployment` from an authenticated workstation. Deploy only the generated `inheriti-runner.json` with the app. It contains IDs, mappings and version metadata. Keep it in the trusted deployment pipeline. On the Linux or macOS target, install the same CLI build, use the application account with persistent private state outside the release directory, and run `inheriti setup --enroll`. No operator login is needed there.
+Run `inheriti automation setup CODE` on the workstation. A widget code with approved deployment mode selects preparation automatically. Keep `--prepare-deployment` when an older widget supplies it. Deploy only the generated `inheriti-runner.json` with the app. It contains IDs, mappings and version metadata. Keep it in the trusted deployment pipeline. On the Linux or macOS target, install the same CLI build, use the application account with persistent private state outside the release directory, and run `inheriti automation setup --enroll`. No operator login is needed there.
 
 Copy the public code to the workstation and compare the fingerprints through the trusted target console. Confirm only a match. Choose Verify on the target when pairing opens and check verification on the workstation. After access is active, use the printed Compose command or prefix the original non-container application command with `./inheriti-start.sh`. Keep the launcher and key on the target. Processes running as the same user can access its files. Restart the application to pick up rotated values. For a paused setup, rerun preparation with the same manifest and key. Never replace a missing key to recover a verified identity.
+
+### Existing application startup
+
+Run setup or enrollment in the directory used to launch the service. For an existing package start script, the CLI checks the declared package manager and lockfiles without executing the script. With Yarn the suggested command is `./inheriti-start.sh yarn start`. For a different command, prefix the original executable and arguments with `./inheriti-start.sh`. If both a supported package script and Compose are present, choose how the service actually runs. A Dockerfile alone needs manual container integration.
+
+Update the service manager or deployment configuration to use the reviewed command. The CLI does not rewrite application code, package scripts or environment files. Check that the service reads the mapped variables and does not override them. Verify an authenticated request after startup and after each rotation.
 
 ### Docker Compose on the target
 

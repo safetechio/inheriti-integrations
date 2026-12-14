@@ -54,7 +54,7 @@ ${CLI_COMMAND} <command>
                      Run a process with reveal-authorized environment variables.
   secrets resolve [id] --field asset.field --allow-plaintext-output
                      Resolve one field for a machine wrapper. Raw output is intended for a pipe.
-  setup CODE_OR_ID [--organization ID] [--on-runner|--prepare-deployment] [--details]  Review an approved automation
+  automation setup CODE_OR_ID [--organization ID] [--on-runner|--prepare-deployment] [--details]  Review an approved automation
   setup [--yes|--no-completion] [--shell bash|zsh|fish]
                      Enable shell autocomplete (Yes is the default)
   completion <shell> Print the tab-completion script for bash, zsh or fish
@@ -74,7 +74,7 @@ ${configuration}`;
 
 export function commandUsage(topic: readonly string[], environmentVariables: Readonly<Record<string, string | undefined>>): string {
   const help = rawCommandUsage(topic, environmentVariables);
-  return help.replace(/(?<![\w./-])inheriti(?= (?:safekey-agent|skill|login|logout|organizations|automations|plans|members|secrets|setup|completion|update|help)\b)/gu, CLI_COMMAND);
+  return help.replace(/(?<![\w./-])inheriti(?= (?:safekey-agent|skill|login|logout|organizations|automation|automations|plans|members|secrets|setup|completion|update|help)\b)/gu, CLI_COMMAND);
 }
 
 function rawCommandUsage(topic: readonly string[], environmentVariables: Readonly<Record<string, string | undefined>>): string {
@@ -267,7 +267,9 @@ Basic is the default and accepts every request authorised by Inheriti Business. 
       `value to stdout for a trusted wrapper. Do not use this command in a terminal or redirect its ` +
       `output to logs. This command is unavailable in GitHub Actions.`,
     'plans abort': `Usage: inheriti plans abort PLAN_ID\n\nAbandon the current access request for this operator. The next reveal starts a new access flow.`,
-    setup: `Usage: inheriti setup CODE_OR_ID [--organization ID] [--on-runner|--prepare-deployment] [--details]\n\nUsage: inheriti setup --enroll\n\nUse the code while the widget is open in an interactive terminal. On a workstation, --prepare-deployment writes inheriti-runner.json. Deploy this file and run inheriti setup --enroll on the target using the same CLI version. Compare fingerprints in both terminals before confirming. For Docker Compose, run in the folder with one Compose file. Choose a service and review compose.inheriti.yaml before applying the printed command. For a fixed service image with Node.js 22+ and /bin/sh, choose Add the runtime automatically. Existing builds or pull policies require the matching CLI in the image. Add --details to see IDs. Use --on-runner only on the intended custom runner. See inheriti automations finish-setup --help for scripts.\n\nUsage: inheriti setup [--yes|--no-completion] [--shell bash|zsh|fish]\n\nOffer to enable shell ` +
+    automation: 'Usage: inheriti automation setup CODE_OR_ID | --enroll',
+    'automation setup': `Usage: inheriti automation setup CODE_OR_ID [--organization ID] [--on-runner|--prepare-deployment] [--details]\n\nUsage: inheriti automation setup --enroll\n\nKeep the widget open. If the widget includes --terminal, select Confirm terminal in the widget and check the request in SafeKey Mobile. Approve only if the terminal code and access match. Otherwise a fresh profile opens SafeID. The approved runner location determines where setup runs. On a workstation, --prepare-deployment writes inheriti-runner.json. Deploy this file and run inheriti automation setup --enroll on the target using the same CLI version. Compare fingerprints in both terminals before confirming. For Docker Compose, run in the folder with one Compose file. Choose a service and review compose.inheriti.yaml before applying the printed command. For a fixed service image with Node.js 22+ and /bin/sh, choose Add the runtime automatically. Existing builds or pull policies require the matching CLI in the image. Add --details to see IDs. Use --on-runner only on the intended custom runner. See inheriti automations finish-setup --help for scripts.`,
+    setup: `Usage: inheriti setup [--yes|--no-completion] [--shell bash|zsh|fish]\n\nOffer to enable shell ` +
       `autocomplete, with Yes selected by default. --yes installs without prompting; --no-completion ` +
       `skips. No configuration or sign-in is required.`,
     completion: `Usage: inheriti completion <bash|zsh|fish>\n\nPrint a shell-completion script. This command does not require configuration or sign-in.`,

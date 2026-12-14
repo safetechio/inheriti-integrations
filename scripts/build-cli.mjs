@@ -1,7 +1,6 @@
 import { buildCliBundles } from './build-cli-bundles.mjs';
 import { writeBuildDeployment } from './build-deployment.mjs';
 import { cp, rm } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -35,12 +34,6 @@ await cp(resolve(root, '../../packages/core/assets/fontawesome6-solid.ttf'), res
 await cp(resolve(root, '../../packages/core/assets/FONT-AWESOME-LICENSE.txt'), resolve(output, 'assets/FONT-AWESOME-LICENSE.txt'));
 await cp(resolve(root, 'src/templates'), resolve(output, 'templates'), { recursive: true });
 await buildSafeKeyAgentStarter(root, output, agentSdkPin);
-
-// Core resolves its SSDP worker as `new URL('./workers/…', import.meta.url)`, which now points at the
-// bundle's own directory — so the worker has to sit beside it.
-const coreSdk = await packageDirectory(root, '@safetech/inheriti-core-sdk');
-const workers = resolve(coreSdk, 'dist', 'workers');
-if (existsSync(workers)) await cp(workers, resolve(output, 'workers'), { recursive: true });
 
 // The bundled clipboard adapter resolves its Linux helper one directory above `dist`. Keep local
 // builds shaped like the installed package so live CLI/E2E runs exercise the same secure path.

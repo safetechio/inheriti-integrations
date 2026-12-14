@@ -25,7 +25,14 @@ if (typeof nodeEngine !== 'string' || !nodeEngine.trim()) throw new Error('Works
 const packageVersion = packageVersionForDeployment(manifest.version, deployment);
 await rm(stage, { recursive: true, force: true });
 await mkdir(stage, { recursive: true });
-await cp(resolve(root, 'dist'), resolve(stage, 'dist'), { recursive: true });
+await cp(resolve(root, 'dist'), resolve(stage, 'dist'), {
+  recursive: true,
+  filter(source) {
+    if (source === resolve(root, 'dist/workers') || source === resolve(root, 'dist/compose-runtime/ssdp-v2.node-worker.js'))
+      throw new Error('Rebuild the CLI with the embedded SSDP worker before packaging.');
+    return !source.endsWith('.map');
+  },
+});
 const skill = resolve(stage, 'skill', 'inheriti-cli');
 const skillSource = resolve(root, 'skill', 'inheriti-cli');
 const skillSourceInfo = await lstat(skillSource);

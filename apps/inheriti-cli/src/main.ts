@@ -21,6 +21,7 @@ import type { Terminal } from './output.js';
 import { enrollRunner } from './commands/runner-deployment.js';
 import { setup } from './commands/setup.js';
 import { registerCliCancel } from './cancellation.js';
+import { runTerminalSetup } from './commands/terminal-runner.js';
 import { automationFinishSetup } from './commands/automation-finish-setup.js';
 import { automationManage, automationMetadata, automationRuntimeInstructions, automationRuntimeInstallEc2 } from './commands/automations.js';
 import { automationRuntimeImage } from './commands/automation-runtime-image.js';
@@ -67,8 +68,15 @@ export async function run(
     }
     terminal.write(commandUsage(topic, environmentVariables)); return 0;
   }
+  if (command === 'automation') {
+    if (rest[0] !== 'setup' || !rest[1] || (rest[1].startsWith('-') && rest[1] !== '--enroll')) {
+      terminal.writeError(commandUsage(['automation', 'setup'], environmentVariables));
+      return 1;
+    }
+    return run(rest, environmentVariables, terminal);
+  }
   if (command === 'setup' && rest[0] === '--enroll') {
-    if (rest.length !== 1) { terminal.writeError(commandUsage(['setup'], environmentVariables)); return 1; }
+    if (rest.length !== 1) { terminal.writeError(commandUsage(['automation', 'setup'], environmentVariables)); return 1; }
     try {
       return await enrollRunner(resolveConfiguration(environmentVariables, environmentVariables.INHERITI_ELEMENTS_CONFIRM_LIVE), terminal);
     } catch (error) {
@@ -81,6 +89,22 @@ export async function run(
     if (!terminal.interactive) {
       terminal.writeError('Open an interactive terminal to review the approved setup. For scripts use automations finish-setup.');
       return 1;
+    }
+    if (rest.includes('--terminal')) {
+      if (BUILD_DEPLOYMENT !== 'local' || rest.length !== 2 || rest[1] !== '--terminal' || !/^[a-f0-9]{4}-[a-f0-9]{8}$/i.test(rest[0])) {
+        terminal.writeError('Use the exact setup command shown in the widget.');
+        return 1;
+      }
+      const controller = new AbortController();
+      const unregister = registerCliCancel(controller);
+      try {
+        const config = resolveConfiguration(environmentVariables, environmentVariables.INHERITI_ELEMENTS_CONFIRM_LIVE);
+        const context = createCliContext(config, defaultSessionPath(environmentVariables));
+        return await runTerminalSetup(context, rest[0], config, terminal, controller.signal);
+      } catch {
+        if (!controller.signal.aborted) terminal.writeError('Terminal setup stopped. Check the widget and rerun the current command to resume.');
+        return 1;
+      } finally { unregister(); }
     }
     return run(['automations', 'finish-setup', '--setup', ...rest], environmentVariables, terminal);
   }
@@ -153,6 +177,14 @@ export async function run(
       if (rest.length > 1 || (rest.length === 1 && rest[0] !== '--install')) { terminal.writeError(commandUsage(['update'], environmentVariables)); return 1; }
       if (!configuration.business || !BUILD_DEPLOYMENT) { terminal.writeError('Updates require a channel-locked Inheriti® Business build.'); return 1; }
       return await updateCli(context, terminal, CLI_VERSION, rest[0] === '--install');
+    }
+    const widgetSetup = command === 'automations' && rest[0] === 'finish-setup' && rest[1] === '--setup'
+      && /^[a-f0-9]{4}-[a-f0-9]{8}$/i.test(rest[2] ?? '')
+      && (rest.length === 3 || (rest.length === 4 && rest[3] === '--prepare-deployment'));
+    if (widgetSetup && configuration.business && terminal.interactive && !(await context.sessions.load())) {
+      terminal.write('Sign in with the same SafeID as the widget. This saves a CLI session on this computer.');
+      const status = await login(context, terminal);
+      if (status !== 0) return status;
     }
     // shortcut: older installed clients cannot be blocked here, add server enforcement after OAuth clients are separated.
     if (configuration.business && BUILD_DEPLOYMENT &&
@@ -347,7 +379,7 @@ if (isEntrypoint) {
     }
   } else if (argv[0] && argv[0] !== '__skill-install' && argv[0] !== 'skill' &&
       !(argv[0] === 'automations' && argv[1] === 'examples') &&
-      !['--help', 'help', '--version', 'version', 'completion', '__complete', 'setup', 'safekey-agent'].includes(argv[0])) {
+      !['--help', 'help', '--version', 'version', 'completion', '__complete', 'setup', 'automation', 'safekey-agent'].includes(argv[0])) {
     await installSkill(fileURLToPath(new URL('..', import.meta.url)), process.env, terminal, [], true);
   }
   if (argv[0] !== '__skill-install') process.exitCode = await run(argv, process.env, terminal);

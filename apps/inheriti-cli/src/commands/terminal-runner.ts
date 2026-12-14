@@ -1,0 +1,116 @@
+import { CLI_VERSION } from '../cli-version.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import { AutomationProviderValue, githubAutomationWorkflowLocation } from '@safetech/inheriti-elements-core/node-base';
+import type { ApprovedAutomationSetup, AutomationConnection, AutomationSetupOperations, AutomationTrust } from '@safetech/inheriti-elements-core/node-base';
+import type { CliConfiguration } from '../configuration.js';
+import type { Terminal } from '../output.js';
+import type { CliContext } from '../session.js';
+import { automationFinishSetup } from './automation-finish-setup.js';
+import { connectSetupTerminal } from './automation-terminal.js';
+import { isDeepStrictEqual } from 'node:util';
+
+type Approved = {
+  setup: ApprovedAutomationSetup; organization: string; organizationId: string; responsible: string; plan: string; grantStatus?: string;
+  assets: { id: string; code: string; fieldNames: string[] }[];
+};
+
+export async function runTerminalSetup(context: CliContext, code: string, config: CliConfiguration, terminal: Terminal, signal: AbortSignal) {
+  if (!config.business || config.deployment !== 'local' || config.environment !== 'TEST' || !terminal.interactive)
+    throw new Error('Interactive local setup required.');
+  const post = async <T>(path: string, body: object): Promise<T> => {
+    const url = new URL('v1/automation-terminals/' + path, config.apiUrl);
+    const response = await fetch(url, { method: 'POST', redirect: 'error', credentials: 'omit',
+      signal: path === 'proof/cancel' ? AbortSignal.timeout(3000) : AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!response.ok) throw new Error('Terminal request unavailable.');
+    const value = await response.json() as { ok: boolean; result: T };
+    if (value.ok !== true) throw new Error('Unexpected terminal response.');
+    return value.result;
+  };
+  const session = await connectSetupTerminal(code, {
+    start: (locator, publicKey) => post('start', { locator, publicKey, version: CLI_VERSION, platform: process.platform + '-' + process.arch }),
+    connect: proof => post('proof/connect', proof),
+    consume: proof => post('proof/consume', proof),
+    consumed: proof => post('proof/consumed', proof),
+    cancel: proof => post('proof/cancel', proof),
+  });
+  try {
+    terminal.write('Select Confirm terminal in the widget. Approve in SafeKey Mobile only if the codes match.');
+    terminal.write(session.comparison.slice(0, 4) + ' ' + session.comparison.slice(4));
+    while (!await session.check()) await delay(2000, undefined, { signal });
+    const request = <T>(operation: string, payload = '{}') => {
+      const { id, locator, signature } = session.request(operation, payload);
+      return post<T>('request', { id, locator, signature, operation, payload });
+    };
+    const { setup, plan, assets, organization, organizationId, responsible } = await request<Approved>('setup');
+    const { connectionId, grantId, planId, responsibleMemberId, provider } = setup;
+    if (connectionId !== setup.setupId || !connectionId.startsWith(code.toLowerCase().slice(5)) ||
+        !organizationId.startsWith(code.toLowerCase().slice(0, 4)) || !responsibleMemberId ||
+        !Array.isArray(assets) || !assets.length || !Array.isArray(setup.fields) ||
+        [organization, plan, responsible, setup.serviceName].some(value => typeof value !== 'string' || /[\x00-\x1f\x7f]/.test(value)))
+      throw new Error('Invalid approved setup.');
+    const deny = (): never => { throw new Error('This operation is outside the approved setup.'); };
+    let reviewed: AutomationTrust | undefined;
+    const review = async (trust: AutomationTrust) => {
+      if (!AutomationProviderValue.from(provider).accepts(trust)) deny();
+      if (reviewed) {
+        if (!isDeepStrictEqual(reviewed, trust)) deny();
+        return;
+      }
+      if (trust.method !== 'PORTABLE_SIGNED_ASSERTION') {
+        const result = await request<{ bound: boolean }>('target', JSON.stringify(trust));
+        if (result.bound !== true) deny();
+      }
+      reviewed = trust;
+    };
+    const read = async () => {
+      const { connection } = await request<{ connection: AutomationConnection | null }>('connection');
+      if (connection) {
+        if (connection.id !== connectionId || connection.provider !== provider ||
+            connection.environment !== config.environment || !['VERIFIED', 'PENDING_VERIFICATION'].includes(connection.status)) deny();
+        await review(connection.trust);
+      }
+      return connection;
+    };
+    const operations: AutomationSetupOperations = {
+      getApprovedSetup: async locator => locator === code.toLowerCase() ? setup : deny(),
+      listMembers: async () => [{ id: responsibleMemberId, firstName: responsible }],
+      listConnections: async () => { const item = await read(); return item ? [item] : []; },
+      getConnection: async id => id === connectionId ? (await read()) ?? deny() : deny(),
+      createConnection: async input => {
+        if (input.id !== connectionId || input.provider !== provider || input.environment !== config.environment) deny();
+        await review(input.trust);
+        if (input.trust.method === 'PORTABLE_SIGNED_ASSERTION') await request('register-runner', input.trust.publicKey);
+        else await request('register-provider');
+      },
+      startPairing: async (id, pairingId) => id === connectionId ? request('pair', pairingId) : deny(),
+      listGrants: async id => {
+        if (id !== planId) deny();
+        const { grantStatus } = await request<Approved>('setup');
+        return grantStatus ? [{ id: grantId, planId, connectionId, responsibleMemberId, status: grantStatus }] : [];
+      },
+      createGrant: async (id, input) => {
+        if (id !== planId || input.id !== grantId || input.connectionId !== connectionId || input.responsibleMemberId !== responsibleMemberId) deny();
+        await request('create-grant');
+      },
+      activateGrant: async (id, grant) => {
+        if (id !== planId || grant !== grantId) deny();
+        await request('activate-grant');
+      },
+      prepareGithubWorkflow: async (id, input, trust) => {
+        if (id !== connectionId || input.planId !== planId || !input.includePairing || !isDeepStrictEqual(trust, reviewed)) deny();
+        const expected = githubAutomationWorkflowLocation(trust.repositoryName, trust.workflow);
+        const result = await request<{ environment: string; location: typeof expected; workflow: string }>('workflow', JSON.stringify(input.values));
+        if (result.environment !== trust.environment || !isDeepStrictEqual(result.location, expected) ||
+            typeof result.workflow !== 'string' || !result.workflow.trim()) deny();
+        return result.workflow;
+      },
+      listPlans: deny, getVerifiedGithubRelease: deny, verifyConnection: deny, disableConnection: deny,
+      changeTrust: deny, revokeGrant: deny, replaceResponsibleMember: deny,
+    };
+    return await automationFinishSetup({
+      ...context, organization: { id: organizationId, name: organization, roleName: '' },
+      terminalSetup: { operations, plan: { name: plan, assets } },
+    }, config, terminal, ['--setup', code], signal);
+  } finally { await session.cancel().catch(() => undefined); }
+}

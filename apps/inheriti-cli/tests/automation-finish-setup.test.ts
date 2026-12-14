@@ -141,7 +141,7 @@ describe('automations finish-setup', () => {
 
     const workload = ['--project', 'acme-payments', '--region', 'europe-west1', '--job', 'settlement-worker'];
     expect(commands.automationManage.mock.calls.map(call => call[4])).toEqual([
-      ['create', '--id', setupId, '--name', 'settlement-worker', '--provider', 'GOOGLE_CLOUD', '--deployment-environment', 'TEST', ...workload],
+      ['create', '--id', setupId, '--name', 'settlement-worker', '--provider', 'GOOGLE_CLOUD', '--deployment-environment', 'TEST', '--audience-base', 'https://api.example/v1/automation-connections', ...workload],
       ['grant', 'create', '--plan', planId, '--id', grantId, '--connection', setupId, '--member', 'agent-1'],
       ['grant', 'activate', '--plan', planId, '--grant', grantId],
     ]);
@@ -256,8 +256,17 @@ it('rejects deployment preparation for cloud providers', async () => {
 it.each(['LOCAL', 'DEPLOYMENT'] as const)('rejects a command that contradicts the approved %s mode', async runnerMode => {
   const { run } = fixture({ ...settlementJob, provider: 'PORTABLE', destination: 'portable-runner', runnerMode, workload: {} }, { interactive: true });
   const argv = ['--setup', 'ABCD-3A37E640'];
-  if (runnerMode === 'LOCAL') argv.push('--prepare-deployment');
+  argv.push(runnerMode === 'LOCAL' ? '--prepare-deployment' : '--on-runner');
   expect(await run(argv)).toBe(1);
   expect(commands.promptSelect).not.toHaveBeenCalled();
   expect(commands.automationManage).not.toHaveBeenCalled();
+});
+
+it('uses the approved deployment mode without requiring a flag on a widget code', async () => {
+  const { run, output } = fixture({ ...settlementJob, destination: 'portable-runner', provider: 'PORTABLE',
+    runnerMode: 'DEPLOYMENT', workload: {} }, { interactive: true });
+  commands.promptSelect.mockResolvedValueOnce('no');
+  expect(await run(['--setup', 'ABCD-3A37E640'])).toBe(0);
+  expect(output.join(' ')).toContain('inheriti-runner.json');
+  expect(commands.pairAutomationIdentity).not.toHaveBeenCalled();
 });

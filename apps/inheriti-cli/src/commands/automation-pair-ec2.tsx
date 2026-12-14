@@ -21,8 +21,8 @@ export async function pairEc2AutomationInstance(
     !options['--instance'] || (!terminal.interactive && !options['--expect-role'])) {
     terminal.writeError(usage); return 1;
   }
-  if (!(await context.core.getAccessToken())) { terminal.writeError('Sign in before pairing automation.'); return 1; }
-  const operations = createAutomationSetupOperations({ apiUrl: configuration.apiUrl, organizationId: context.organization!.id,
+  if (!context.terminalSetup && !(await context.core.getAccessToken())) { terminal.writeError('Sign in before pairing automation.'); return 1; }
+  const operations = context.terminalSetup?.operations ?? createAutomationSetupOperations({ apiUrl: configuration.apiUrl, organizationId: context.organization!.id,
     environment: configuration.environment, getBearerToken: () => context.core.getAccessToken() });
   const connection = await operations.getConnection(options['--connection']);
   if (connection.provider !== 'AWS' || connection.trust.method !== 'AWS_IAM_ROLE' || connection.status === 'DISABLED') {

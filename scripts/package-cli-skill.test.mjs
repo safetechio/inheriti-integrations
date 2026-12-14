@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -42,6 +42,17 @@ test('installs desktop CLI builds side by side in one npm prefix', () => {
     writeFileSync(join(skill, 'SKILL.md'), '---\nname: inheriti-cli\ndescription: Example\n---\nUse inheriti help.\n');
     writeFileSync(join(dist, 'safekey-agent-starter.json'), '{".gitignore": "node_modules", "package-lock.json": "{}"}');
     writeFileSync(join(dist, 'safetech-safekey-agent-sdk-0.1.0.tgz'), 'local SDK package');
+    mkdirSync(join(dist, 'workers'));
+    writeFileSync(join(dist, 'workers', 'ssdp-v2.node-worker.js'), 'worker fixture');
+    writeFileSync(join(dist, 'build-deployment.json'), '{"deployment":"dev"}');
+    writeFileSync(join(root, 'package.json'), '{"version":"1.2.3"}');
+    const stale = spawnSync(process.execPath, [packager, '--deployment=dev'], { cwd: root, encoding: 'utf8' });
+    assert.notEqual(stale.status, 0);
+    assert.match(stale.stderr, /Rebuild the CLI with the embedded SSDP worker/);
+    rmSync(join(dist, 'workers'), { recursive: true });
+    mkdirSync(join(dist, 'compose-runtime'));
+    writeFileSync(join(dist, 'compose-runtime', 'runner.js.map'), '{}');
+    writeFileSync(join(dist, 'main.js.map'), '{}');
     writeFileSync(join(dist, 'main.js'), '#!/usr/bin/env node\nimport { readFileSync } from "node:fs";\nif (process.argv[2] === "version") console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).version);\n');
     writeFileSync(join(root, 'package.json'), JSON.stringify({
       name: '@safetech/inheriti-cli', version: '1.2.3', type: 'module', bin: { inheriti: 'dist/main.js' }, dependencies: {},
@@ -76,6 +87,9 @@ test('installs desktop CLI builds side by side in one npm prefix', () => {
     for (const [, , bin, , version] of sideBySide) {
       assert.equal(command(join(binaries, windows ? `${bin}.cmd` : bin), ['version']), version);
       const installedDist = join(prefix, ...(windows ? [] : ['lib']), 'node_modules', '@safetech', bin.replace('inheriti', 'inheriti-cli'), 'dist');
+      assert.equal(existsSync(join(installedDist, 'main.js.map')), false);
+      assert.equal(existsSync(join(installedDist, 'compose-runtime', 'runner.js.map')), false);
+      assert.equal(existsSync(join(installedDist, 'workers')), false);
       assert.deepEqual(JSON.parse(readFileSync(join(installedDist, 'safekey-agent-starter.json'), 'utf8')),
         { '.gitignore': 'node_modules', 'package-lock.json': '{}' });
       assert.equal(readFileSync(join(installedDist, 'safetech-safekey-agent-sdk-0.1.0.tgz'), 'utf8'), 'local SDK package');
