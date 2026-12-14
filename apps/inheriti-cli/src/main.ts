@@ -194,7 +194,8 @@ export async function run(
         }
         terminal.writeError(commandUsage(['automations', 'runtime'], environmentVariables)); return 1;
       }
-      const scopedAutomation = (rest[0] === 'setup' && rest[1] === 'github') || (rest[0] === 'create' && rest[1] === 'github') || rest[0] === 'grant' || rest[0] === 'status' || rest[0] === 'finish-setup'
+      const scopedAutomation = ['setup', 'create', 'grant', 'status', 'finish-setup'].includes(rest[0]!) ||
+        (rest[0] === 'pair' && rest[1] === 'start')
         ? extractOrganization(rest) : undefined;
       if (scopedAutomation && 'error' in scopedAutomation) { terminal.writeError(scopedAutomation.error); return 1; }
       const organization = await selectedOrganization(context, configuration, defaultConfigurationPath(environmentVariables), terminal, scopedAutomation?.organizationId);

@@ -1,13 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
-const { manage, metadata, publish, selectedOrganization, context } = vi.hoisted(() => ({
-  manage: vi.fn(async () => 0), metadata: vi.fn(async () => 0),
+const { manage, metadata, publish, selectedOrganization, context, setup } = vi.hoisted(() => ({
+  setup: vi.fn(async () => 0), manage: vi.fn(async () => 0), metadata: vi.fn(async () => 0),
   publish: vi.fn(async () => 0),
   selectedOrganization: vi.fn(async () => ({ id: 'org-1', name: 'Acme' })),
   context: vi.fn(() => ({ core: { getAccessToken: async () => 'human-token' }, sessions: { load: async () => false } })),
 }));
 vi.mock('../src/commands/automations.js', () => ({ automationManage: manage, automationMetadata: metadata }));
-vi.mock('../src/commands/automation-setup.js', () => ({ automationSetup: vi.fn(async () => 0) }));
+vi.mock('../src/commands/automation-setup.js', () => ({ automationSetup: setup }));
 vi.mock('../src/commands/secrets-publish-aws.js', () => ({ publishAwsSecrets: publish }));
 vi.mock('../src/organizations.js', async original => ({ ...(await original<object>()), selectedOrganization }));
 vi.mock('../src/session.js', async original => ({ ...(await original<object>()), createCliContext: context }));
@@ -114,4 +114,20 @@ it('shows management help without configuration', async () => {
   const { code, output } = await run('local', ['help', 'automations', 'verify'], false);
   expect(code).toBe(0);
   expect(output.write).toHaveBeenCalledWith(expect.stringContaining('native window'));
+});
+
+it.each([
+  ['create', '--provider', 'PORTABLE'],
+  ['pair', 'start', '--connection', 'runner'],
+  ['setup', '--plan', 'payments'],
+])('scopes the widget command %s to the approved organisation', async (...args) => {
+  const split = args[0] === 'pair' ? 2 : 1;
+  const argv = ['automations', ...args.slice(0, split), '--organization', 'org-1', ...args.slice(split)];
+  expect((await run('local', argv)).code).toBe(0);
+  expect(selectedOrganization).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(), 'org-1');
+  if (args[0] === 'setup') {
+    expect(setup).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), args.slice(1));
+    return;
+  }
+  expect(manage).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.any(AbortSignal), args);
 });
