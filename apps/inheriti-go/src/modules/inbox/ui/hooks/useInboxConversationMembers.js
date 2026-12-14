@@ -13,7 +13,7 @@ export function useInboxConversationMembers({ conversation, ownMemberId, partici
 
   function remove(id) {
     if (busy) return;
-    const name = names[id] || id;
+    const name = names[id] || 'this member';
     if (!window.confirm(`Remove ${name} from this conversation? Their unread messages and pending access will be permanently lost. Messages they already saved cannot be revoked.`)) return;
     onChange(conversation, 'REMOVE', id);
   }

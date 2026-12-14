@@ -1,5 +1,5 @@
-import { BUSINESS_DEPLOYMENTS, PROTECTED_FILE_FLAGS, createOrganizationKeys, latestIntegrationBuild, quickPlanAssetCatalog } from '@safetech/inheriti-elements-core/node';
-import type { InternalBuild, NodeIntegrationCore, QuickPlanInput } from '@safetech/inheriti-elements-core/node';
+import { BUSINESS_DEPLOYMENTS, PROTECTED_FILE_FLAGS, nodeOrganizationAccess, createOrganizationKeys, latestIntegrationBuild, quickPlanAssetCatalog } from '@safetech/inheriti-elements-core/node';
+import type { InternalBuild, NodeIntegrationCore, OrganizationAccess, QuickPlanInput } from '@safetech/inheriti-elements-core/node';
 import { TrayQuickPlans } from '../../quick-plan/main/quick-plans.js';
 import { TrayPlanEdit } from '../../quick-plan/main/plan-edit.js';
 import { CustodianPrompt } from '../../quick-plan/main/custodian-prompt.js';
@@ -21,6 +21,7 @@ import { TrayInboxAccess } from './tray-inbox-access.js';
 
 export type Deployment = keyof typeof BUSINESS_DEPLOYMENTS;
 export type TrayState = {
+  confirmationNumber?: string;
   status: 'restoring' | 'session-unavailable' | 'signed-out' | 'authorizing' | 'signed-in' | 'error';
   message?: string;
   organizations: { id: string; name: string }[];
@@ -57,33 +58,84 @@ export class TraySession {
   private readonly custodianPrompt = new CustodianPrompt();
   private readonly proDevice: ReturnType<typeof createTraySafeKeyPro>;
   private readonly inbox: TrayInbox;
+  private confirmation: { id: string; number: string } | undefined;
+  private publish?: () => void;
   private inboxPublisher: ((signal?: TrayInboxSignal) => void) | undefined;
   private inboxStatePublisher: (() => void) | undefined;
 
-  constructor(private readonly deployment: Deployment, localOverrides?: { apiUrl: string | undefined; issuer: string | undefined }) {
+  constructor(private readonly deployment: Deployment, localOverrides?: { apiUrl: string | undefined; issuer: string | undefined }, organizationAccess?: OrganizationAccess) {
     const config = BUSINESS_DEPLOYMENTS[deployment];
     const apiUrl = deployment === 'local' ? localOverrides?.apiUrl || config.apiUrl : config.apiUrl;
     const issuer = deployment === 'local' ? localOverrides?.issuer || config.issuer : config.issuer;
     this.auth = new TrayAuthRuntime(deployment, apiUrl, issuer, config.environment);
+    const subject = async () => (await this.auth.sessions.load())?.principal.subject;
+    const accessFor = async (id: string) => {
+      if (organizationAccess) return organizationAccess;
+      const account = await subject();
+      if (!account) throw new Error('reauthentication_required');
+      return nodeOrganizationAccess({ apiUrl, organizationId: id, environment: config.environment, subject: account }, {
+        activeSubject: subject, getBearerToken: () => this.auth.getAccessToken(),
+        present: number => {
+          if (this.confirmation || this.organization.selectedId !== id || this.status !== 'signed-in') throw new Error('relay_interaction_required');
+          const prompt = { id, number };
+          this.confirmation = prompt;
+          this.publish?.();
+          return () => { if (this.confirmation === prompt) { this.confirmation = undefined; this.publish?.(); } };
+        },
+      });
+    };
     this.organizationKeyVault = new OrganizationKeyVault(deployment, async () => (await this.auth.sessions.load())?.principal, issuer);
     this.organizationKeys = createOrganizationKeys({ apiUrl, environment: config.environment, getBearerToken: () => this.auth.getAccessToken(),
-      keyVault: this.organizationKeyVault });
+      keyVault: this.organizationKeyVault, ...(organizationAccess ? { organizationAccess } : {}) });
+    const inboxKey = async (id: string, signal: AbortSignal, onRelaySession?: () => void) => {
+      const access = await accessFor(id);
+      signal.throwIfAborted();
+      if (!access) return this.organizationKeys.resolve(id, signal, onRelaySession);
+      if (access.organizationId !== id) throw new Error('invalid_organization_access');
+      return this.organizationKeyVault.withScope(async () => {
+        const ref = { system: 'INHERITI_BUSINESS' as const, contextId: id };
+        const cached = await this.organizationKeyVault.load(ref);
+        const key = cached ? Buffer.from(cached).toString('hex') : await access.resolve(ref, signal, onRelaySession);
+        if (!key) throw new Error('organization_key_unavailable');
+        await access.verifyLocal(key);
+        signal.throwIfAborted();
+        if (!cached) await this.organizationKeyVault.store(ref, Buffer.from(key, 'hex'));
+        signal.throwIfAborted();
+        return key;
+      });
+    };
     this.inbox = new TrayInbox(apiUrl, config.environment, () => this.auth.getAccessToken(),
       async () => (await this.auth.sessions.load())?.principal,
-      (id, signal, onRelaySession) => this.organizationKeys.resolve(id, signal, onRelaySession), () => {
+      inboxKey, () => {
         if (this.organization.pendingSelections || this.status !== 'signed-in' || !this.organization.selectedId) throw new Error('organization_required');
         return this.organization.selectedId;
-      }, (signal) => this.inboxPublisher?.(signal), () => this.inboxStatePublisher?.());
+      }, (signal) => this.inboxPublisher?.(signal), () => this.inboxStatePublisher?.(),
+      async (id, memberId) => {
+        const access = await accessFor(id);
+        if (!access) return undefined;
+        const devices = await access.inboxDevices?.(memberId);
+        if (access.organizationId !== id || !Array.isArray(devices)) throw new Error('untrusted_inbox_directory');
+        return devices;
+      });
     this.proDevice = createTraySafeKeyPro(deployment, this.custodianPrompt);
-    this.quickPlans = new TrayQuickPlans(apiUrl, config.environment, () => this.auth.getAccessToken(), (id, signal, onRelaySession) => this.organizationKeys.resolve(id, signal, onRelaySession));
+    this.quickPlans = new TrayQuickPlans(apiUrl, config.environment, () => this.auth.getAccessToken(), (id, signal, onRelaySession) => this.organizationKeys.resolve(id, signal, onRelaySession), accessFor);
     this.planEdit = new TrayPlanEdit(apiUrl, config.environment, () => this.auth.getAccessToken(),
-      async () => (await this.auth.sessions.load())?.principal, (id, signal, onRelaySession) => this.organizationKeys.resolve(id, signal, onRelaySession), {
+      async () => (await this.auth.sessions.load())?.principal, async (id, signal, onRelaySession, planId) => {
+        const access = await accessFor(id);
+        if (!access) return this.organizationKeys.resolve(id, signal, onRelaySession);
+        if (!planId || !access.resolveConfiguration || access.organizationId !== id) throw new Error('confirmed_relay_scope_required');
+        const key = await access.resolveConfiguration(planId, { system: 'INHERITI_BUSINESS', contextId: id }, signal, onRelaySession);
+        if (!key) throw new Error('organization_key_unavailable');
+        await access.verifyLocal(key);
+        signal?.throwIfAborted();
+        return key;
+      }, {
       selectCustodianDevice: () => this.custodianPrompt.choose(!!this.proDevice),
       proDevice: this.proDevice,
     });
     this.inboxAccess = new TrayInboxAccess(() => ({ selectedId: this.organization.selectedId,
       selecting: !!this.organization.pendingSelections, signedIn: this.status === 'signed-in' }),
-    (id, signal) => this.organizationKeys.resolve(id, signal));
+    inboxKey);
     this.organization = new TrayOrganizationContext(this.auth, this.quickPlans, this.planEdit, this.inbox,
       () => this.organizationKeys.clear(), () => this.inboxAccess.reset(),
       () => this.status === 'signed-in', () => this.signingOut);
@@ -91,7 +143,7 @@ export class TraySession {
       this.quickPlans, this.planEdit, this.organizationKeys, this.custodianPrompt, this.proDevice, () => this.signingOut);
   }
 
-  setPublisher(publish: () => void): void { this.custodianPrompt.setPublisher(publish); }
+  setPublisher(publish: () => void): void { this.publish = publish; this.custodianPrompt.setPublisher(publish); }
   setInboxPublisher(publish: (signal?: TrayInboxSignal) => void): void { this.inboxPublisher = publish; }
   setInboxStatePublisher(publish: () => void): void { this.inboxStatePublisher = publish; }
   inboxSessionRevision(): number { return this.authenticationRevision; }
@@ -114,6 +166,8 @@ export class TraySession {
     const accounts = this.accountSwitcher.snapshot;
     return {
       status: this.status,
+      ...(this.status === 'signed-in' && this.confirmation && this.confirmation.id === this.organization.selectedId &&
+        !this.organization.pendingSelections ? { confirmationNumber: this.confirmation.number } : {}),
       ...(message ? { message } : {}),
       organizations: this.organization.organizations.map(({ id, name }) => ({ id, name })),
       teams: this.organization.pendingSelections ? [] : quickPlans.teams,
@@ -364,12 +418,11 @@ export class TraySession {
     await this.inbox.prepare();
     return this.inboxState();
   }
+  assertInboxAccess(): void { this.inboxAccess.assertReady(); }
   prepareInboxAccess(requestId: number): Promise<void> { return this.inboxAccess.prepare(requestId); }
   cancelInboxAccess(requestId?: number): void { this.inboxAccess.cancel(requestId); }
-  async replaceInboxDevice(): Promise<InboxIdentityState & { protectedFileEnabled: boolean }> {
-    await this.inbox.replace();
-    return this.inboxState();
-  }
+  requestInboxLink() { return this.inbox.requestLink(); }
+  checkInboxLink() { return this.inbox.checkLink(); }
   cancelInboxPreparation(): void { this.inbox.cancelPreparation(); }
   listInboxParticipants(input?: { q?: string; limit?: number; offset?: number }) { return this.inbox.listParticipants(input); }
   listInboxMembers(input?: { q?: string; limit?: number; offset?: number }) { return this.inbox.listMembers(input); }

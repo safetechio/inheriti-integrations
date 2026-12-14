@@ -1,9 +1,10 @@
+import { isOrganisationKeyUnavailable } from '../src/modules/inbox/ui/utils/inboxDisplay.js';
 import React, { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { InboxMessageList } from '../src/modules/inbox/ui/components/InboxMessageList.jsx';
 import { InboxRevealProgress } from '../src/modules/inbox/ui/components/InboxRevealProgress.jsx';
-import { clearPendingSend, fileSendErrorMessage, finishAcknowledgement, isOrganisationKeyUnavailable, protectedSegmentsForSend } from '../src/modules/inbox/ui/hooks/useInboxMessages.js';
+import { clearPendingSend, fileSendErrorMessage, finishAcknowledgement, protectedSegmentsForSend } from '../src/modules/inbox/ui/hooks/useInboxMessages.js';
 
 globalThis.React = React;
 

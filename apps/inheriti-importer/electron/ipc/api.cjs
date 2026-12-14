@@ -1,8 +1,32 @@
 const { app } = require('electron');
+const { challengeAuthority } = require('../lib/authority.cjs');
 const { handle } = require('../lib/ipc-guard.cjs');
 const { bearerApiFetch, relayApiFetch } = require('../lib/api-transport.cjs');
 
 function register(runtimeReady, runtime) {
+  async function enrolled({ organizationId, sessionFamilyId }) {
+    await runtimeReady;
+    const capture = runtime.capture();
+    const session = await runtime.sessionDescriptor();
+    if (!capture.subject || !session || session.sessionFamilyId !== sessionFamilyId ||
+        typeof organizationId !== 'string' || !organizationId || !runtime.isCurrent(capture)) throw new Error('AUTH_CONTEXT_CHANGED');
+    const scope = { organizationId, subject: capture.subject, environment: runtime.environment,
+      apiUrl: new URL('/integrations/', runtime.apiOrigin).href };
+    const record = await runtime.sdk.readNodeEnrollment(scope);
+    if (!runtime.isCurrent(capture)) throw new Error('AUTH_CONTEXT_CHANGED');
+    return { scope, record, capture };
+  }
+  handle('api:enrollment', async (_event, context) => {
+    const { scope, record } = await enrolled(context);
+    return { scope, record };
+  });
+  handle('api:authority', async (_event, context, nonce) => {
+    const { record, capture } = await enrolled(context);
+    const signature = await challengeAuthority(record, runtime.apiOrigin, nonce);
+    if (!runtime.isCurrent(capture)) throw new Error('AUTH_CONTEXT_CHANGED');
+    return signature;
+  });
+
   handle('api:request', async (_event, request) => {
     await runtimeReady;
     const capture = runtime.capture();

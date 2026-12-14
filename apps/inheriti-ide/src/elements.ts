@@ -1,5 +1,5 @@
 import { createNodeIntegrationCore, INTEGRATION_AUTHORITY } from '@safetech/inheriti-elements-core/node';
-import type { NodeIntegrationCore } from '@safetech/inheriti-elements-core/node';
+import type { NodeIntegrationCore, OrganizationAccess } from '@safetech/inheriti-elements-core/node';
 import type { OperatorSessionStore } from '@safetech/inheriti-elements-core';
 import type { ExtensionConfiguration } from './configuration.js';
 import type { SecretStorage } from 'vscode';
@@ -11,9 +11,11 @@ export function createExtensionCore(
   sessions: OperatorSessionStore,
   secrets: SecretStorage,
   organizationId?: string,
+  organizationAccess?: OrganizationAccess,
 ): NodeIntegrationCore {
   return createNodeIntegrationCore({
     apiUrl: configuration.apiUrl,
+    ...(organizationAccess ? { organizationAccess } : {}),
     ...(configuration.business ? { business: true as const, businessAuthority: INTEGRATION_AUTHORITY, ...(organizationId ? { organizationId } : {}) }
       : { applicationId: configuration.applicationId! }),
     // Declared, not composed: with a passphrase stored the editor derives the key itself; without

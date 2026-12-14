@@ -1,5 +1,6 @@
 import { availabilityMessage, trayMessages as messages } from '../../../../messages.js';
 import { useEffect, useRef, useState } from 'react';
+import { ORGANISATION_KEY_UNAVAILABLE, isOrganisationKeyUnavailable } from '../utils/inboxDisplay.js';
 import { INBOX_MESSAGE_EXPIRY_DAYS } from '../inboxSettings.js';
 import { useInboxReadActions } from './useInboxReadActions.js';
 import { useInboxUnitReveals } from './useInboxUnitReveals.js';
@@ -7,13 +8,10 @@ import { draftSegments, markDraft, unmarkDraft, updateMarkedDraft } from './inbo
 export { finishAcknowledgement } from './useInboxReadActions.js';
 
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
-const ORGANISATION_KEY_UNAVAILABLE = 'Organisation Key unavailable. Claim it in SafeKey Mobile, or ask an owner to finish setup, then try again.';
-
-export function isOrganisationKeyUnavailable(failure) {
-  return /master_key_required|MasterKeyRequired/i.test(String(failure));
-}
+const DEVICE_CHANGED = 'A device changed. We couldn’t confirm it yet. Your message wasn’t sent. Try again later.';
 
 export function fileSendErrorMessage(failure) {
+  if (String(failure).includes('inbox_device_changed')) return DEVICE_CHANGED;
   if (isOrganisationKeyUnavailable(failure)) return ORGANISATION_KEY_UNAVAILABLE;
   const availability = availabilityMessage(failure);
   if (availability) return availability;
@@ -273,7 +271,7 @@ export function useInboxMessages(onClose) {
     } catch (failure) {
       if (String(failure).toLowerCase().includes('inbox_parent_failed')) clearPendingSend(pending);
       if (session.current === sendSession && pendingSends.current.get(clientId) === pending) setPendingMessages(messages => messages.map(message => message.clientId === clientId
-        ? { ...message, status: 'failed', error: isOrganisationKeyUnavailable(failure) ? ORGANISATION_KEY_UNAVAILABLE
+        ? { ...message, status: 'failed', error: String(failure).includes('inbox_device_changed') ? DEVICE_CHANGED : isOrganisationKeyUnavailable(failure) ? ORGANISATION_KEY_UNAVAILABLE
           : availabilityMessage(failure) ?? (String(failure).includes('INBOX_UNAVAILABLE') ? 'Secure Chat storage is unavailable. Try again later.'
             : 'Could not send. Try again.') } : message));
     } finally { pending.inFlight = false; }

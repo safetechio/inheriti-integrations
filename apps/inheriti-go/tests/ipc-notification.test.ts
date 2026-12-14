@@ -164,9 +164,12 @@ it('returns Inbox plaintext only through a trusted explicit open', async () => {
   const webContents = { mainFrame: frame };
   const event = { sender: webContents, senderFrame: frame };
   const openInboxText = vi.fn(async () => ({ text: 'secret', leaseId: 'lease', leaseExpiresAt: 'later' }));
-  registerTrayIpc({ openInboxText } as never, () => ({ webContents }) as never, vi.fn());
+  const assertInboxAccess = vi.fn().mockImplementationOnce(() => { throw new Error('Access required'); });
+  registerTrayIpc({ assertInboxAccess, openInboxText } as never, () => ({ webContents }) as never, vi.fn());
   const open = mock.handlers.get('tray:inbox-open-text')!;
   await expect(open({ sender: webContents, senderFrame: {} }, 'conversation', 'message')).rejects.toThrow();
+  expect(assertInboxAccess).not.toHaveBeenCalled();
+  await expect(open(event, 'conversation', 'message')).rejects.toThrow('Access required');
   expect(openInboxText).not.toHaveBeenCalled();
   expect(await open(event, 'conversation', 'message')).toEqual({ text: 'secret', leaseId: 'lease', leaseExpiresAt: 'later' });
   expect(openInboxText).toHaveBeenCalledWith('conversation', 'message');
@@ -178,7 +181,7 @@ it('refreshes unread state only after a successful Inbox read', async () => {
   const event = { sender: webContents, senderFrame: frame };
   const refreshBadge = vi.fn();
   const listNormalInboxMessages = vi.fn(async () => ({ items: [], unreadCount: 0 }));
-  registerTrayIpc({ listNormalInboxMessages } as never, () => ({ webContents }) as never,
+  registerTrayIpc({ assertInboxAccess: vi.fn(), listNormalInboxMessages } as never, () => ({ webContents }) as never,
     vi.fn(), undefined, undefined, undefined, refreshBadge);
   const read = mock.handlers.get('tray:inbox-normal-messages')!;
   await expect(read({ sender: webContents, senderFrame: {} }, 'conversation')).rejects.toThrow();
@@ -195,7 +198,7 @@ it('passes a bounded Inbox member search to the selected session', async () => {
   const webContents = { mainFrame: frame };
   const event = { sender: webContents, senderFrame: frame };
   const listInboxParticipants = vi.fn(async () => ({ items: [] }));
-  registerTrayIpc({ listInboxParticipants } as never, () => ({ webContents }) as never, vi.fn());
+  registerTrayIpc({ assertInboxAccess: vi.fn(), listInboxParticipants } as never, () => ({ webContents }) as never, vi.fn());
   const search = mock.handlers.get('tray:inbox-participants')!;
   await search(event, 'Ada');
   expect(listInboxParticipants).toHaveBeenCalledWith({ q: 'Ada' });
@@ -207,7 +210,7 @@ it('creates an Inbox conversation with a bounded, unique member selection', asyn
   const webContents = { mainFrame: frame };
   const event = { sender: webContents, senderFrame: frame };
   const createInboxConversation = vi.fn(async () => ({ id: 'conversation' }));
-  registerTrayIpc({ createInboxConversation } as never, () => ({ webContents }) as never, vi.fn());
+  registerTrayIpc({ assertInboxAccess: vi.fn(), createInboxConversation } as never, () => ({ webContents }) as never, vi.fn());
   const create = mock.handlers.get('tray:inbox-create-conversation')!;
   await expect(create({ sender: webContents, senderFrame: {} }, 'Test', ['a'])).rejects.toThrow();
   await expect(create(event, '', ['a'])).rejects.toThrow('Invalid Secure Chat title');
@@ -225,7 +228,7 @@ it('retries a pending Inbox ACK only for a trusted renderer', async () => {
   const event = { sender: webContents, senderFrame: frame };
   const retryInboxAck = vi.fn(async () => ({ acknowledgement: 'PENDING' }));
   const hideInboxText = vi.fn();
-  registerTrayIpc({ retryInboxAck, hideInboxText } as never, () => ({ webContents }) as never, vi.fn());
+  registerTrayIpc({ assertInboxAccess: vi.fn(), retryInboxAck, hideInboxText } as never, () => ({ webContents }) as never, vi.fn());
   const retry = mock.handlers.get('tray:inbox-retry-ack')!;
   await expect(retry({ sender: webContents, senderFrame: {} }, 'conversation', 'message')).rejects.toThrow();
   await expect(retry(event, 'conversation', 'message')).resolves.toEqual({ acknowledgement: 'PENDING' });
@@ -240,7 +243,7 @@ it('clears only the selected conversation for a trusted renderer', async () => {
   const webContents = { mainFrame: frame };
   const event = { sender: webContents, senderFrame: frame };
   const clearInboxHistory = vi.fn(async () => ({ clearedThroughSequence: 7 }));
-  registerTrayIpc({ clearInboxHistory } as never, () => ({ webContents }) as never, vi.fn());
+  registerTrayIpc({ assertInboxAccess: vi.fn(), clearInboxHistory } as never, () => ({ webContents }) as never, vi.fn());
   const clear = mock.handlers.get('tray:inbox-clear-history')!;
   await expect(clear({ sender: webContents, senderFrame: {} }, 'conversation')).rejects.toThrow();
   await expect(clear(event, '')).rejects.toThrow('Invalid Secure Chat identifier');
@@ -252,13 +255,13 @@ it('clears only the selected conversation for a trusted renderer', async () => {
 it('requires the trusted renderer for explicit Secure Chat device replacement', async () => {
   const frame = {};
   const webContents = { mainFrame: frame };
-  const replaceInboxDevice = vi.fn(async () => ({ status: 'ready' }));
-  registerTrayIpc({ replaceInboxDevice } as never, () => ({ webContents }) as never, vi.fn());
-  const replace = mock.handlers.get('tray:inbox-replace-device')!;
-  await expect(replace({ sender: webContents, senderFrame: {} })).rejects.toThrow('Untrusted renderer');
-  expect(replaceInboxDevice).not.toHaveBeenCalled();
-  await expect(replace({ sender: webContents, senderFrame: frame })).resolves.toEqual({ status: 'ready' });
-  expect(replaceInboxDevice).toHaveBeenCalledOnce();
+  const requestInboxLink = vi.fn(async () => ({ organizationId: 'org', requestId: 'request', purpose: 'REPLACE' }));
+  registerTrayIpc({ requestInboxLink } as never, () => ({ webContents }) as never, vi.fn(), 'https://business.test');
+  const link = mock.handlers.get('tray:inbox-link')!;
+  await expect(link({ sender: webContents, senderFrame: {} })).rejects.toThrow('Untrusted renderer');
+  expect(requestInboxLink).not.toHaveBeenCalled();
+  await link({ sender: webContents, senderFrame: frame });
+  expect(shell.openExternal).toHaveBeenCalledWith('https://business.test/#goLink=request&organization=org&purpose=REPLACE');
 });
 
 it('validates ordered parent segments and unit reveal at the trusted IPC boundary', async () => {
@@ -267,7 +270,7 @@ it('validates ordered parent segments and unit reveal at the trusted IPC boundar
   const event = { sender: webContents, senderFrame: frame };
   const sendInboxParent = vi.fn();
   const revealInboxUnit = vi.fn();
-  registerTrayIpc({ sendInboxParent, revealInboxUnit } as never, () => ({ webContents }) as never, vi.fn());
+  registerTrayIpc({ assertInboxAccess: vi.fn(), sendInboxParent, revealInboxUnit } as never, () => ({ webContents }) as never, vi.fn());
   const send = mock.handlers.get('tray:inbox-send-parent')!;
   const reveal = mock.handlers.get('tray:inbox-reveal-unit')!;
   const segments = [{ text: 'Hello ' }, { protectedText: 'secret', expiresAt: '2030-01-01T00:00:00.000Z' }];

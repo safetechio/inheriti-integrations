@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-export function AccountActionDialog({ title, children, confirmLabel, onConfirm, onCancel, busy = false, danger = false, progressLabel = 'Checking account…' }) {
+export function AccountActionDialog({ title, children, confirmLabel, cancelLabel = 'Cancel', onConfirm, onCancel, busy = false, danger = false, progressLabel = 'Checking account…' }) {
   const dialog = useRef(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -13,7 +13,7 @@ export function AccountActionDialog({ title, children, confirmLabel, onConfirm, 
       {children}
       {busy ? <div className="tray-account-dialog-progress" role="status"><span className="tray-restoring-track" aria-hidden="true"><span /></span>{progressLabel}</div>
         : <div className="tray-account-dialog-actions">
-          <button type="button" className="tray-account-dialog-cancel" autoFocus onClick={onCancel}>Cancel</button>
+          <button type="button" className="tray-account-dialog-cancel" autoFocus onClick={onCancel}>{cancelLabel}</button>
           <button type="button" className={danger ? 'button-sign-out' : undefined} onClick={onConfirm}>{confirmLabel}</button>
         </div>}
     </div>

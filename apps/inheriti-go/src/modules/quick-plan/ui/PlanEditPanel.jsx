@@ -1,3 +1,4 @@
+import { PhoneConfirmation } from './components/PhoneConfirmation.jsx';
 import { useState } from 'react';
 import { ScreenHeader } from '../../_shared/ui/components/ScreenHeader.jsx';
 import { ScreenFooter } from '../../_shared/ui/components/ScreenFooter.jsx';
@@ -55,6 +56,7 @@ export function PlanEditPanel({ messages, state, flow, onOpenApp, onSignIn }) {
   return <section className="tray-screen edit-screen" aria-label={messages.addOrEditAsset}>
     <ScreenHeader title={messages.addOrEditAsset} onBack={edit.status === 'recovery-required' || edit.actorMismatch ? flow.close : () => void flow.back()} backDisabled={edit.status !== 'recovery-required' && !edit.actorMismatch && cancelDisabled} />
     <div className="tray-scroll edit-scroll">
+      <PhoneConfirmation number={state.confirmationNumber} />
       {picking && edit.plans.length > 0 && <>
         <div className="edit-plan-heading"><span id="edit-plan-label">Your plans</span><span>{planSearch.trim() ? `${matchingPlans.length} of ${edit.plans.length}` : edit.plans.length} {edit.plans.length === 1 ? 'plan' : 'plans'}</span></div>
         <label className="edit-plan-search-field" htmlFor="edit-plan-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="7" cy="7" r="5" /><path d="m11 11 3.5 3.5" /></svg><input id="edit-plan-search" type="search" aria-label="Search plans by name" placeholder="Search plans" value={planSearch} onChange={(event) => { setPlanSearch(event.target.value); flow.setPlanId(''); }} maxLength={100} disabled={blocked || flow.canceling} /></label>

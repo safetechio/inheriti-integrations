@@ -35,39 +35,41 @@ export function registerInboxIpc(session: TraySession, trusted: (event: Electron
     publishInbox?.();
     return result;
   });
-  handle('tray:inbox-replace-device', async (event) => {
+  handle('tray:inbox-check-link', async (event) => {
     trusted(event);
-    const pending = session.replaceInboxDevice();
-    publishInbox?.();
-    const result = await pending;
-    publishInbox?.();
-    return result;
+    const linked = await session.checkInboxLink();
+    if (linked) publishInbox?.();
+    return linked;
   });
   handle('tray:inbox-cancel-preparation', (event) => { trusted(event); session.cancelInboxPreparation(); publishInbox?.(); });
   const inboxId = (value: unknown) => {
     if (typeof value !== 'string' || !value || value.length > 200) throw new Error('Invalid Secure Chat identifier');
     return value;
   };
-  handle('tray:inbox-participants', (event, query: unknown) => {
+  const requireChat = (event: Electron.IpcMainInvokeEvent) => {
     trusted(event);
+    session.assertInboxAccess();
+  };
+  handle('tray:inbox-participants', (event, query: unknown) => {
+    requireChat(event);
     if (query !== undefined && (typeof query !== 'string' || query.length > 100)) throw new Error('Invalid Secure Chat search');
     return session.listInboxParticipants(query ? { q: query } : undefined);
   });
   handle('tray:inbox-members', (event, query: unknown, offset: unknown) => {
-    trusted(event);
+    requireChat(event);
     if (query !== undefined && (typeof query !== 'string' || query.length > 100)) throw new Error('Invalid Secure Chat search');
     if (offset !== undefined && (!Number.isSafeInteger(offset) || (offset as number) < 0)) throw new Error('Invalid Secure Chat offset');
     return session.listInboxMembers({ ...(query ? { q: query } : {}), limit: 100, offset: (offset as number | undefined) ?? 0 });
   });
   handle('tray:inbox-create-conversation', (event, title: unknown, memberIds: unknown) => {
-    trusted(event);
+    requireChat(event);
     if (typeof title !== 'string' || !title.trim() || title.trim().length > 80) throw new Error('Invalid Secure Chat title');
     if (!Array.isArray(memberIds) || memberIds.length < 1 || memberIds.length > 49 ||
       new Set(memberIds).size !== memberIds.length) throw new Error('Invalid Secure Chat participants');
     return session.createInboxConversation(title.trim(), memberIds.map(inboxId));
   });
   handle('tray:inbox-change-participants', (event, conversationId: unknown, action: unknown, memberId: unknown, expectedRevision: unknown) => {
-    trusted(event);
+    requireChat(event);
     if (action !== 'ADD' && action !== 'REMOVE') throw new Error('Invalid Secure Chat action');
     if (!Number.isSafeInteger(expectedRevision) || (expectedRevision as number) < 1) throw new Error('Invalid Secure Chat revision');
     const conversation = inboxId(conversationId);
@@ -76,36 +78,36 @@ export function registerInboxIpc(session: TraySession, trusted: (event: Electron
     if (!uuid.test(conversation) || !uuid.test(member)) throw new Error('Invalid Secure Chat identifier');
     return session.changeInboxParticipants(conversation, { action, memberId: member, expectedRevision: expectedRevision as number });
   });
-  handle('tray:inbox-conversations', async (event) => { trusted(event); const page = await session.listInboxConversations(); refreshBadge?.(); return page; });
+  handle('tray:inbox-conversations', async (event) => { requireChat(event); const page = await session.listInboxConversations(); refreshBadge?.(); return page; });
   handle('tray:inbox-clear-history', async (event, conversationId: unknown) => {
-    trusted(event);
+    requireChat(event);
     const result = await session.clearInboxHistory(inboxId(conversationId));
     refreshBadge?.();
     return result;
   });
   handle('tray:inbox-normal-preparation', (event, conversationId: unknown) => {
-    trusted(event); return session.prepareNormalInbox(inboxId(conversationId));
+    requireChat(event); return session.prepareNormalInbox(inboxId(conversationId));
   });
   handle('tray:inbox-normal-messages', async (event, conversationId: unknown) => {
-    trusted(event); const result = await session.listNormalInboxMessages(inboxId(conversationId)); refreshBadge?.(); return result;
+    requireChat(event); const result = await session.listNormalInboxMessages(inboxId(conversationId)); refreshBadge?.(); return result;
   });
   handle('tray:inbox-send-normal', (event, conversationId: unknown, parentId: unknown, content: unknown) => {
-    trusted(event);
+    requireChat(event);
     if (typeof content !== 'string' || !content.trim() || content.length > 65536) throw new Error('Invalid Secure Chat message');
     return session.sendNormalInboxText(inboxId(conversationId), inboxId(parentId), content);
   });
   handle('tray:inbox-messages', (event, conversationId: unknown) => {
-    trusted(event);
+    requireChat(event);
     return session.listInboxMessages(inboxId(conversationId));
   });
   handle('tray:inbox-parents', async (event, conversationId: unknown) => {
-    trusted(event);
+    requireChat(event);
     const result = await session.listInboxParents(inboxId(conversationId));
     refreshBadge?.();
     return result;
   });
   handle('tray:inbox-send-parent', (event, conversationId: unknown, parentId: unknown, segments: unknown) => {
-    trusted(event);
+    requireChat(event);
     const conversation = inboxId(conversationId);
     const parent = inboxId(parentId);
     if (!Array.isArray(segments) || !segments.length || segments.length > 9) throw new Error('Invalid Secure Chat segments');
@@ -130,16 +132,16 @@ export function registerInboxIpc(session: TraySession, trusted: (event: Electron
       (completed, total) => { if (!event.sender.isDestroyed()) event.sender.send('tray:inbox-parent-send-progress', { parentId: parent, completed, total }); });
   });
   handle('tray:inbox-reveal-unit', (event, conversationId: unknown, parentId: unknown, unitId: unknown) => {
-    trusted(event);
+    requireChat(event);
     return session.revealInboxUnit(inboxId(conversationId), inboxId(parentId), inboxId(unitId));
   });
   handle('tray:inbox-send-text', (event, conversationId: unknown, content: unknown, expiresAt: unknown) => {
-    trusted(event);
+    requireChat(event);
     if (typeof content !== 'string' || !content.trim() || content.length > 10000 || typeof expiresAt !== 'string' || !Number.isFinite(Date.parse(expiresAt))) throw new Error('Invalid Secure Chat message');
     return session.sendInboxText(inboxId(conversationId), content, expiresAt);
   });
   handle('tray:inbox-send-file', async (event, conversationId: unknown, expiresAt: unknown) => {
-    trusted(event);
+    requireChat(event);
     if (typeof expiresAt !== 'string' || !Number.isFinite(Date.parse(expiresAt))) throw new Error('Invalid Secure Chat expiry');
     const conversation = inboxId(conversationId);
     try {
@@ -165,17 +167,17 @@ export function registerInboxIpc(session: TraySession, trusted: (event: Electron
     }
   });
   handle('tray:inbox-open-text', (event, conversationId: unknown, messageId: unknown) => {
-    trusted(event);
+    requireChat(event);
     return session.openInboxText(inboxId(conversationId), inboxId(messageId));
   });
   handle('tray:inbox-open-file', (event, conversationId: unknown, messageId: unknown) => {
-    trusted(event);
+    requireChat(event);
     return session.openInboxFile(inboxId(conversationId), inboxId(messageId),
       (completed, total, stage) => { if (!event.sender.isDestroyed()) event.sender.send('tray:inbox-transfer-progress', { completed, total, stage }); });
   });
-  handle('tray:inbox-protected-plans', (event) => { trusted(event); return session.listInboxProtectedFilePlans(); });
+  handle('tray:inbox-protected-plans', (event) => { requireChat(event); return session.listInboxProtectedFilePlans(); });
   handle('tray:inbox-open-protected-file', (event, input: unknown) => {
-    trusted(event);
+    requireChat(event);
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid protected file request');
     const selected = input as Record<string, unknown>;
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -188,7 +190,7 @@ export function registerInboxIpc(session: TraySession, trusted: (event: Electron
     (completed, total, stage) => { if (!event.sender.isDestroyed()) event.sender.send('tray:inbox-transfer-progress', { completed, total, stage }); });
   });
   handle('tray:inbox-open-file-for-plan', async (event, conversationId: unknown, messageId: unknown) => {
-    trusted(event);
+    requireChat(event);
     const conversation = inboxId(conversationId);
     const message = inboxId(messageId);
     const destroyed = () => session.cancelInboxTransfer();
@@ -202,12 +204,12 @@ export function registerInboxIpc(session: TraySession, trusted: (event: Electron
     } finally { event.sender.removeListener('destroyed', destroyed); }
   });
   handle('tray:inbox-accept-file-for-plan', (event, conversationId: unknown, messageId: unknown) => {
-    trusted(event);
+    requireChat(event);
     session.acceptInboxFileForPlan(inboxId(conversationId), inboxId(messageId));
   });
   handle('tray:inbox-cancel-transfer', (event) => { trusted(event); session.cancelInboxTransfer(); });
   handle('tray:inbox-retry-ack', (event, conversationId: unknown, messageId: unknown) => {
-    trusted(event);
+    requireChat(event);
     return session.retryInboxAck(inboxId(conversationId), inboxId(messageId));
   });
   handle('tray:inbox-hide-text', (event) => { trusted(event); session.hideInboxText(); });

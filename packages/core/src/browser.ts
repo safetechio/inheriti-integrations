@@ -1,4 +1,9 @@
-import { createBrowserElementsClient, HttpElementsApiPort } from '@safetech/inheriti-client-sdk/browser';
+export { enrolledAccess, enrollmentKey } from './organization-access.js';
+export type { EnrollmentScope, RelayDisplay, OrganizationAccess } from './organization-access.js';
+import { trustedCustody, type OrganizationAccess } from './organization-access.js';
+import * as browserSdk from '@safetech/inheriti-client-sdk/browser';
+import { enrolledAccess, type EnrollmentScope, type RelayDisplay } from './organization-access.js';
+import { MemoryKeyVault, createBrowserElementsClient, HttpElementsApiPort } from '@safetech/inheriti-client-sdk/browser';
 export { TOTP_DEFAULTS, TOTP_MIN_PERIOD, TOTP_MAX_PERIOD, generateTotpCode, normalizeTotpAlgorithm, normalizeTotpSecret, normalizeTotpSettings } from '@safetech/inheriti-core-sdk/core';
 import type { BrowserElementsClientOptions } from '@safetech/inheriti-client-sdk/browser';
 import type { DeclaredMasterKeySource, KeyVault, ListPlansInput, MasterKeyResolver, PlanDetail, PlanPage } from '@safetech/inheriti-client-sdk';
@@ -11,8 +16,21 @@ import { composeRevealWorkflows } from './workflows.js';
 import { businessApiTransport } from './business-api-transport.js';
 export { fieldMaxLength, fieldMaxLengths, assetName, fieldName } from './asset-metadata.js';
 
+export function browserOrganizationAccess(scope: EnrollmentScope, options: {
+  authorityTransport?: typeof fetch;
+  read(key: string): Promise<unknown>;
+  activeSubject(): Promise<string | undefined>;
+  present: RelayDisplay;
+  bearer(): Promise<string | null>;
+  transport: typeof fetch;
+}) {
+  return enrolledAccess(scope, { ...options, sdk: browserSdk,
+    api: new HttpElementsApiPort(scope.apiUrl, scope.environment, options.bearer, options.transport, { organizationId: scope.organizationId }) });
+}
+
 export type BrowserIntegrationCoreOptions = OperatorAuthOptions & {
   apiUrl: string;
+  organizationAccess?: OrganizationAccess;
   environment: ElementsEnvironment;
   /**
    * How this host obtains the Application's master key. Elements never holds it, so a host that
@@ -49,6 +67,8 @@ export type BrowserIntegrationCore = ElementsIntegrationCore<ListPlansInput, Pla
  * @tanstack/react-query into an MV3 service worker that has no DOM to render into.
  */
 export function createBrowserIntegrationCore(options: BrowserIntegrationCoreOptions): BrowserIntegrationCore {
+  if (options.organizationAccess && (!options.business || options.organizationAccess.organizationId !== options.organizationId))
+    throw new Error('invalid_organization_access');
   const auth: OperatorAuthFacade = createOperatorAuth(options);
   const bearer = async () => (await auth.getAccessToken()) ?? null;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
@@ -64,6 +84,7 @@ export function createBrowserIntegrationCore(options: BrowserIntegrationCoreOpti
     ...(options.masterKeys ? { masterKeys: options.masterKeys } : {}),
     ...(options.keyVault === undefined ? {} : { keyVault: options.keyVault }),
     ...(options.masterKey ? { masterKey: options.masterKey } : {}),
+    ...(options.organizationAccess ? trustedCustody(options.organizationAccess, options.keyVault ?? new MemoryKeyVault()) : {}),
     transport: bearerTransport,
     ...(options.reconstruction === undefined ? {} : { reconstruction: options.reconstruction }),
   });

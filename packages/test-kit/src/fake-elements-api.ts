@@ -22,6 +22,7 @@ export interface FakeElementsApiOptions {
   planId?: string;
   planName?: string;
   applicationId: string;
+  system?: 'INHERITI_BUSINESS' | 'INHERITI_ELEMENTS';
   /** 64 lowercase hex characters. Everything the fake seals is sealed under this. */
   masterKeyHex: string;
   assets?: readonly FakeAssetFixture[];
@@ -88,7 +89,7 @@ export class FakeElementsApi {
       verifiedStorageLayerTypes: ['INHERITI_VAULT', 'INHERITI_CHAIN', 'INHERITI_HSM'],
       masterKeyWrapped: true,
       tenantId: options.applicationId,
-      sourceReference: { system: 'INHERITI_ELEMENTS', contextId: options.applicationId, planId },
+      sourceReference: { system: options.system ?? 'INHERITI_ELEMENTS', contextId: options.applicationId, planId },
     };
 
     return new FakeElementsApi({
@@ -114,6 +115,7 @@ export class FakeElementsApi {
   private route(method: string, path: string, body: Record<string, unknown>): Response {
     const { planId } = this.options;
     if (method === 'GET' && path === `v1/plans/${planId}`) return ok(this.planDetail());
+    if (method === 'GET' && path === `v1/plans/${planId}/reveal-access`) return ok(null);
     /**
      * Master key acquisition, answered as "derive it yourself".
      *
@@ -134,7 +136,7 @@ export class FakeElementsApi {
         planId,
         masterKeyWrapped: true,
         tenantId: this.options.applicationId,
-        sourceReference: { system: 'INHERITI_ELEMENTS', contextId: this.options.applicationId, planId },
+        sourceReference: { system: this.options.system ?? 'INHERITI_ELEMENTS', contextId: this.options.applicationId, planId },
       });
     }
     if (method === 'POST' && path === `v1/plans/${planId}/reveals`) {

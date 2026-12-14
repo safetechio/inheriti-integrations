@@ -18,7 +18,7 @@ const appUrls: Record<Deployment, string | undefined> = {
   dev: 'https://business-dev.inheriti.com',
   stg: 'https://business-stg.inheriti.com',
   prod: 'https://business.inheriti.com',
-  local: undefined,
+  local: 'http://business.localhost:4400',
 };
 const appUrl = process.env.INHERITI_APP_URL ?? process.env.INHERITI_BUSINESS_URL ?? appUrls[deployment as Deployment];
 if (appUrl && !/^https:\/\//u.test(appUrl) && !/^http:\/\/localhost(?::\d+)?$/u.test(appUrl) &&

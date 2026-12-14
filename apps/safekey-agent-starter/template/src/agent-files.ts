@@ -1,7 +1,8 @@
 import { createPrivateKey, timingSafeEqual } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AgentInstallation, Id, NodeInstallationIdentity, type CustodyKeyProvider } from '@safetech/safekey-agent-sdk';
+import * as sdk from '@safetech/safekey-agent-sdk';
+import { AgentInstallation, Id, NodeInstallationIdentity, type CustodyKeyProvider, type SafeKeyAgentEnvironment } from '@safetech/safekey-agent-sdk';
 
 export class AgentFiles {
   readonly #dataDirectory = process.env.SAFEKEY_AGENT_DATA_DIR ?? './data';
@@ -13,6 +14,35 @@ export class AgentFiles {
 
   async policy(): Promise<Record<string, unknown> | undefined> {
     return this.readConfigurationFile(process.env.SAFEKEY_AGENT_POLICY_FILE ?? join(this.#dataDirectory, 'policy.json'));
+  }
+
+  async releaseTrust(environment: SafeKeyAgentEnvironment, identity: NodeInstallationIdentity) {
+    const path = process.env.SAFEKEY_AGENT_RELEASE_TRUST_FILE;
+    const marker = join(this.#dataDirectory, 'release-trust.required.json');
+    const required = await this.readConfigurationFile(marker);
+    if (path === undefined && !required) return {};
+    if (!path?.trim()) throw new Error('Missing required SAFEKEY_AGENT_RELEASE_TRUST_FILE.');
+    // Once opted in, losing the mount or the deployment setting must not restore policy-only mode.
+    if (!required) await writeFile(marker, '{"required":true}\n', { flag: 'wx', mode: 0o600 });
+    if (!('httpsAgentReleaseWitness' in sdk) || typeof sdk.httpsAgentReleaseWitness !== 'function')
+      throw new Error('This Agent SDK does not support independent release verification.');
+    const profile = await this.readConfigurationFile(path);
+    const installation = await this.installation();
+    if (!installation || !profile || typeof profile.endpoint !== 'string' ||
+      typeof profile.grantPublicKey !== 'string' || typeof profile.witnessPublicKey !== 'string')
+      throw new Error('Missing or invalid Agent release trust profile or installation.');
+    const { signing, wrapping } = identity.fingerprints;
+    const scope = {
+      environment, tenantId: installation.tenantId.value, memberId: installation.memberId.value,
+      installationId: installation.installationId.value, installationRevision: installation.revision,
+      signingFingerprint: signing, wrappingFingerprint: wrapping,
+    };
+    if (Object.entries(scope).some(([key, value]) => profile[key] !== value))
+      throw new Error('Agent release trust profile does not match this installation.');
+    return { releaseTrust: {
+      anchor: { ...scope, grantPublicKey: profile.grantPublicKey, witnessPublicKey: profile.witnessPublicKey },
+      read: sdk.httpsAgentReleaseWitness(profile.endpoint),
+    } };
   }
 
   async isOperator(authorization?: string): Promise<boolean> {

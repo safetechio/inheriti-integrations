@@ -10,6 +10,9 @@ import type {
  * docs/adr/0001-organization-key-boundary.md.
  */
 export default class InMemoryOrganizationKeyVault implements OrganizationKeyVault {
+  constructor(readonly acquireVerified?: OrganizationKeyVault['acquireVerified'],
+    readonly enrolledAccess?: OrganizationKeyVault['enrolledAccess']) {}
+
   private readonly entries = new Map<string, string>();
 
   private static keyFor(context: OrganizationKeyVaultContext): string {

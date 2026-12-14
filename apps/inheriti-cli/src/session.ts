@@ -10,17 +10,19 @@ import { selectCliCustodianDevice } from './safekey-pro.js';
 import { CliKeyVault } from './key-vault.js';
 
 export interface CliContext {
+  confirmationNumber?: () => string | undefined;
   core: NodeIntegrationCore;
   authConfiguration: NodeIntegrationCoreOptions['configuration'];
   sessions: FileOperatorSessionStore;
   organization?: BusinessOrganization;
+  organizationAccess?: NodeIntegrationCoreOptions['organizationAccess'];
   keyOwner: 'Application' | 'Organisation';
   keyVault?: CliKeyVault;
   safeKeyPro?: ReturnType<typeof createCliSafeKeyPro>;
 }
 
 /** The two secret destinations need only this reveal capability. */
-export type SecretRevealContext = Pick<CliContext, 'keyOwner' | 'safeKeyPro' | 'keyVault'> & {
+export type SecretRevealContext = Pick<CliContext, 'confirmationNumber' | 'keyOwner' | 'safeKeyPro' | 'keyVault'> & {
   core: Pick<NodeIntegrationCore, 'getAccessToken' | 'getPlan' | 'withReveal'>;
 };
 
@@ -33,6 +35,7 @@ export function createCliContext(
   configuration: CliConfiguration,
   sessionPath: string,
   organizationId?: string,
+  organizationAccess?: NodeIntegrationCoreOptions['organizationAccess'],
 ): CliContext {
   const keyVault: CliKeyVault = new CliKeyVault(sessionPath, configuration.apiUrl, configuration.environment, () => sessions.load());
   const sessions: FileOperatorSessionStore = new FileOperatorSessionStore(sessionPath, keyVault, configuration.business, {
@@ -54,6 +57,7 @@ export function createCliContext(
       : { applicationId: configuration.applicationId! }),
     // Declared, not composed: the SDK decides between deriving and asking the device that holds the
     // key, and speaks the relay protocol. This host only says what it has.
+    ...(organizationAccess ? { organizationAccess } : {}),
     masterKey: source ? { source } : {},
     keyVault,
     environment: configuration.environment,
@@ -75,7 +79,7 @@ export function createCliContext(
     },
   }) : initialCore;
   const safeKeyPro = createCliSafeKeyPro(configuration);
-  return { core, authConfiguration, sessions, keyVault, keyOwner: configuration.business ? 'Organisation' : 'Application',
+  return { core, authConfiguration, sessions, keyVault, ...(organizationAccess ? { organizationAccess } : {}), keyOwner: configuration.business ? 'Organisation' : 'Application',
     ...(safeKeyPro ? { safeKeyPro } : {}) };
 }
 

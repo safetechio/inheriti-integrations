@@ -12,12 +12,27 @@ import type { TraySession } from '../src/modules/launcher/main/state.js';
 
 beforeEach(() => handlers.clear());
 
+it('requires organisation access before chat operations and leaves setup and cancellation available', async () => {
+  const session = {
+    assertInboxAccess: vi.fn(() => { throw new Error('inbox_access_required'); }),
+    sendNormalInboxText: vi.fn(), checkInboxLink: vi.fn().mockResolvedValue(false), cancelInboxTransfer: vi.fn(),
+  };
+  registerInboxIpc(session as unknown as TraySession, vi.fn());
+  for (const action of ['members', 'create-conversation', 'normal-messages', 'send-normal', 'send-parent', 'open-text', 'open-file', 'clear-history']) {
+    await expect(handlers.get('tray:inbox-' + action)!({})).rejects.toThrow('inbox_access_required');
+  }
+  expect(session.sendNormalInboxText).not.toHaveBeenCalled();
+  await expect(handlers.get('tray:inbox-check-link')!({})).resolves.toBe(false);
+  await handlers.get('tray:inbox-cancel-transfer')!({});
+  expect(session.cancelInboxTransfer).toHaveBeenCalledOnce();
+});
+
 it.each([
   Object.assign(new Error('request_failed'), { status: 401 }),
   new Error('inbox_identity_http_401'),
   Object.assign(new Error('operator_token_expired'), { code: 'operator_token_expired' }),
 ])('signs out and publishes state on Secure Chat authentication expiry', async (error) => {
-  const session = { listInboxConversations: vi.fn().mockRejectedValue(error), signOut: vi.fn().mockResolvedValue(undefined) };
+  const session = { assertInboxAccess: vi.fn(), listInboxConversations: vi.fn().mockRejectedValue(error), signOut: vi.fn().mockResolvedValue(undefined) };
   const publish = vi.fn();
   const publishInbox = vi.fn();
   registerInboxIpc(session as unknown as TraySession, vi.fn(), publishInbox, publish);
@@ -30,7 +45,7 @@ it.each([
 
 it.each([Object.assign(new Error('forbidden'), { status: 403 }), new Error('network unavailable')])
   ('keeps the session on non-authentication Secure Chat failures', async (error) => {
-    const session = { listInboxConversations: vi.fn().mockRejectedValue(error), signOut: vi.fn() };
+    const session = { assertInboxAccess: vi.fn(), listInboxConversations: vi.fn().mockRejectedValue(error), signOut: vi.fn() };
     const publish = vi.fn();
     registerInboxIpc(session as unknown as TraySession, vi.fn(), undefined, publish);
 
@@ -43,7 +58,7 @@ it.each([
   [Object.assign(new Error('Unavailable'), { status: 503 }), 'elements_api_unavailable'],
   [Object.assign(new Error('Unavailable'), { status: 503, code: 'SERVICE_MAINTENANCE' }), 'service_maintenance'],
 ])('returns a stable outage without signing out or replaying a read', async (error, code) => {
-  const session = { listInboxConversations: vi.fn().mockRejectedValueOnce(error).mockResolvedValue({ items: [] }), signOut: vi.fn() };
+  const session = { assertInboxAccess: vi.fn(), listInboxConversations: vi.fn().mockRejectedValueOnce(error).mockResolvedValue({ items: [] }), signOut: vi.fn() };
   registerInboxIpc(session as unknown as TraySession, vi.fn());
 
   await expect(handlers.get('tray:inbox-conversations')!({})).rejects.toThrow(code as string);
@@ -68,7 +83,7 @@ it('keeps the current session when a canceled Inbox preparation reports late tok
 
 it('logs only safe file send failure metadata', async () => {
   const error = Object.assign(new Error('secret file contents'), { status: 503, code: 'secret', requestId: 'req_123', token: 'secret' });
-  const session = { sendInboxFile: vi.fn().mockRejectedValue(error), signOut: vi.fn() };
+  const session = { assertInboxAccess: vi.fn(), sendInboxFile: vi.fn().mockRejectedValue(error), signOut: vi.fn() };
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     registerInboxIpc(session as unknown as TraySession, vi.fn());
@@ -84,7 +99,7 @@ it('logs only safe file send failure metadata', async () => {
 });
 
 it('passes the safe share upload failure code to the file composer', async () => {
-  const session = { sendInboxFile: vi.fn().mockRejectedValue(new Error('inbox_share_upload_failed')) };
+  const session = { assertInboxAccess: vi.fn(), sendInboxFile: vi.fn().mockRejectedValue(new Error('inbox_share_upload_failed')) };
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     registerInboxIpc(session as unknown as TraySession, vi.fn());

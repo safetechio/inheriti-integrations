@@ -18,7 +18,6 @@ const reconcileReveal = vi.fn(async (_planId: string) => ({ kind: 'WARNING', mes
   detail: '', code: 'active_access_open', planId: _planId, revealId: '22222222-2222-4222-8222-222222222222' }));
 let revealState: Record<string, unknown> = { kind: 'IDLE' };
 let businessMode = false;
-let profileApiUrl: string | undefined;
 const hasMasterKey = vi.fn(async (_ref: unknown) => false);
 const loadCachedKey = vi.fn(async (_ref: unknown): Promise<Uint8Array | undefined> => undefined);
 const loadPlansMock = vi.fn(async () => ({ kind: 'EMPTY' }));
@@ -151,7 +150,7 @@ vi.mock('../src/shared/stored-configuration.js', () => ({
   },
 }));
 vi.mock('../src/shared/configuration.js', () => ({ resolveConfiguration: () => ({
-  apiUrl: profileApiUrl, issuer: 'https://safeid.test', environment: 'TEST', clientId: 'chrome-test',
+  apiUrl: 'https://business.test/integrations/', issuer: 'https://safeid.test', environment: 'TEST', clientId: 'chrome-test',
   ...(businessMode ? {} : { applicationId: 'standalone-test' }),
 }) }));
 vi.mock('../src/background/auth.js', () => ({ signIn: signInMock, chooseAnotherSafeIdAccount: vi.fn(async () => undefined) }));
@@ -225,7 +224,7 @@ beforeEach(() => {
   revokedProfiles.clear(); coreProfiles.length = 0;
   revealState = { kind: 'IDLE' };
   businessMode = false; workspaceFields = discovered; overlayFields = discovered; planFieldNames = ['username']; planListInputs.length = 0;
-  profileApiUrl = undefined;
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
 });
 
 function request(message: unknown): Promise<any> {
@@ -287,7 +286,6 @@ describe('service worker access routing', () => {
 
   it('shows profile name and email only for authenticated Business accounts', async () => {
     businessMode = true;
-    profileApiUrl = 'https://business.test/integrations/';
     mockProfiles.push({ id: 'account-b', issuer: 'https://safeid.test', environment: 'TEST',
       authorizedParty: 'chrome-test', subject: 'user-b', expiresAt: 0, active: false, needsSignIn: true });
     const fetchProfile = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true,
@@ -307,7 +305,6 @@ describe('service worker access routing', () => {
 
   it('shows the selected Business organisation role when available', async () => {
     businessMode = true;
-    profileApiUrl = 'https://business.test/integrations/';
     selectedOrganizations[JSON.stringify(['https://safeid.test', 'TEST', 'user-a'])] = 'org-a';
     const fetchProfile = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => ({ ok: true,
       json: async () => String(input).endsWith('/v1/organizations')

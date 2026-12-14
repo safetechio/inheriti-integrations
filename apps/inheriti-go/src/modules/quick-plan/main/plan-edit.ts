@@ -65,7 +65,7 @@ export class TrayPlanEdit {
 
   constructor(private readonly apiUrl: string, private readonly environment: 'TEST' | 'LIVE', private readonly getAccessToken: () => Promise<string | undefined>,
     private readonly getPrincipal: () => Promise<{ issuer: string; subject: string } | undefined>,
-    private readonly acquireKey?: (organizationId: string, signal?: AbortSignal, onRelaySession?: () => void) => Promise<string>, private readonly custodian?: Pick<Parameters<typeof createPlanEditOperations>[0], 'selectCustodianDevice' | 'proDevice'>) {}
+    private readonly acquireKey?: (organizationId: string, signal?: AbortSignal, onRelaySession?: () => void, planId?: string) => Promise<string>, private readonly custodian?: Pick<Parameters<typeof createPlanEditOperations>[0], 'selectCustodianDevice' | 'proDevice'>) {}
 
   state(): PlanEditState {
     let available = false;
@@ -501,7 +501,7 @@ export class TrayPlanEdit {
       getBearerToken: this.getAccessToken,
       selectCustodianDevice: this.custodian?.selectCustodianDevice,
       proDevice: this.custodian?.proDevice,
-      ...(this.acquireKey ? { acquireKey: (signal?: AbortSignal, onRelaySession?: () => void) => this.acquireKey!(this.organizationId!, signal, onRelaySession) } : {}),
+      ...(this.acquireKey ? { acquireKey: (signal?: AbortSignal, onRelaySession?: () => void, planId?: string) => this.acquireKey!(this.organizationId!, signal, onRelaySession, planId) } : {}),
       secureSessionStorage: this.checkpoint, payloadStorage: this.checkpoint, editRecoveryStore: this.checkpoint,
       eventListeners: { plan: this.eventConnection.listener },
     });
@@ -515,7 +515,7 @@ export class TrayPlanEdit {
 
   private session(): PlanEditSessionCoordinator {
     if (!this.organizationId || !this.checkpoint) throw new Error('organization_required');
-    return new PlanEditSessionCoordinator(this.checkpoint, this.selectedOperations(), this.organizationId, () => this.actor(), this.acquireKey ? (signal, onRelaySession) => this.acquireKey!(this.organizationId!, signal, onRelaySession) : undefined);
+    return new PlanEditSessionCoordinator(this.checkpoint, this.selectedOperations(), this.organizationId, () => this.actor(), this.acquireKey ? (signal, onRelaySession, planId) => this.acquireKey!(this.organizationId!, signal, onRelaySession, planId) : undefined);
   }
 
   private async abort(): Promise<void> {

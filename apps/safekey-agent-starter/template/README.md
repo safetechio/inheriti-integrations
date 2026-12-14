@@ -62,6 +62,25 @@ Inspect the organisation and Agent shown in the terminal and enter the eight-dig
 
 Run enrollment again if the invitation expires. For an installation revision change, run `inheriti safekey-agent install . --member MEMBER_ID` and review which grants and key deliveries must be restored. `GET /health` checks the process. `GET /status` reports whether the Agent reached Inheriti Business and processed a poll for its configured installation.
 
+## Independent release verification
+
+This starter's pinned SDK 0.1.1 supports policy-only operation. Enabling independent verification with that version stops startup. Use a coordinated CLI and Agent SDK release that supports independent verification before enabling it. Keep the verified release URL and integrity pin together.
+
+After enrollment, the independent administrator verifies the installation and mounts a read-only JSON file outside the writable data directory. The file must come from a trusted channel separate from Business. Configure the following fields at the top level.
+
+| Field | Required value |
+| --- | --- |
+| `environment` | The deployment selected in `SAFEKEY_AGENT_ENV` |
+| `tenantId`, `memberId`, `installationId` | Independently approved IDs for this installation |
+| `installationRevision` | The approved numeric revision, matching `revision` in the installation file |
+| `signingFingerprint`, `wrappingFingerprint` | Lowercase SHA-256 hex of each host public key in DER SPKI form |
+| `grantPublicKey`, `witnessPublicKey` | Two distinct Ed25519 public keys, DER SPKI encoded as unpadded base64url |
+| `endpoint` | Independent HTTPS witness URL without credentials, query or fragment |
+
+Set `SAFEKEY_AGENT_RELEASE_TRUST_FILE` to the mounted path and restart. For Docker, use `/run/trust/release.json` and add `--mount type=bind,src=/etc/safekey-trust,dst=/run/trust,readonly` before the image name. Keep the setting in operator-managed deployment configuration, including after a restore. The first opt-in writes `data/release-trust.required.json` even if validation fails. Preserve it with the custody database. Losing the setting after opt-in stops startup. Losing both the setting and all persisted data removes the local record of enrollment.
+
+The Agent checks the profile at startup and uses fresh signed evidence before release and retry. The existing policy still applies. A missing or invalid proof defers the release. Reissue the profile after an authorised installation revision or key change and restart. The grant issuer, job signer and live witness are operated separately under the Agent SDK proof contract. The starter does not issue proofs.
+
 ## Set local custody and release policy
 
 **Basic** is created by `setup` and accepts every request authorised by Inheriti Business. If you provision keys and settings manually, run `inheriti safekey-agent policy init ./data/policy.json` after creating the data directory. The Owner still sends the Organisation Key from Business, and the plan's required human approvals still apply.

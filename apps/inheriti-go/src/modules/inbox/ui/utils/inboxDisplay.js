@@ -1,3 +1,9 @@
+export const ORGANISATION_KEY_UNAVAILABLE = 'Open SafeKey Mobile to check for a pending request. If nothing appears, ask your organisation owner for access.';
+
+export function isOrganisationKeyUnavailable(failure) {
+  return /master_key_required|MasterKeyRequired|organization_key_unavailable/i.test(String(failure));
+}
+
 export function initials(name) {
   return name.split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase();
 }

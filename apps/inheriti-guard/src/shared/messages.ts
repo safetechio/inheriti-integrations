@@ -152,7 +152,7 @@ export type SidePanelResponse =
   | { readonly ok: true; readonly summary: ActivePageSummary }
   | { readonly ok: true; readonly assets: readonly PlanAssetMetadata[] }
   | PanelStateResponse
-  | { readonly ok: true; readonly reveal: RevealViewState }
+  | { readonly ok: true; readonly reveal: RevealViewState; readonly confirmationNumber?: string }
   | { readonly ok: true; readonly overlay: { readonly currentOrigin?: string; readonly currentEnabled: boolean; readonly enabledOrigins: readonly string[] } }
   | AccessWorkspaceResponse
   | { readonly ok: false; readonly error: 'no-active-tab' | 'stale-tab-context' | 'unsupported-page' | 'plan-request-failed' | 'guard-denied' | 'reveal-access-changed' | 'operation-busy' };

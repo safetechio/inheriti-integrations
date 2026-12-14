@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "noEmit": false, "rootDir": "src", "outDir": "dist" },
+  "compilerOptions": { "noEmit": false, "allowJs": false, "rootDir": "src", "outDir": "dist" },
   "include": ["src/**/*.ts", "src/**/*.cts"],
   "exclude": ["tests"]
 }

@@ -71,10 +71,72 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  useVerifyMasterKeyPassphrase.mockReturnValue({ verify: vi.fn() });
   useGetMasterKeySeed.mockReturnValue({ data: 'seed-hex' });
 });
 
 describe('useOrganizationKeyRelease', () => {
+  it('shows one number for a batch, clears it on delivery and checks each plan before reusing access', async () => {
+    resetMockMasterKeySession();
+    const value = 'ab'.repeat(32);
+    let finish!: () => void;
+    const verifyLocal = vi.fn().mockResolvedValue(undefined);
+    const resolveConfiguration = vi.fn();
+    const resolveCreation = vi.fn();
+    const vault = { ...makeVault(), enrolledAccess: vi.fn(async (_identity, present) => {
+      resolveCreation.mockImplementation(async () => {
+        const dismiss = present('042913');
+        await new Promise<void>(done => { finish = done; });
+        dismiss();
+        return value;
+      });
+      return { organizationId: identity.organizationId, verifyLocal, resolveCreation, resolveConfiguration, resolve: vi.fn() };
+    }) };
+    const { result } = renderHook(() => useOrganizationKeyRelease({ organizationId: 'org-1', identity, vault }));
+    let pending!: Promise<string>;
+    await act(async () => { pending = result.current.acquire(); });
+    expect(result.current.state.confirmationNumber).toBe('042913');
+    await act(async () => { finish(); await expect(pending).resolves.toBe(value); });
+    expect(result.current.state.confirmationNumber).toBeUndefined();
+    await act(async () => {
+      for (const plan of ['first', 'second']) await expect(result.current.acquire(plan)).resolves.toBe(value);
+      verifyLocal.mockRejectedValueOnce(new Error('removed'));
+      await expect(result.current.acquire('third')).rejects.toThrow('Could not confirm access');
+    });
+    expect(resolveCreation).toHaveBeenCalledOnce();
+    expect(resolveConfiguration).not.toHaveBeenCalled();
+    expect(verifyLocal).toHaveBeenCalledTimes(4);
+    expect(vault.set).toHaveBeenCalledOnce();
+  });
+
+  it('checks enrolled batch and plan requests without falling back to cached material or the old relay', async () => {
+    resetMockMasterKeySession();
+    const acquireVerified = vi.fn().mockResolvedValueOnce('ab'.repeat(32)).mockRejectedValueOnce(new Error('trust_rollback'));
+    const vault = { ...makeVault(), acquireVerified };
+    await vault.set(identity, 'stale');
+    const { result } = renderHook(() => useOrganizationKeyRelease({ organizationId: 'org-1', identity, vault }));
+    await act(async () => {
+      await expect(result.current.acquire()).resolves.toBe('ab'.repeat(32));
+      await expect(result.current.acquire('plan')).rejects.toThrow('Could not confirm access');
+    });
+    expect(acquireVerified).toHaveBeenLastCalledWith(identity, 'plan', expect.any(AbortSignal));
+    expect(result.current.state.activePlanId).toBeNull();
+  });
+
+  it('discards a late verified release on account change', async () => {
+    resetMockMasterKeySession();
+    let finish!: (value: string) => void;
+    const vault = { ...makeVault(), acquireVerified: vi.fn(() => new Promise<string>(done => { finish = done; })) };
+    const { result, rerender } = renderHook(userId =>
+      useOrganizationKeyRelease({ organizationId: 'org-1', identity: { ...identity, userId }, vault }),
+      { initialProps: 'user-1' });
+    let pending!: Promise<string>;
+    act(() => { pending = result.current.acquire('plan'); });
+    rerender('user-2');
+    finish('ab'.repeat(32));
+    await expect(pending).rejects.toThrow('cancelled');
+  });
+
   it('cancels a vault lookup before it can start a relay, then permits a fresh request', async () => {
     resetMockMasterKeySession();
     useVerifyMasterKeyPassphrase.mockReturnValue({ verify: vi.fn() });

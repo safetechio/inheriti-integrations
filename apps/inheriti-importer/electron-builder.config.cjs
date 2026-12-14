@@ -26,7 +26,7 @@ module.exports = {
   directories: {
     output: `release/${environment}`,
   },
-  files: ['dist/**/*', 'electron/**/*', 'package.json'],
+  files: ['dist/**/*', 'electron/**/*', 'package.json', '!**/native-window/src-tauri/target{,/**/*}'],
   linux: {
     executableName: `inheriti-importer${environment === 'prod' ? '' : `-${environment}`}`,
     icon: resolve(__dirname, `public/favicon${iconSuffix}.png`),

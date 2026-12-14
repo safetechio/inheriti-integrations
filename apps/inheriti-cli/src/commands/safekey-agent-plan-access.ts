@@ -35,11 +35,11 @@ export class SafeKeyAgentPlanAccessCommand {
     }
 
     try {
-      const token = await context.getBearerToken();
-      if (!token) throw new Error('Sign in before granting SafeKey Agent plan access.');
       const base = new URL(`v1/plans/${encodeURIComponent(plan)}/safekey-agent-access/members/${encodeURIComponent(member)}`, context.apiUrl).href;
       const fetchImpl = context.fetchImpl ?? globalThis.fetch;
       const request = async (route: string, method = 'GET', body?: { processId: string }): Promise<unknown> => {
+        const token = await context.getBearerToken();
+        if (!token) throw new Error('Sign in before granting SafeKey Agent plan access.');
         const response = await fetchImpl(route ? `${base}/${route}` : base, {
           method, redirect: 'error', signal: AbortSignal.timeout(15_000),
           headers: {

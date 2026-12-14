@@ -173,6 +173,8 @@ export async function startReveal(
       controller.signal,
       (url) => window.open(url),
     );
+    if (this.showConfirmation) { prompt.close(); throw coded('request_in_progress'); }
+    this.showConfirmation = prompt.showConfirmation;
     const delivery = { completed: false };
     try {
       await selected.core.withReveal(
@@ -357,6 +359,7 @@ export async function startReveal(
       );
       delivery.completed = true;
     } finally {
+      this.showConfirmation = undefined;
       prompt.close(delivery.completed ? 'complete' : controller.signal.aborted ? 'canceled' : 'failed');
     }
   })()

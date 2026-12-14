@@ -1,3 +1,4 @@
+import { createNodeIntegrationCore } from '../src/node-base.js';
 import { expect, it, vi } from 'vitest';
 import { FakeElementsApi } from '@safetech/inheriti-elements-test-kit';
 import { createBrowserIntegrationCore } from '../src/browser.js';
@@ -41,4 +42,27 @@ it('reuses a shared vault after browser core recreation without acquiring the ke
   expect(await reveal(await create())).toBe('alice');
   expect(resolve).toHaveBeenCalledOnce();
   expect(keyVault.store).toHaveBeenCalledOnce();
+});
+
+it.each(['node', 'browser'])('checks the Business device on %s before revealing and refuses a retired device on reuse', async host => {
+  const masterKeyHex = 'ab'.repeat(32);
+  const api = await FakeElementsApi.create({ applicationId: 'org', system: 'INHERITI_BUSINESS', masterKeyHex });
+  const verifyLocal = vi.fn(async () => {});
+  const resolve = vi.fn(async () => masterKeyHex);
+  const create = host === 'node' ? createNodeIntegrationCore : createBrowserIntegrationCore;
+  const core = create({ apiUrl: 'https://business.test/', environment: 'TEST',
+    business: true, businessAuthority: 'safeid-oidc', organizationId: 'org', configuration, fetchImpl: api.fetch,
+    organizationAccess: { organizationId: 'org', verifyLocal, resolve } });
+  const read = vi.fn();
+  const reveal = () => core.withReveal('plan-1', { mode: 'DIRECT' }, async access => {
+    const value = await access.field<string>('prod-db.username', { action: 'AUTOFILL_FIELD', origin: 'https://db.example.test' });
+    read(value);
+  });
+  await reveal();
+  expect(read).toHaveBeenCalledWith('alice');
+  expect(verifyLocal).toHaveBeenCalledWith(masterKeyHex);
+  verifyLocal.mockRejectedValue(new Error('untrusted_recipient'));
+  await expect(reveal()).rejects.toThrow('untrusted_recipient');
+  expect(read).toHaveBeenCalledOnce();
+  expect(resolve).toHaveBeenCalledOnce();
 });

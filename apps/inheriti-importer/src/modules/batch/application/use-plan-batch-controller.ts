@@ -32,6 +32,7 @@ export interface PlanBatchControllerState {
   organizationKey: {
     configured: boolean | undefined;
     configuredLoading: boolean;
+    confirmationNumber?: string;
     activePlanId: string | null;
     step: MasterKeySessionStep | 'idle';
     error: string | null;
@@ -144,6 +145,7 @@ export function usePlanBatchController({
     organizationKey: {
       configured: context.organizationKeyReady,
       configuredLoading: context.organizationKeyLoading,
+      confirmationNumber: keyRelease.state.confirmationNumber,
       activePlanId: keyRelease.state.activePlanId,
       step: keyRelease.state.step,
       error: keyRelease.state.error,

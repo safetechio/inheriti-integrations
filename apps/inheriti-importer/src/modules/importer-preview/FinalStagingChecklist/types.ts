@@ -14,6 +14,7 @@ export type StagingState =
 export interface ChecklistItem {
   label: string;
   detail: string;
+  confirmationNumber?: string;
   complete: boolean;
   loading?: boolean;
   error?: string;

@@ -23,6 +23,7 @@ import type { OrganizationKeyIdentity } from '../domain/plan-batch-input';
  * session. A locally available key bypasses the SafeKey Mobile relay.
  */
 export interface OrganizationKeyReleaseState {
+  confirmationNumber?: string;
   activePlanId: string | null;
   step: MasterKeySessionStep | 'idle';
   error: string | null;
@@ -56,10 +57,26 @@ export function useOrganizationKeyRelease({
   const pendingRef = useRef(new Map<string, Pending>());
   const currentAttemptStartedRef = useRef(false);
   const generationRef = useRef(0);
+  const [confirmationNumber, setConfirmationNumber] = useState<string>();
+  const enrolled = useRef(false);
+  const [checking, setChecking] = useState<string | null>(null);
+  const verifiedRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    generationRef.current++;
+    verifiedRequest.current?.abort();
+    verifiedRequest.current = null;
+  }, [identity?.userId, identity?.organizationId, identity?.sessionFamilyId, organizationId, vault]);
   const cancelledError = () => new Error('Organization Key release was cancelled.');
 
   useEffect(() => {
+    enrolled.current = false;
+    setConfirmationNumber(undefined);
+    setChecking(null);
     setLocalKeyAvailable(undefined);
+    if (vault.acquireVerified) {
+      setLocalKeyAvailable(false);
+      return;
+    }
     if (!identity) return;
     let cancelled = false;
     void vault
@@ -73,7 +90,7 @@ export function useOrganizationKeyRelease({
     return () => {
       cancelled = true;
     };
-  }, [identity, vault]);
+  }, [identity?.userId, identity?.organizationId, identity?.sessionFamilyId, organizationId, vault]);
 
   const settle = useCallback((planId: string, outcome: { key: string } | { error: Error }) => {
     const pending = pendingRef.current.get(planId);
@@ -92,6 +109,52 @@ export function useOrganizationKeyRelease({
   const acquire = useCallback(
     async (planId?: string) => {
       const generation = generationRef.current;
+      if (vault.acquireVerified || vault.enrolledAccess) {
+        if (!identity || !organizationId || identity.organizationId !== organizationId)
+          throw new Error('Select your organisation again.');
+        if (verifiedRequest.current) throw new Error('A request is already in progress.');
+        const request = new AbortController();
+        verifiedRequest.current = request;
+        setChecking(planId ?? ORGANIZATION_KEY_REQUEST_ID);
+        setError(null);
+        try {
+          const access = vault.acquireVerified ? undefined : await vault.enrolledAccess?.(identity, number => {
+            request.signal.throwIfAborted();
+            setConfirmationNumber(number);
+            return () => { if (verifiedRequest.current === request) setConfirmationNumber(undefined); };
+          });
+          request.signal.throwIfAborted();
+          if (access) enrolled.current = true;
+          if (!access && enrolled.current) throw new Error('invalid_organization_access');
+          if (access || vault.acquireVerified) {
+            const ref = { system: 'INHERITI_BUSINESS' as const, contextId: organizationId };
+            const cached = access ? await vault.get(identity) : null;
+            const value = vault.acquireVerified ? await vault.acquireVerified(identity, planId, request.signal)
+              : cached ?? (planId ? await access?.resolveConfiguration?.(planId, ref, request.signal)
+                : await access?.resolveCreation?.(ref, request.signal));
+            if (!value) throw new Error('Invalid response');
+            if (access) await access.verifyLocal(value);
+            if (generation !== generationRef.current || request.signal.aborted) throw cancelledError();
+            if (!/^[a-f0-9]{64}$/.test(value)) throw new Error('Invalid response');
+            if (access && !cached) await vault.set(identity, value);
+            request.signal.throwIfAborted();
+            setLocalKeyAvailable(true);
+            return value;
+          }
+        } catch {
+          if (request.signal.aborted) throw cancelledError();
+          setLocalKeyAvailable(false);
+          const message = 'Could not confirm access. Check your device and try again.';
+          setError(message);
+          throw new Error(message);
+        } finally {
+          if (verifiedRequest.current === request) {
+            verifiedRequest.current = null;
+            setChecking(null);
+            setConfirmationNumber(undefined);
+          }
+        }
+      }
       if (identity) {
         const storedKey = await vault.get(identity).catch(() => null);
         if (generation !== generationRef.current) throw cancelledError();
@@ -117,7 +180,7 @@ export function useOrganizationKeyRelease({
         setActivePlanId(requestId);
       });
     },
-    [identity, vault],
+    [identity, organizationId, vault],
   );
 
   const { verify } = useVerifyMasterKeyPassphrase();
@@ -229,6 +292,10 @@ export function useOrganizationKeyRelease({
 
   const cancel = useCallback(() => {
     generationRef.current++;
+    verifiedRequest.current?.abort();
+    verifiedRequest.current = null;
+    setConfirmationNumber(undefined);
+    setChecking(null);
     if (!activePlanId) return;
     settle(activePlanId, { error: cancelledError() });
   }, [activePlanId, settle]);
@@ -315,8 +382,9 @@ export function useOrganizationKeyRelease({
 
   return {
     state: {
-      activePlanId,
-      step: activePlanId ? masterKeySession.step : 'idle',
+      confirmationNumber,
+      activePlanId: checking ?? activePlanId,
+      step: checking ? 'preparing' : activePlanId ? masterKeySession.step : 'idle',
       error,
       localKeyAvailable,
       canSimulateLocally:

@@ -6,10 +6,13 @@ const { selectedOrganization, automationManage, automationSetup, githubAutomatio
   automationManage: vi.fn(async () => 0), automationSetup: vi.fn(async () => 0), githubAutomationCreate: vi.fn(async () => 0), automationStatus: vi.fn(async () => 0),
 }));
 vi.mock('../src/configuration.js', async original => ({ ...(await original<object>()), BUILD_DEPLOYMENT: 'dev',
-  resolveConfiguration: () => ({ business: true, apiUrl: 'https://business.example/' }) }));
+  resolveConfiguration: () => ({ business: true, environment: 'TEST', apiUrl: 'https://business.example/' }) }));
 vi.mock('../src/commands/update.js', async original => ({ ...(await original<object>()), requireCliUpdate: async () => 0 }));
 vi.mock('../src/organizations.js', async original => ({ ...(await original<object>()), selectedOrganization }));
-vi.mock('../src/session.js', async original => ({ ...(await original<object>()), createCliContext: () => ({ core: { getAccessToken: async () => 'token' } }) }));
+vi.mock('../src/session.js', async original => ({ ...(await original<object>()), createCliContext: () => ({
+  core: { getAccessToken: async () => 'token' },
+  sessions: { load: async () => ({ principal: { subject: 'operator' } }) },
+}) }));
 vi.mock('../src/commands/automations.js', async original => ({ ...(await original<object>()), automationManage }));
 vi.mock('../src/commands/automation-setup.js', async original => ({ ...(await original<object>()), automationSetup }));
 vi.mock('../src/commands/automation-status.js', async original => ({ ...(await original<object>()), automationStatus }));

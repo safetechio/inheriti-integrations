@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
-  HOST_FEATURE_FLAGS, INTEGRATION_AUTHORITY, businessDeployment, createNodeIntegrationCore, latestIntegrationBuild, selectBusinessOrganization,
+  HOST_FEATURE_FLAGS, INTEGRATION_AUTHORITY, businessDeployment, nodeOrganizationAccess, createNodeIntegrationCore, latestIntegrationBuild, selectBusinessOrganization,
   MemoryOperatorSessionStore, readOrganizationPreferences, saveOrganizationPreferences, createAutomationSetupOperations, createAwsSecretPublisher,
 } from '@safetech/inheriti-elements-core/node-base';
 import { createGoogleSecretPublisher } from '@safetech/inheriti-elements-core/google-secret-publisher';
@@ -39,6 +39,7 @@ export { lockedDeployment } from './runtime/configuration.js';
 const runningVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version as string;
 
 export class MetadataTools {
+  constructor(readonly organizationAccess?: NodeIntegrationCoreOptions['organizationAccess']) {}
   private core: NodeIntegrationCore | undefined;
   private authGeneration = 0;
   config: Configuration | undefined;
@@ -46,7 +47,8 @@ export class MetadataTools {
   private initializing: Promise<NodeIntegrationCore> | undefined;
   private authorizing: ReturnType<MetadataTools['authorize']> | undefined;
   private browserLogin: { cancel: () => void } | undefined;
-  private scoped: { identity: string; organizationId: string; core: NodeIntegrationCore } | undefined;
+  showConfirmation: ((number: string) => () => void) | undefined;
+  private scoped: { access: NodeIntegrationCoreOptions['organizationAccess']; identity: string; organizationId: string; core: NodeIntegrationCore } | undefined;
   private selecting: ReturnType<MetadataTools['selectCore']> | undefined;
   private sessions = new MemoryOperatorSessionStore();
   job?: { id: string; planId: string; organizationId: string; phase: string; progress?: { revealId?: string; expiresAt?: string; dmsExpiresAt?: string; governanceExpiresAt?: string; governanceGate?: string; approvedModerators?: number; requiredModerators?: number; deniedBy?: string; closedReason?: string }; message?: string; code?: string; status: 'WAITING' | 'DELIVERED' | 'FAILED' | 'CANCELED'; controller: AbortController; done: Promise<void> };
@@ -353,15 +355,28 @@ export class MetadataTools {
       await this.clearScoped();
       this.assertGeneration(generation);
       if (version !== this.selectionVersion) throw coded('organization_selection_changed');
+      const access = this.organizationAccess ?? await nodeOrganizationAccess({
+        apiUrl: this.config!.apiUrl, environment: this.config!.environment, subject: session.principal.subject, organizationId: id,
+      }, {
+        activeSubject: async () => (await this.sessions.load())?.principal.subject,
+        getBearerToken: () => ready.core.getAccessToken(),
+        present: number => {
+          if (!this.showConfirmation || this.selectionVersion !== version) throw coded('organization_selection_changed');
+          return this.showConfirmation(number);
+        },
+      });
+      this.assertGeneration(generation);
+      if (version !== this.selectionVersion) throw coded('organization_selection_changed');
       const core = createNodeIntegrationCore({
         apiUrl: this.config!.apiUrl, business: true, businessAuthority: INTEGRATION_AUTHORITY, organizationId: id, environment: this.config!.environment,
+        ...(access ? { organizationAccess: access } : {}),
         liveConfirmation: this.config!.environment, auth: ready.core.auth,
         configuration: { issuer: this.config!.issuer, clientId: this.config!.clientId, audience: 'inheriti-integrations-api', environment: this.config!.environment, redirectUri: this.config!.redirectUri, scopes: ['openid'] },
         sessions: this.sessions,
       });
-      this.scoped = { identity, organizationId: id, core };
+      this.scoped = { identity, organizationId: id, core, access };
     }
-    return { core: this.scoped.core, organizationId: id };
+    return { core: this.scoped.core, organizationId: id, access: this.scoped.access };
   }
   private assertGeneration(generation: number) {
     if (generation !== this.authGeneration) throw coded('operator_reauthentication_required');

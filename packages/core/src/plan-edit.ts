@@ -9,7 +9,7 @@ export function createPlanEditOperations(options: {
   secureSessionStorage: NonNullable<Parameters<typeof createNodeQuickPlanEditor>[0]['secureSessionStorage']>;
   payloadStorage: NonNullable<Parameters<typeof createNodeQuickPlanEditor>[0]['payloadStorage']>;
   editRecoveryStore: NonNullable<Parameters<typeof createNodeQuickPlanEditor>[0]['editRecoveryStore']>;
-  acquireKey?: (signal?: AbortSignal, onRelaySession?: () => void) => Promise<string>;
+  acquireKey?: (signal?: AbortSignal, onRelaySession?: () => void, planId?: string) => Promise<string>;
   selectCustodianDevice?: PlanEditAssetReference['selectCustodianDevice'];
   proDevice?: PlanEditAssetReference['proDevice'];
   eventListeners?: Parameters<typeof createNodeQuickPlanEditor>[0]['eventListeners'];
@@ -52,20 +52,20 @@ export function createPlanEditOperations(options: {
     context: (planId: string): Promise<PlanEditContext> => port.context(options.organizationId, planId),
     start: (planId: string, mode: 'DIRECT' | 'GOVERNED', idempotencyKey: string): Promise<{ id: string }> => port.start(options.organizationId, planId, mode, idempotencyKey),
     add: async (planId: string, editId: string, totalShares: number, asset: Omit<DataAsset, 'id'>, onProgress?: Parameters<ReturnType<typeof createNodeQuickPlanEditor>['addAsset']>[1], onRelaySession?: () => void): Promise<{ status: 'UPDATED' | 'RECOVERY_REQUIRED' }> => {
-      const acquireMasterKey = options.acquireKey ? () => options.acquireKey!(undefined, onRelaySession) : undefined;
+      const acquireMasterKey = options.acquireKey ? () => options.acquireKey!(undefined, onRelaySession, planId) : undefined;
       const result = await editor(planId, editId).addAsset({ organizationId: options.organizationId, planId, editId, totalShares, asset, acquireMasterKey, selectCustodianDevice: options.selectCustodianDevice, proDevice: options.proDevice }, onProgress);
       if (result.status === 'UPDATED') clearRevealed();
       return result;
     },
-    listAssets: async (planId: string, editId: string, onRelaySession?: () => void, onProgress?: Parameters<ReturnType<typeof createNodeQuickPlanEditor>['listAssets']>[1], signal?: AbortSignal) => editor(planId, editId).listAssets({ organizationId: options.organizationId, planId, editId, acquireMasterKey: options.acquireKey ? () => options.acquireKey!(signal, onRelaySession) : undefined, signal, selectCustodianDevice: options.selectCustodianDevice, proDevice: options.proDevice }, onProgress),
-    getAsset: async (planId: string, editId: string, assetId: string) => editor(planId, editId).getAsset({ organizationId: options.organizationId, planId, editId, acquireMasterKey: options.acquireKey ? () => options.acquireKey!() : undefined, selectCustodianDevice: options.selectCustodianDevice, proDevice: options.proDevice }, assetId),
+    listAssets: async (planId: string, editId: string, onRelaySession?: () => void, onProgress?: Parameters<ReturnType<typeof createNodeQuickPlanEditor>['listAssets']>[1], signal?: AbortSignal) => editor(planId, editId).listAssets({ organizationId: options.organizationId, planId, editId, acquireMasterKey: options.acquireKey ? () => options.acquireKey!(signal, onRelaySession, planId) : undefined, signal, selectCustodianDevice: options.selectCustodianDevice, proDevice: options.proDevice }, onProgress),
+    getAsset: async (planId: string, editId: string, assetId: string) => editor(planId, editId).getAsset({ organizationId: options.organizationId, planId, editId, acquireMasterKey: options.acquireKey ? () => options.acquireKey!(undefined, undefined, planId) : undefined, selectCustodianDevice: options.selectCustodianDevice, proDevice: options.proDevice }, assetId),
     recover: async (planId: string, editId: string): Promise<{ status: 'UPDATED' | 'RECOVERY_REQUIRED' }> => {
       const result = await editor(planId, editId).recover({ organizationId: options.organizationId, planId, editId });
       if (result.status === 'UPDATED') clearRevealed();
       return result;
     },
     replace: async (planId: string, editId: string, totalShares: number, assetId: string, asset: Omit<DataAsset, 'id'>, onProgress?: Parameters<ReturnType<typeof createNodeQuickPlanEditor>['replaceAsset']>[1], onRelaySession?: () => void) => {
-      const acquireMasterKey = options.acquireKey ? () => options.acquireKey!(undefined, onRelaySession) : undefined;
+      const acquireMasterKey = options.acquireKey ? () => options.acquireKey!(undefined, onRelaySession, planId) : undefined;
       const result = await editor(planId, editId).replaceAsset({ organizationId: options.organizationId, planId, editId, totalShares, assetId, asset, acquireMasterKey, selectCustodianDevice: options.selectCustodianDevice, proDevice: options.proDevice }, onProgress);
       if (result.status === 'UPDATED') clearRevealed();
       return result;

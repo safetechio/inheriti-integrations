@@ -1,3 +1,5 @@
+import { browserOrganizationAccess } from '@safetech/inheriti-elements-core/browser';
+import { getSelectedOrganizationSnapshot } from '@modules/organization/infrastructure/selected-organization-api';
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -25,7 +27,10 @@ const coreTelemetry: CoreModuleConfig['telemetry'] = {
   getErrorContext: () => undefined,
 };
 
-export function ImporterRuntime({ children }: { children: ReactNode }) {
+export function ImporterRuntime({ children, acquireVerified }: {
+  children: ReactNode;
+  acquireVerified?: InMemoryOrganizationKeyVault['acquireVerified'];
+}) {
   const transport = useMemo(() => new ElectronHttpTransport(), []);
   const coreHttpClient = useMemo(
     () =>
@@ -63,7 +68,42 @@ export function ImporterRuntime({ children }: { children: ReactNode }) {
       }),
     [transport],
   );
-  const organizationKeyVault = useMemo(() => new InMemoryOrganizationKeyVault(), []);
+  const organizationKeyVault = useMemo(() => new InMemoryOrganizationKeyVault(acquireVerified, async (identity, present) => {
+    const { organizationId, sessionFamilyId } = identity;
+    const read = async () => {
+      if (organizationId !== getSelectedOrganizationSnapshot()) throw new Error('AUTH_CONTEXT_CHANGED');
+      const entry = await window.inheriti!.api.enrollment({ organizationId, sessionFamilyId });
+      if (entry.record !== undefined && entry.record?.userId !== identity.userId) throw new Error('AUTH_CONTEXT_CHANGED');
+      return entry;
+    };
+    const { scope, record } = await read();
+    if (record === undefined) return undefined;
+    return browserOrganizationAccess(scope, {
+      read: async () => (await read()).record,
+      activeSubject: async () => (await read()).scope.subject,
+      present,
+      // Main validates challenges and refresh requests, then resolves the independent endpoint from the installed profile.
+      authorityTransport: async (_url, init) => {
+        if (typeof init?.body !== 'string') throw new Error('untrusted_authority');
+        const signature = await window.inheriti!.api.authority({ organizationId, sessionFamilyId }, init.body);
+        return new Response(new Uint8Array(signature), { headers: { 'content-length': String(signature.length) } });
+      },
+      // The bridge adds the current bearer in main. No credential crosses into the renderer.
+      bearer: async () => null,
+      transport: async (input, init) => {
+        const url = new URL(String(input));
+        if (url.origin !== new URL(scope.apiUrl).origin || !url.pathname.startsWith('/integrations/v1/master-key/relay-sessions') ||
+            organizationId !== getSelectedOrganizationSnapshot()) throw new Error('AUTH_CONTEXT_CHANGED');
+        const response = await transport.request({
+          method: (init?.method ?? 'GET') as 'GET' | 'POST' | 'DELETE', path: url.pathname + url.search,
+          body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+          signal: init?.signal ?? undefined, returnErrorResponse: true,
+        });
+        return new Response(response.status === 204 ? null : JSON.stringify(response.body), { status: response.status,
+          headers: { 'content-type': 'application/json' } });
+      },
+    });
+  }), [acquireVerified, transport]);
   const authProvider = useMemo(() => createElectronAuthProvider(async (strict = false) => {
     const cleanup = strict ? secureCleanup.runAllStrict() : secureCleanup.runAll();
     await queryClient.cancelQueries();

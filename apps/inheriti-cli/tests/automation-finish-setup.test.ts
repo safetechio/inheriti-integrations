@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ApprovedAutomationSetup, AutomationSetupOperations } from '@safetech/inheriti-elements-core/node-base';
 
 const commands = vi.hoisted(() => ({
-  githubAutomationCreate: vi.fn(async () => 0),
-  githubAutomationSetup: vi.fn(async () => 0),
-  automationManage: vi.fn(async () => 0),
-  automationSetup: vi.fn(async () => 0),
-  pairAwsAutomationService: vi.fn(async () => 0),
-  pairEc2AutomationInstance: vi.fn(async () => 0),
-  pairGoogleAutomationWorkload: vi.fn(async () => 0),
+  githubAutomationCreate: vi.fn(async (..._args: unknown[]) => 0),
+  githubAutomationSetup: vi.fn(async (..._args: unknown[]) => 0),
+  automationManage: vi.fn(async (..._args: unknown[]) => 0),
+  automationSetup: vi.fn(async (..._args: unknown[]) => 0),
+  pairAwsAutomationService: vi.fn(async (..._args: unknown[]) => 0),
+  pairEc2AutomationInstance: vi.fn(async (..._args: unknown[]) => 0),
+  pairGoogleAutomationWorkload: vi.fn(async (..._args: unknown[]) => 0),
 }));
 vi.mock('../src/commands/github-automation-setup.js', () => ({
   githubAutomationCreate: commands.githubAutomationCreate, githubAutomationSetup: commands.githubAutomationSetup,

@@ -13,10 +13,10 @@ export function InboxConversationMembers({ conversation, ownMemberId, participan
       <span className="inbox-sheet-member-name"><strong>{names[id] || (id === ownMemberId ? 'You' : 'Member')}</strong>
         <small>{id === conversation.creatorMemberId ? 'Creator' : 'Member'}</small></span>
       {creator && id !== conversation.creatorMemberId && conversation.participantMemberIds.length > 2 &&
-        <button type="button" className="inbox-sheet-remove" disabled={!!busy} aria-label={`Remove ${names[id] || id}`}
+        <button type="button" className="inbox-sheet-remove" disabled={!!busy} aria-label={`Remove ${names[id] || 'member'}`}
           onClick={() => remove(id)}>Remove</button>}
     </li>)}</ul>
-    <p className="inbox-selection-limit">Removing someone stops future access. Plaintext they already retained cannot be revoked.</p>
+    {creator && <p className="inbox-selection-limit">Removed members lose access to future messages. They keep anything they already saved.</p>}
     {creator && <details className="inbox-sheet-add">
       <summary>Add member</summary>
       <form className="inbox-search" onSubmit={participants.search}>

@@ -1,10 +1,12 @@
 import { ChevronLeftIcon, LockIcon } from '../../../_shared/ui/components/Icons.jsx';
 
-export function InboxSetup({ onClose, onRetry, onReplace, organizationSelected, state, error, mode }) {
+export function InboxSetup({ onClose, onRetry, organizationSelected, state, error, mode }) {
   const preparing = state?.status === 'preparing';
   const failed = state?.status === 'error' || state?.status === 'unavailable' || !!error;
   const replacementRequired = state?.status === 'replacement_required';
+  const needsLink = replacementRequired || state?.status === 'unlinked';
   const message = !organizationSelected ? 'Select an organisation on the home screen to set up Secure Chat.'
+    : needsLink ? 'Return to Home to verify this computer in Inheriti® Business.'
     : preparing ? state?.message || 'Setting up this computer…'
     : failed || replacementRequired ? error || state?.message || 'Secure Chat setup could not finish.'
     : 'Checking this computer…';
@@ -17,12 +19,11 @@ export function InboxSetup({ onClose, onRetry, onReplace, organizationSelected, 
     <div className="tray-scroll inbox-setup">
       <div className="inbox-setup-heading">
         <span className="inbox-setup-icon" aria-hidden="true"><LockIcon /></span>
-        <h2>{mode === 'access' ? 'Unlock Secure Chat' : replacementRequired ? 'Reset access' : 'Set up Secure Chat'}</h2>
+        <h2>{mode === 'access' ? 'Unlock Secure Chat' : replacementRequired ? 'Change computers' : 'Set up Secure Chat'}</h2>
       </div>
-      <div className="inbox-setup-status" role="status">{organizationSelected && !failed && !replacementRequired && <span className="inbox-setup-spinner" aria-hidden="true" />}<p>{message}</p></div>
-      {organizationSelected && replacementRequired && <p className="inbox-setup-warning">Earlier protected messages and chat history cannot be recovered here after a reset.</p>}
-      {organizationSelected && replacementRequired && <button type="button" onClick={onReplace}>Reset on this computer</button>}
-      {organizationSelected && failed && !replacementRequired && <button type="button" onClick={onRetry}>{mode === 'access' ? 'Try again' : 'Try setup again'}</button>}
+      <div className="inbox-setup-status" role="status">{organizationSelected && !failed && !needsLink && <span className="inbox-setup-spinner" aria-hidden="true" />}<p>{message}</p></div>
+      {organizationSelected && needsLink && <button type="button" onClick={onClose}>Back to home</button>}
+      {organizationSelected && failed && !needsLink && <button type="button" onClick={onRetry}>{mode === 'access' ? 'Try again' : 'Try setup again'}</button>}
       {!organizationSelected && <button type="button" onClick={onClose}>Choose organisation</button>}
     </div>
   </main>;

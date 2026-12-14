@@ -44,8 +44,9 @@ export class TrayInbox {
     private readonly resolveKey: (organizationId: string, signal: AbortSignal, onRelaySession?: () => void) => Promise<string>,
     private readonly selectedOrganization: () => string,
     private readonly onSignal?: (signal?: TrayInboxSignal) => void,
-    onIdentityState?: () => void) {
-    this.identity = new TrayInboxIdentity(apiUrl, environment, token, getPrincipal, onIdentityState);
+    onIdentityState?: () => void,
+    private readonly trustedDevices?: (id: string, memberId?: string) => Promise<readonly import('@safetech/inheriti-elements-core/inbox').InboxRecipient[] | undefined>) {
+    this.identity = new TrayInboxIdentity(apiUrl, environment, token, getPrincipal, onIdentityState, trustedDevices);
     this.read = new InboxReadAck(this.identity, () => this.client(), resolveKey);
   }
 
@@ -58,7 +59,8 @@ export class TrayInbox {
     if (this.transitioning) throw new Error('inbox_transition_in_progress');
     return this.identity.prepare(this.selectedOrganization());
   }
-  replace(): Promise<InboxIdentityState> { return this.trackOperation(() => this.identity.replace(this.selectedOrganization())); }
+  requestLink() { return this.trackOperation(() => this.identity.requestLink(this.selectedOrganization())); }
+  checkLink() { return this.identity.checkLink(this.selectedOrganization()); }
   cancelPreparation(): void { this.identity.cancelPreparation(); }
   assertIdle(): void {
     if (this.transfer) throw new Error('inbox_transfer_busy');
@@ -113,6 +115,7 @@ export class TrayInbox {
     if (this.cachedClient?.organizationId === organizationId) return this.cachedClient;
     this.cachedClient = { organizationId, client: createNodeInbox({
       apiUrl: this.apiUrl, environment: this.environment, organizationId,
+      checkRecipients: async recipients => this.identity.checkRecipients(organizationId, recipients, await this.trustedDevices?.(organizationId, this.identity.state().memberId)),
       getBearerToken: async () => (await this.token()) ?? null,
     }) };
     return this.cachedClient;

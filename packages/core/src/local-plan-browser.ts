@@ -30,6 +30,7 @@ const confirmationValidationMessages = new Map([
 export type LocalPlanCreationPhase = 'preparing-key' | 'awaiting-key' | 'securing' | 'creating_plan' | 'encrypting' | 'generating_shares' | 'preflighting' | 'distributing' | 'configuring' | 'verifying';
 
 type BrowserOptions<T> = {
+  confirmationNumber?: () => string | undefined;
   model: LocalPlanModel;
   create: (input: { title: string; description?: string; asset: QuickPlanInput['asset']; assets: [QuickPlanInput['asset'], ...QuickPlanInput['asset'][]]; teamId?: string }, onProgress?: (phase: LocalPlanCreationPhase) => void) => Promise<T>;
   open: (url: string) => void;
@@ -205,7 +206,7 @@ async function handleRequest<T>(request: IncomingMessage, response: ServerRespon
     return;
   }
   if (request.url === `${state.path}/progress` && request.method === 'GET' && state.creating && !state.done) {
-    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(renderLocalPlanCreationProgressPage(state.creationPhase, options.fontFile ? `${state.path}/font-app.ttf` : undefined, state.creationPhases, options.logoFile ? `${state.path}/inheriti-business-logo.png` : undefined));
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(renderLocalPlanCreationProgressPage(state.creationPhase, options.fontFile ? `${state.path}/font-app.ttf` : undefined, state.creationPhases, options.logoFile ? `${state.path}/inheriti-business-logo.png` : undefined, options.confirmationNumber?.()));
     return;
   }
   if (request.url !== state.path) { response.writeHead(404).end(); return; }

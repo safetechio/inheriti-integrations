@@ -38,7 +38,7 @@ import { secrets, requiredAutomationPlanId } from './commands/secrets.js';
 import { plans } from './commands/plan-command.js';
 import { isExplicitAutomationDenial, messageFor, providerDiagnosticFor, MESSAGES } from './commands/errors.js';
 import { CLI_FEATURE_FLAGS } from './feature-flags.js';
-import { openInheritiFile, PROTECTED_FILE_FLAGS } from '@safetech/inheriti-elements-core/node-base';
+import { nodeOrganizationAccess, openInheritiFile, PROTECTED_FILE_FLAGS } from '@safetech/inheriti-elements-core/node-base';
 import { SafeKeyAgentCommand } from './commands/safekey-agent.js';
 import { SafeKeyAgentEnrollmentCommand } from './commands/safekey-agent-enrollment.js';
 import { SafeKeyAgentPlanAccessCommand } from './commands/safekey-agent-plan-access.js';
@@ -130,6 +130,34 @@ export async function run(
         undefined, configuration.deployment);
     }
     const context = createCliContext(configuration, defaultSessionPath(environmentVariables));
+    const scopedContext = async (organizationId: string) => {
+      const activeSubject = async () => (await context.sessions.load())?.principal.subject;
+      const subject = await activeSubject();
+      let displayed = false;
+      let numberForWindow: string | undefined;
+      const access = subject && configuration.business ? await nodeOrganizationAccess({
+        apiUrl: configuration.apiUrl, environment: configuration.environment, organizationId, subject,
+      }, {
+        activeSubject, getBearerToken: () => context.core.getAccessToken(),
+        present(number) {
+          if (!terminal.interactive || !terminal.stdoutIsTTY || !terminal.createLiveRegion || numberForWindow)
+            throw new Error('relay_interaction_required');
+          numberForWindow = number;
+          // Let the active presenter draw first. Downloads have no presenter of their own.
+          let fallback: ReturnType<NonNullable<typeof terminal.createLiveRegion>> | undefined;
+          const timer = setTimeout(() => {
+            if (!displayed && numberForWindow) {
+              fallback = terminal.createLiveRegion?.();
+              fallback?.update('Enter this number in SafeKey Mobile  ' + number.slice(0, 3) + ' ' + number.slice(3));
+            }
+          }, 1000);
+          return () => { clearTimeout(timer); numberForWindow = undefined; displayed = false; fallback?.update(''); fallback?.close(); };
+        },
+      }) : undefined;
+      const scoped = createCliContext(configuration, defaultSessionPath(environmentVariables), organizationId, access);
+      scoped.confirmationNumber = () => { displayed = !!numberForWindow; return numberForWindow; };
+      return scoped;
+    };
     if (command === 'update') {
       if (rest.length > 1 || (rest.length === 1 && rest[0] !== '--install')) { terminal.writeError(commandUsage(['update'], environmentVariables)); return 1; }
       if (!configuration.business || !BUILD_DEPLOYMENT) { terminal.writeError('Updates require a channel-locked Inheriti® Business build.'); return 1; }
@@ -148,13 +176,19 @@ export async function run(
       const parsed = extractOrganization(rest);
       if ('error' in parsed) { terminal.writeError(parsed.error); return 1; }
       const organization = await selectedOrganization(context, configuration, defaultConfigurationPath(environmentVariables), terminal, parsed.organizationId);
-      const scoped = createCliContext(configuration, defaultSessionPath(environmentVariables), organization.id);
+      const scoped = await scopedContext(organization.id);
       const agentContext = {
         apiUrl: configuration.apiUrl,
         environment: configuration.environment,
         organizationId: organization.id,
         organizationName: organization.name,
-        getBearerToken: () => scoped.core.getAccessToken(),
+        getBearerToken: async () => {
+          if (scoped.organizationAccess) {
+            if (!scoped.organizationAccess.verifyEnrollment) throw new Error('confirmed_relay_unavailable');
+            await scoped.organizationAccess.verifyEnrollment();
+          }
+          return scoped.core.getAccessToken();
+        },
       };
       const help = commandUsage(['safekey-agent', rest[0]!], environmentVariables);
       return rest[0] === 'plan'
@@ -198,7 +232,7 @@ export async function run(
         ? extractOrganization(rest) : undefined;
       if (scopedAutomation && 'error' in scopedAutomation) { terminal.writeError(scopedAutomation.error); return 1; }
       const organization = await selectedOrganization(context, configuration, defaultConfigurationPath(environmentVariables), terminal, scopedAutomation?.organizationId);
-      const scoped = createCliContext(configuration, defaultSessionPath(environmentVariables), organization.id);
+      const scoped = await scopedContext(organization.id);
       scoped.organization = organization;
       if (rest[0] === 'finish-setup') {
         const controller = new AbortController();
@@ -251,7 +285,7 @@ export async function run(
       if (rest[1] !== 'aws' && rest[1] !== 'google') { terminal.writeError(commandUsage(['secrets', 'publish'], environmentVariables)); return 1; }
       if (!configuration.business) { terminal.writeError(MESSAGES.business_context_required!); return 1; }
       const organization = await selectedOrganization(context, configuration, defaultConfigurationPath(environmentVariables), terminal);
-      const scoped = createCliContext(configuration, defaultSessionPath(environmentVariables), organization.id);
+      const scoped = await scopedContext(organization.id);
       scoped.organization = organization;
       if (rest[1] === 'aws') return await publishAwsSecrets(scoped, terminal, rest.slice(2));
       return await publishGoogleSecrets(scoped, terminal, rest.slice(2));
@@ -263,7 +297,7 @@ export async function run(
       if ('error' in parsed) return 0;
       if (!completionNeedsPlanContext(parsed.argv)) return await completeWords(context, terminal, parsed.argv, environmentVariables);
       const organization = await selectedOrganization(context, configuration, defaultConfigurationPath(environmentVariables), terminal, parsed.organizationId);
-      const scoped = createCliContext(configuration, defaultSessionPath(environmentVariables), organization.id);
+      const scoped = await scopedContext(organization.id);
       scoped.organization = organization;
       return await completeWords(scoped, terminal, parsed.argv, environmentVariables);
     }
@@ -282,7 +316,7 @@ export async function run(
       const filters = parseMemberLogOptions(options);
       if ('error' in filters) { terminal.writeError(filters.error); return 1; }
       const organization = await selectedOrganization(context, configuration, defaultConfigurationPath(environmentVariables), terminal, parsed.organizationId);
-      const scoped = createCliContext(configuration, defaultSessionPath(environmentVariables), organization.id);
+      const scoped = await scopedContext(organization.id);
       scoped.organization = organization;
       return await listMemberLogs(scoped, terminal, memberId, filters);
     }
@@ -291,7 +325,7 @@ export async function run(
       const parsed = extractOrganization(rest);
       if ('error' in parsed) { terminal.writeError(parsed.error); return 1; }
       const organization = await selectedOrganization(context, configuration, defaultConfigurationPath(environmentVariables), terminal, parsed.organizationId);
-      const scoped = createCliContext(configuration, defaultSessionPath(environmentVariables), organization.id);
+      const scoped = await scopedContext(organization.id);
       scoped.organization = organization;
       return command === 'plans' ? await plans(scoped, terminal, parsed.argv, configuration) : await secrets(scoped, terminal, parsed.argv, (id) => resolvePlanId(scoped, terminal, id));
     }

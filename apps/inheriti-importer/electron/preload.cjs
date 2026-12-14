@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('inheriti', {
 
   // Typed Business API transport. Main attaches the operator bearer token.
   api: {
+    authority: (context, nonce) => ipcRenderer.invoke('api:authority', context, nonce),
+    enrollment: (context) => ipcRenderer.invoke('api:enrollment', context),
     request: (request) => ipcRenderer.invoke('api:request', request),
   },
 

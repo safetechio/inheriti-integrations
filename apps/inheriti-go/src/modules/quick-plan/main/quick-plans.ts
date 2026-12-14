@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createQuickPlanOperations } from '@safetech/inheriti-elements-core/node';
-import type { QuickPlanInput } from '@safetech/inheriti-elements-core/node';
+import type { OrganizationAccess, QuickPlanInput } from '@safetech/inheriti-elements-core/node';
 import { creationErrorMessage } from './creation-error.js';
 import { availabilityMessage, trayMessages as messages } from '../../../messages.js';
 
@@ -17,6 +17,7 @@ export class TrayQuickPlans {
   private pending: Promise<void> | undefined;
   private clearReadyOnCompletion = false;
   private creation: CreationState | undefined;
+  private verifiedOperations: Operations | undefined;
   private keyRequest: AbortController | undefined;
   private masterKeySource: { resolve: () => Promise<string> } | undefined;
   private phase: CreationPhase | undefined;
@@ -29,6 +30,7 @@ export class TrayQuickPlans {
     private readonly environment: 'TEST' | 'LIVE',
     private readonly getAccessToken: () => Promise<string | undefined>,
     private readonly acquireKey?: (organizationId: string, signal: AbortSignal, onRelaySession: () => void) => Promise<string>,
+    private readonly organizationAccess?: OrganizationAccess | ((id: string) => Promise<OrganizationAccess | undefined>),
   ) {}
 
   state(): { teams: { id: string; name: string }[]; creation?: CreationState; message?: string } {
@@ -76,7 +78,7 @@ export class TrayQuickPlans {
 
   abandon(): void {
     this.assertIdle();
-    if (this.context) this.operations?.abandon(this.context.planId);
+    if (this.context) (this.verifiedOperations ?? this.operations)?.abandon(this.context.planId);
     this.clearAttempt();
   }
 
@@ -104,6 +106,7 @@ export class TrayQuickPlans {
   }
 
   private clearAttempt(): void {
+    this.verifiedOperations = undefined;
     this.creation = undefined;
     this.context = undefined;
     this.inputFingerprint = undefined;
@@ -112,13 +115,16 @@ export class TrayQuickPlans {
   }
 
   private async runCreate(input: { title: string; asset: QuickPlanInput['asset']; teamId?: string }, onChange: () => void): Promise<void> {
-    const operations = this.selectedOperations();
     this.creation = { status: 'preparing-key', ...(this.context ? { planId: this.context.planId } : {}) };
     onChange();
     try {
+      const request = new AbortController();
+      this.keyRequest = request;
+      const access = typeof this.organizationAccess === 'function' ? await this.organizationAccess(this.organizationId!) : this.organizationAccess;
+      request.signal.throwIfAborted();
+      const operations = this.verifiedOperations ?? this.selectedOperations(access);
+      if (access) this.verifiedOperations = operations;
       if (!this.masterKeySource) {
-        const request = new AbortController();
-        this.keyRequest = request;
         const key = await operations.acquireKey(request.signal, () => {
           this.creation = { status: 'awaiting-key' };
           onChange();
@@ -126,8 +132,8 @@ export class TrayQuickPlans {
         if (request.signal.aborted) throw new DOMException('The operation was aborted', 'AbortError');
         if (!key) throw new Error('master_key_not_claimed');
         this.masterKeySource = { resolve: async () => key };
-        this.keyRequest = undefined;
       }
+      this.keyRequest = undefined;
       this.creation = { status: 'securing', ...(this.context ? { planId: this.context.planId } : {}), ...(this.phase ? { phase: this.phase } : {}) };
       onChange();
       this.context ??= await operations.createContext();
@@ -155,14 +161,17 @@ export class TrayQuickPlans {
     onChange();
   }
 
-  private selectedOperations(): Operations {
+  private selectedOperations(access?: OrganizationAccess): Operations {
     if (!this.organizationId) throw new Error('organization_required');
-    this.operations ??= createQuickPlanOperations({
+    if (!access && this.operations) return this.operations;
+    const operations = createQuickPlanOperations({
       apiUrl: this.apiUrl, environment: this.environment, organizationId: this.organizationId,
       getBearerToken: this.getAccessToken,
+      ...(access ? { organizationAccess: access } : {}),
       ...(this.acquireKey ? { acquireKey: (signal: AbortSignal, onRelaySession: () => void) => this.acquireKey!(this.organizationId!, signal, onRelaySession) } : {}),
     });
-    return this.operations;
+    if (!access) this.operations = operations;
+    return operations;
   }
 
   private async loadTeams(version: number): Promise<void> {

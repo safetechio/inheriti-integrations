@@ -1,8 +1,10 @@
-import { createNodeElementsClient } from '@safetech/inheriti-client-sdk/node-base';
+import { trustedCustody, type OrganizationAccess } from './organization-access.js';
+import { MemoryKeyVault, createNodeElementsClient } from '@safetech/inheriti-client-sdk/node-base';
 import type { KeyVault } from '@safetech/inheriti-client-sdk/node-base';
 
 export function createOrganizationKeys(options: {
   apiUrl: string;
+  organizationAccess?: OrganizationAccess;
   environment: 'TEST' | 'LIVE';
   getBearerToken: () => Promise<string | undefined>;
   fetchImpl?: typeof fetch;
@@ -17,6 +19,7 @@ export function createOrganizationKeys(options: {
           apiUrl: options.apiUrl, environment: options.environment, business: true, organizationId,
           getBearerToken: async () => (await options.getBearerToken()) ?? null,
           ...(options.keyVault ? { keyVault: options.keyVault } : {}),
+          ...(options.organizationAccess ? trustedCustody(options.organizationAccess, options.keyVault ?? new MemoryKeyVault(), 'organization') : {}),
           ...(options.fetchImpl ? { transport: options.fetchImpl } : {}),
         });
         clients.set(organizationId, client);

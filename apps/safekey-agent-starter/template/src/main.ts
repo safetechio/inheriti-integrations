@@ -10,13 +10,15 @@ import { FileAgentPolicy } from './file-agent-policy.js';
 
 const files = new AgentFiles();
 const environment = SafeKeyAgentDeployment.parse(process.env.SAFEKEY_AGENT_ENV);
+const identity = await files.identity();
 const port = Number(process.env.PORT ?? '8080');
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid Agent port.');
 
 @Module({
   imports: [SafeKeyAgentModule.register({
     environment,
-    identity: await files.identity(),
+    identity,
+    ...await files.releaseTrust(environment, identity),
     custodyKeyProvider: files.custodyKeys(),
     loadInstallation: () => files.installation(),
     custodyDatabasePath: files.databasePath,

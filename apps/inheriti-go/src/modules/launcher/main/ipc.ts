@@ -74,6 +74,14 @@ export function registerTrayIpc(session: TraySession, currentWindow: () => Brows
   ipcMain.handle('tray:sign-out-all', async (event) => { trusted(event); await session.signOutAll(); publish(); publishInbox?.(); return session.state(); });
   registerInboxIpc(session, trusted, publishInbox, publish, refreshBadge);
   registerQuickPlanIpc(session, trusted, publish, notify);
+  ipcMain.handle('tray:inbox-link', async (event) => {
+    trusted(event);
+    if (!appUrl) throw new Error(messages.appUrlNotConfigured);
+    const url = new URL('/', appUrl);
+    const request = await session.requestInboxLink();
+    url.hash = new URLSearchParams({ goLink: request.requestId, organization: request.organizationId, purpose: request.purpose }).toString();
+    await shell.openExternal(url.href);
+  });
   ipcMain.handle('tray:open-app', (event, planId?: unknown) => {
     trusted(event);
     if (!appUrl) throw new Error(messages.appUrlNotConfigured);

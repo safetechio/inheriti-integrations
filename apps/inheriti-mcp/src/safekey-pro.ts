@@ -21,6 +21,7 @@ export async function openSafeKeyProPrompt(deployment: unknown, device: string |
   let closed = false;
   let state: 'choice' | 'pin' | 'touch' | 'waiting' | 'complete' | 'failed' | 'canceled' = 'waiting';
   let touch: { operation: 'login' | 'read' | 'write'; attempt: number; limit: number } | undefined;
+  let number: string | undefined;
   let selectedDevice: 'mobile' | 'pro' | undefined;
   let firstClaim = false;
   let choose: ((value: 'SK_MOBILE' | 'SK_PRO') => void) | undefined;
@@ -39,6 +40,13 @@ export async function openSafeKeyProPrompt(deployment: unknown, device: string |
     response.setHeader('Content-Security-Policy', "default-src 'none'; img-src data:; font-src data:; form-action 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
     if (request.headers.host !== `127.0.0.1:${port}` || request.url !== path) { response.writeHead(404).end(); return; }
     if (request.method === 'GET') {
+      if (number && !closed && !signal.aborted) {
+        const digits = number.slice(0, 3) + ' ' + number.slice(3);
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(brandPage(
+          'Enter this number in SafeKey Mobile', '<h2>' + escapeHtml(digits) + '</h2>',
+          { refresh: true, footer: 'Only confirm a request you started.' }));
+        return;
+      }
       const title = state === 'complete' ? 'Request complete' : state === 'failed' ? 'Request could not finish' : state === 'canceled' ? 'Request canceled'
         : state === 'choice' ? custodianShareCopy.choice.title
         : state === 'pin' ? firstClaim ? 'Save to SafeKey PRO' : 'Collect from SafeKey PRO'
@@ -120,7 +128,12 @@ export async function openSafeKeyProPrompt(deployment: unknown, device: string |
       signal.removeEventListener('abort', abort); clearPin(); rejectChoice?.(canceled()); rejectPin?.(canceled());
       for (const socket of sockets) socket.destroy(); server.close();
     };
-    return { selectCustodianDevice: () => {
+    return { showConfirmation: (value: string) => {
+      if (closed || signal.aborted || number || !/^\d{6}$/.test(value)) throw canceled();
+      number = value;
+      openPage();
+      return () => { number = undefined; };
+    }, selectCustodianDevice: () => {
       if (closed || signal.aborted) throw canceled();
       state = 'choice';
       const choice = new Promise<'SK_MOBILE' | 'SK_PRO'>((resolve, reject) => { choose = resolve; rejectChoice = reject; });

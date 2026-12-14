@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "OrganizationTrust": {
+      "title": "Independently enrolled Business profiles",
+      "description": "JSON map of enrollment keys to organization trust records supplied by the trusted administrator.",
+      "type": "string"
+    }
+  }
+}

@@ -20,6 +20,11 @@ interface InheritiDesktop {
     reopen: () => Promise<{ relaunching: boolean }>;
   };
   api: {
+    authority(context: { organizationId: string; sessionFamilyId: string }, nonce: string): Promise<Uint8Array>;
+    enrollment(context: { organizationId: string; sessionFamilyId: string }): Promise<{
+      scope: import('@safetech/inheriti-elements-core/browser').EnrollmentScope;
+      record?: { userId: string };
+    }>;
     request: (request: {
       method: string;
       path: string;

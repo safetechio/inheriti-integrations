@@ -273,6 +273,7 @@ function AuthenticatedImporter() {
           checklist={stagingChecklist}
           stagingState={stagingState}
           stagingReady={stagingReady}
+          confirmationNumber={batchController.organizationKey.confirmationNumber}
           organizationKeyLoaded={batchController.organizationKey.localKeyAvailable === true}
           organizationKeyError={releaseCancelled ? null : batchController.organizationKey.error}
           canSimulateOrganizationKeyRelease={batchController.organizationKey.canSimulateLocally}

@@ -1,5 +1,7 @@
 import type { OperatorSessionStore } from '@safetech/inheriti-elements-core';
+import { browserOrganizationAccess, enrollmentKey } from '@safetech/inheriti-elements-core/browser';
 import type { BrowserIntegrationCore, BusinessOrganization } from '@safetech/inheriti-elements-core/browser';
+import { managedEnrollment } from './managed-enrollment.js';
 import { PendingTabContextStore } from '../pending-tab-context.js';
 import { SessionStorageOperatorSessionStore } from '../session-store.js';
 import { operatorSessionIdentity, SessionStorageKeyVault } from '../session-key-vault.js';
@@ -11,6 +13,9 @@ import type { SidePanelResponse } from '../../shared/messages.js';
 import { readBusinessOrganization, readStoredConfiguration, writeBusinessOrganization } from '../../shared/stored-configuration.js';
 import { OverlayPermissionController } from '../overlay-permissions.js';
 import type { ChromeRevealController } from '../reveal.js';
+
+let prompt: { number: string } | undefined;
+export function currentConfirmation() { return prompt?.number; }
 
 export function createAccountRuntime(deps: {
   sessions: SessionStorageOperatorSessionStore;
@@ -49,13 +54,37 @@ export function createAccountRuntime(deps: {
     const snapshot = await sessions.snapshot();
     const session = activeId === undefined ? undefined : snapshot.session;
     const principal = session?.principal;
+    const scope = selected && principal?.subject ? {
+      organizationId: selected, apiUrl: configuration.apiUrl, environment: configuration.environment, subject: principal.subject,
+    } : undefined;
+    const read = (name: string) => managedEnrollment(name, chrome.storage.managed, localStorage);
+    const enrolled = scope && await read(await enrollmentKey(scope)) !== undefined;
     // The generation fences a cached Core and key vault after every account or organization change.
-    const key = JSON.stringify([configuration, selected, principal?.issuer, principal?.environment, principal?.authorizedParty, principal?.subject, principal?.sessionId, snapshot.generation]);
+    const key = JSON.stringify([configuration, selected, enrolled, principal?.issuer, principal?.environment, principal?.authorizedParty, principal?.subject, principal?.sessionId, snapshot.generation]);
     if (heldCore?.key !== key) {
       const vault = operatorSessionIdentity(session)
         ? new SessionStorageKeyVault(chrome.storage.session, sessions, configuration, snapshot) : undefined;
       const store = activeId === undefined ? emptySessions : await sessions.forProfile(activeId);
-      if (heldCore?.key !== key) heldCore = { key, value: createCore(configuration, store, undefined, selected, vault) };
+      const access = scope && enrolled ? await browserOrganizationAccess(scope, {
+        read,
+        activeSubject: async () => {
+          const active = await sessions.snapshot();
+          return active.generation === snapshot.generation ? active.session?.principal.subject : undefined;
+        },
+        bearer: async () => heldCore?.key === key ? (await heldCore.value.getAccessToken()) ?? null : null,
+        transport: (input, init) => fetch(input, { ...init, credentials: 'omit' }),
+        present(number) {
+          if (prompt || heldCore?.key !== key) throw new Error('relay_interaction_required');
+          const showing = { number };
+          prompt = showing;
+          return () => { if (prompt === showing) prompt = undefined; };
+        },
+      }) : undefined;
+      if ((await sessions.snapshot()).generation !== snapshot.generation) throw new Error('operator_reauthentication_required');
+      if (heldCore?.key !== key) {
+        prompt = undefined;
+        heldCore = { key, value: createCore(configuration, store, undefined, selected, vault, access) };
+      }
     }
     return heldCore.value;
   }

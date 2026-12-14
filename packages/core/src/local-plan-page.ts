@@ -729,13 +729,16 @@ export function renderLocalPlanPage(options: LocalPlanPageOptions, message = '',
 </html>`;
 }
 
-export function renderLocalPlanCreationProgressPage(phase: LocalPlanCreationPhase = 'securing', fontUrl?: string, observedPhases?: readonly LocalPlanCreationPhase[], logoUrl?: string): string {
+export function renderLocalPlanCreationProgressPage(phase: LocalPlanCreationPhase = 'securing', fontUrl?: string, observedPhases?: readonly LocalPlanCreationPhase[], logoUrl?: string, number?: string): string {
   const messages: Record<LocalPlanCreationPhase, string> = {
     'preparing-key': 'Accessing your Organisation Key', 'awaiting-key': 'Open SafeKey Mobile → Pending actions and tap Release.',
     securing: 'Securing your plan', creating_plan: 'Save plan', encrypting: 'Encrypt plan data',
     generating_shares: 'Generate shares', preflighting: 'Check share destinations',
     distributing: 'Distribute validator shares', configuring: 'Distribute encrypted data shares', verifying: 'Verify protection',
   };
+  if (number && /^\d{6}$/.test(number) && phase === 'awaiting-key') {
+    messages[phase] = 'Enter this number in SafeKey Mobile   ' + number.slice(0, 3) + ' ' + number.slice(3);
+  }
   return renderLocalPlanStatusPage('Creating your plan', messages[phase], 'pending', fontUrl, phase, undefined, observedPhases, undefined, logoUrl);
 }
 

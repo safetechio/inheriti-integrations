@@ -35,9 +35,7 @@ const hooks = vi.hoisted(() => {
 
 vi.mock('react', () => ({ useState: hooks.useState, useRef: hooks.useRef, useCallback: hooks.useCallback, useEffect: hooks.useEffect }));
 
-// @ts-expect-error The React hook is JavaScript and has no declaration file.
 import { useInboxState } from '../src/modules/inbox/ui/useInboxState.js';
-// @ts-expect-error The React hook is JavaScript and has no declaration file.
 import { useInboxAccess } from '../src/modules/inbox/ui/useInboxAccess.js';
 
 function deferred<T>() {
@@ -71,7 +69,6 @@ describe('background Secure Chat preparation', () => {
     (globalThis as any).window = { inheritiTray: {
       inboxState: () => state.promise,
       inboxPrepare: () => { prepareCalls++; return prepare.promise; },
-      inboxReplaceDevice: vi.fn(),
       onInboxStateChanged: (listener: (state: { status: string }) => void) => {
         listeners.push(listener);
         return () => { listeners = listeners.filter((entry) => entry !== listener); };
@@ -181,6 +178,20 @@ describe('Secure Chat organisation-key gate', () => {
     expect(failed.status).toBe('error');
     await failed.retry();
     hooks.begin(); expect(useInboxAccess('org-a').status).toBe('ready'); hooks.commit();
+  });
+
+  it('keeps access scoped to the current organisation and explains missing access without showing IDs', async () => {
+    const access = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('MasterKeyRequired: master_key_required:INHERITI_BUSINESS:private-id'));
+    (globalThis as any).window = { inheritiTray: { inboxAccess: access, inboxCancelAccess: vi.fn() } };
+    hooks.begin(); useInboxAccess('org-a'); hooks.commit();
+    await tick();
+    hooks.begin(); expect(useInboxAccess('org-a').status).toBe('ready'); hooks.commit();
+    hooks.begin(); expect(useInboxAccess('org-b').status).toBe('checking'); hooks.commit();
+    await tick();
+    hooks.begin(); const failed = useInboxAccess('org-b'); hooks.commit();
+    expect(failed.status).toBe('error');
+    expect(failed.error).toContain('SafeKey Mobile');
+    expect(failed.error).not.toContain('private-id');
   });
 
   it('ignores a late access result after leaving Chat', async () => {

@@ -40,6 +40,7 @@ export async function createPlan(context: CliContext, configuration: CliConfigur
     apiUrl: configuration.apiUrl,
     environment: configuration.environment,
     organizationId: context.organization.id,
+    ...(context.organizationAccess ? { organizationAccess: context.organizationAccess } : {}),
     getBearerToken: () => context.core.getAccessToken(),
   });
   let teams: { id: string; name: string }[] = [];
@@ -57,6 +58,7 @@ export async function createPlan(context: CliContext, configuration: CliConfigur
   try {
     terminal.write('Opening local plan assistant in a secure window…');
     const result = await runLocalPlanBrowser({
+      ...(context.confirmationNumber ? { confirmationNumber: context.confirmationNumber } : {}),
       model,
       signal: sessionSignal,
       waitForContinue: true,
@@ -76,7 +78,7 @@ export async function createPlan(context: CliContext, configuration: CliConfigur
             onProgress?.('preparing-key');
             const key = await operations.acquireKey(sessionSignal, () => {
               onProgress?.('awaiting-key');
-              terminal.write('Open SafeKey Mobile → Pending actions, then tap the green Release button for this Organisation. Waiting for the Organisation key…');
+              if (!context.organizationAccess) terminal.write('Open SafeKey Mobile → Pending actions, then tap the green Release button for this Organisation. Waiting for the Organisation key…');
             });
             if (!key) throw new Error('master_key_not_claimed');
             masterKeySource = { resolve: async () => key };

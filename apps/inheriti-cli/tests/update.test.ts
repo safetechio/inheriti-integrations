@@ -141,7 +141,7 @@ describe('Business CLI routing', () => {
       core: { getAccessToken, listOrganizations: vi.fn(async () => [{ id: 'org-1', name: 'One' }]),
         listInternalBuilds, abortPlanAccess } } as unknown as CliContext;
     vi.doMock('../src/configuration.js', async original => ({ ...(await original<object>()), BUILD_DEPLOYMENT: 'dev',
-      resolveConfiguration: () => ({ business: true, issuer: 'issuer', environment: 'TEST' }) }));
+      resolveConfiguration: () => ({ business: true, apiUrl: 'https://business.example/', issuer: 'issuer', environment: 'TEST' }) }));
     vi.doMock('../src/session.js', async original => ({ ...(await original<object>()), createCliContext: () => context }));
     const { run } = await import('../src/main.js');
     const terminal = { interactive: false, write: vi.fn(), writeError: vi.fn() } as unknown as Terminal;

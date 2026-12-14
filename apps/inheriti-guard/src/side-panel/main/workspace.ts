@@ -164,7 +164,9 @@ export function initializeWorkspacePanel(state: WorkspacePanelState, send: (requ
     if (batch !== undefined && validateAccessBatch(batch).valid) void revealAndAutofill(batch);
   });
 
+  let attempt = 0;
   async function revealAndAutofill(batch: AccessBatch): Promise<void> {
+    const current = ++attempt;
     state.revealRunning = true;
     confirmReveal.hidden = true;
     cancelReveal.hidden = false;
@@ -173,7 +175,7 @@ export function initializeWorkspacePanel(state: WorkspacePanelState, send: (requ
     mappingWorkspace.querySelectorAll('button').forEach((button) => { button.disabled = true; });
     setRevealStatus('Opening the plan.');
     const pending = send({ type: 'reveal-and-autofill', batch });
-    const poll = window.setInterval(() => { void refreshProgress(); }, 500);
+    const poll = window.setInterval(() => { void refreshProgress(current); }, 500);
     const response = await pending;
     void refreshKeyStatus();
     window.clearInterval(poll);
@@ -207,9 +209,18 @@ export function initializeWorkspacePanel(state: WorkspacePanelState, send: (requ
     }
   }
 
-  async function refreshProgress(): Promise<void> {
+  async function refreshProgress(current: number): Promise<void> {
     const response = await send({ type: 'get-reveal-state' });
     if (!response.ok || !('reveal' in response) || response.reveal.kind !== 'RUNNING') return;
+    if (!state.revealRunning || current !== attempt) return;
+    const number = response.confirmationNumber;
+    if (number && /^\d{6}$/.test(number)) {
+      const digits = document.createElement('strong');
+      digits.style.cssText = 'display:block;font-size:24px;letter-spacing:3px;font-variant-numeric:tabular-nums';
+      digits.textContent = number.slice(0, 3) + ' ' + number.slice(3);
+      accessStatus.replaceChildren('Enter this number in SafeKey Mobile', digits);
+      return;
+    }
     appendStep(response.reveal.message);
     const countdown = response.reveal.gateExpiresAt !== undefined
       ? ` ${remainingGate(response.reveal.gateExpiresAt)}`

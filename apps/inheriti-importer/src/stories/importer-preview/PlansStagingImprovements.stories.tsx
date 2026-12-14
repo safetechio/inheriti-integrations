@@ -76,6 +76,11 @@ export const StagingAwaitingKey = () => (
     {...stagingActions}
   />
 );
+export const StagingPhoneConfirmation = () => (
+  <FinalStagingChecklist state="releasing" items={[{ ...key(false, true), label: 'Confirm access',
+    confirmationNumber: '042913', detail: 'Enter this number in SafeKey Mobile' }, secure()]}
+    canStage={false} {...stagingActions} />
+);
 export const StagingKeyRequestPending = () => (
   <FinalStagingChecklist
     state="releasing"

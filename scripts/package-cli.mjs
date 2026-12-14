@@ -1,3 +1,4 @@
+import { build } from 'esbuild';
 import { cp, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -26,6 +27,11 @@ const packageVersion = packageVersionForDeployment(manifest.version, deployment)
 await rm(stage, { recursive: true, force: true });
 await mkdir(stage, { recursive: true });
 await cp(resolve(root, 'dist'), resolve(stage, 'dist'), { recursive: true });
+await build({
+  entryPoints: [resolve(root, '../../scripts/provision-organization-access.mjs')],
+  outfile: resolve(stage, 'dist/provision-organization-access.mjs'),
+  bundle: true, platform: 'node', target: 'node22', format: 'esm',
+});
 const skill = resolve(stage, 'skill', 'inheriti-cli');
 const skillSource = resolve(root, 'skill', 'inheriti-cli');
 const skillSourceInfo = await lstat(skillSource);

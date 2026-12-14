@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import type { BusinessOrganization, NodeIntegrationCore } from '@safetech/inheriti-elements-core/node';
-import { custodianShareCopy } from '@safetech/inheriti-elements-core/node';
+import { nodeOrganizationAccess, custodianShareCopy, type OrganizationAccess } from '@safetech/inheriti-elements-core/node';
 import { BUILD_DEPLOYMENT, resolveConfiguration } from './configuration.js';
 import { createExtensionCore } from './elements.js';
 import { discoverOrganizations } from './organizations.js';
@@ -32,6 +32,7 @@ export function activate(context: vscode.ExtensionContext): InheritiExtensionApi
   const render = (state: PlanViewState): void => { currentState = state; plans.render(state); };
   const sessions = new SecretSessionStore(context.secrets, () => resolveConfiguration((key) => vscode.workspace.getConfiguration('inheriti').get<string>(key)));
   const activeReveals = new ActiveRevealRegistry();
+  let access: OrganizationAccess | undefined;
   let selectedOrganization: BusinessOrganization | undefined;
   const cachedCores = new Map<string, NodeIntegrationCore>();
   let revision = 0;
@@ -73,7 +74,7 @@ export function activate(context: vscode.ExtensionContext): InheritiExtensionApi
     const key = JSON.stringify([settings, organizationId]);
     const cached = cachedCores.get(key);
     if (cached) return cached;
-    const value = createExtensionCore(settings, sessions, context.secrets, organizationId);
+    const value = createExtensionCore(settings, sessions, context.secrets, organizationId, organizationId ? access : undefined);
     cachedCores.set(key, value);
     return value;
   };
@@ -83,7 +84,27 @@ export function activate(context: vscode.ExtensionContext): InheritiExtensionApi
     activeReveals.dispose();
     const previous = [...cachedCores.values()];
     cachedCores.clear();
-    selectedOrganization = next;
+    selectedOrganization = undefined;
+    access = undefined;
+    if (next) {
+      const settings = configuration();
+      const activeSubject = async () => (await sessions.load())?.principal.subject;
+      const subject = await activeSubject();
+      if (!subject) throw new Error('operator_reauthentication_required');
+      const checked = await nodeOrganizationAccess({ apiUrl: settings.apiUrl, environment: settings.environment,
+        organizationId: next.id, subject }, {
+        activeSubject, getBearerToken: () => core(false).getAccessToken(),
+        present(number) {
+          const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000);
+          item.text = '$(device-mobile) Enter in SafeKey Mobile  ' + number.slice(0, 3) + ' ' + number.slice(3);
+          item.show();
+          return () => item.dispose();
+        },
+      });
+      if (revision !== changed) throw new Error('organization_selection_changed');
+      access = checked;
+      selectedOrganization = next;
+    }
     render({ kind: 'LOADING' });
     for (const document of vscode.workspace.textDocuments) {
       if (document.uri.scheme === PLAN_SCHEME) detailChanged.fire(document.uri);

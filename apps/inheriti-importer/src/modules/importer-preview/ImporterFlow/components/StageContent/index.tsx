@@ -31,6 +31,7 @@ type StageContentProps = {
   onDeletePlans: (plans: PlanDraft[]) => void;
   onAddFiles?: () => void;
   onViewWarnings?: (file: import('../../../SourceImportStatus').ImportFile) => void;
+  confirmationNumber?: string;
   organizationKeyLoaded: boolean;
   organizationKeyError?: string | null;
   canSimulateOrganizationKeyRelease?: boolean;
@@ -56,6 +57,7 @@ export function StageContent({
   onDeletePlans,
   onAddFiles,
   onViewWarnings,
+  confirmationNumber,
   organizationKeyLoaded,
   organizationKeyError,
   canSimulateOrganizationKeyRelease,
@@ -171,11 +173,12 @@ export function StageContent({
     if (item.label === 'Organization Key' || item.label === 'Load Organisation Key')
       return {
         ...item,
-        label: 'Load Organisation Key',
+        label: confirmationNumber ? 'Confirm access' : 'Load Organisation Key',
+        confirmationNumber,
         complete: keyReady,
         loading: flow.stagingState === 'releasing',
         error: keyReady ? undefined : (keyError ?? undefined),
-        detail: keyReady
+        detail: confirmationNumber ? 'Enter this number in SafeKey Mobile' : keyReady
           ? 'Key securely loaded.'
           : keyError
             ? 'The Organization Key could not be loaded from SafeKey Mobile.'

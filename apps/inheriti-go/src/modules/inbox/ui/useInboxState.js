@@ -21,9 +21,6 @@ export function useInboxState(organizationId) {
 
   const prepare = useCallback(() => run(() => window.inheritiTray.inboxPrepare(),
     'Could not prepare Secure Chat. Sign in and try again.'), [run]);
-  const replace = useCallback(() => run(() => window.inheritiTray.inboxReplaceDevice(),
-    'Could not replace Secure Chat access on this computer. Try again.'), [run]);
-
   useEffect(() => {
     const current = ++generation.current;
     if (!organizationId) return () => { generation.current++; };
@@ -50,6 +47,5 @@ export function useInboxState(organizationId) {
     state: snapshot?.epoch === scope.current.epoch ? snapshot.state : null,
     error: failure?.epoch === scope.current.epoch ? failure.message : '',
     prepare,
-    replace,
   };
 }

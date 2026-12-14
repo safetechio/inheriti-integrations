@@ -3,7 +3,12 @@ import type { InboxLocalIdentity, NormalInboxMessagePage, SendNormalInboxTextInp
 export { generateInheritiFileKey, sealInheritiFile, sealInheritiFileKey } from '@safetech/inheriti-client-sdk/inbox';
 import type { ElementsEnvironment } from './index.js';
 export type { InboxLocalIdentity } from '@safetech/inheriti-client-sdk/inbox';
+export type InboxRecipient = {
+  memberId: string; deviceId: string; encryptionPublicKey: string; signingPublicKey: string;
+};
+
 export function createNodeInbox(options: {
+  checkRecipients?: (recipients: InboxRecipient[]) => Promise<void>;
   apiUrl: string;
   environment: ElementsEnvironment;
   organizationId: string;
@@ -12,6 +17,22 @@ export function createNodeInbox(options: {
 }) {
   const api = new HttpElementsApiPort(options.apiUrl, options.environment, options.getBearerToken,
     options.fetchImpl ?? globalThis.fetch.bind(globalThis), { organizationId: options.organizationId });
+  const prepareNormal = api.getNormalInboxSendPreparation.bind(api);
+  const check = options.checkRecipients;
+  if (check) {
+    // Check the final SDK preparation, including retries. A separate directory lookup can race a device change.
+    const prepare = api.getInboxSendPreparation.bind(api);
+    api.getNormalInboxSendPreparation = async (id: string, signal?: AbortSignal) => {
+      const batch = await prepareNormal(id, signal);
+      await check(batch.recipients);
+      return batch;
+    };
+    api.getInboxSendPreparation = async (id: string, signal?: AbortSignal) => {
+      const batch = await prepare(id, signal);
+      await check(batch.recipients);
+      return batch;
+    };
+  }
   const text = new NodeInboxText(api);
   const file = new NodeInboxFile(api);
   const normal = new NodeInboxNormal(api);

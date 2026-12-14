@@ -52,7 +52,8 @@ contextBridge.exposeInMainWorld('inheritiTray', {
   inboxNormalMessages: (conversationId: string): Promise<unknown> => ipcRenderer.invoke('tray:inbox-normal-messages', conversationId),
   inboxSendNormal: (conversationId: string, parentId: string, content: string): Promise<unknown> =>
     ipcRenderer.invoke('tray:inbox-send-normal', conversationId, parentId, content),
-  inboxReplaceDevice: (): Promise<InboxIdentityState> => ipcRenderer.invoke('tray:inbox-replace-device'),
+  inboxLink: (): Promise<void> => ipcRenderer.invoke('tray:inbox-link'),
+  inboxCheckLink: (): Promise<boolean> => ipcRenderer.invoke('tray:inbox-check-link'),
   inboxCancelPreparation: (): Promise<void> => ipcRenderer.invoke('tray:inbox-cancel-preparation'),
   inboxParticipants: (query?: string): Promise<unknown> => ipcRenderer.invoke('tray:inbox-participants', query),
   inboxMembers: (query?: string, offset?: number): Promise<unknown> => ipcRenderer.invoke('tray:inbox-members', query, offset),

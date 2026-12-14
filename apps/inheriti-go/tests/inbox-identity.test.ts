@@ -1,3 +1,4 @@
+import { createHash, verify } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const stored = new Map<string, unknown>();
@@ -18,8 +19,79 @@ const businessToken = `header.${Buffer.from(JSON.stringify({ iss: 'https://busin
 const principal = async () => ({ issuer: 'https://issuer.test', subject: 'user-1' });
 const envelope = (result?: unknown) => ({ ok: true, result });
 
+function linkFixture(initial?: Record<string, unknown>, devices?: ConstructorParameters<typeof TrayInboxIdentity>[5]) {
+  let current = initial ?? null;
+  let request: Record<string, string>;
+  let currentToken = businessToken;
+  const identity = new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => currentToken, principal, undefined, devices);
+  const fetcher = vi.fn(async (url: URL, init: RequestInit) => {
+    const respond = (data: unknown) => ({ ok: true, json: async () => envelope(data) });
+    if (init.method === 'GET') return respond(url.pathname.endsWith('/link') ?
+      { memberId: 'member-1', now: Date.now(), device: current } : current);
+    expect(url.pathname).toBe('/integrations/v1/inbox/devices/me/link');
+    expect(init.body).not.toContain('Private');
+    request = JSON.parse(String(init.body));
+    const { memberId, previous, purpose, requestId, expiresAt, encryptionPublicKey, signingPublicKey, signature } = request;
+    const tenant = (init.headers as Record<string, string>)['x-organization-id'];
+    const payload = JSON.stringify(['inheriti.go.link.v1', tenant, memberId, previous, purpose, requestId, expiresAt, encryptionPublicKey, signingPublicKey]);
+    expect(verify(null, Buffer.from(payload), { key: Buffer.from(signingPublicKey!, 'base64'), format: 'der', type: 'spki' },
+      Buffer.from(signature!, 'base64'))).toBe(true);
+    return respond(null);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  return { identity, fetcher, renew() { currentToken = token('login-b'); }, approve(linked = true) {
+    current = { id: 'device-1', memberId: 'member-1', version: 1, status: 'ACTIVE', tenantId: 'org-1',
+      encryptionPublicKey: request.encryptionPublicKey, signingPublicKey: request.signingPublicKey,
+      linkedAt: linked ? new Date().toISOString() : null,
+      signingKeyFingerprint: createHash('sha256').update(Buffer.from(request.signingPublicKey!, 'base64')).digest('hex') };
+  } };
+}
+
+async function connected(org = 'org-1') {
+  const fixture = linkFixture();
+  await fixture.identity.prepare(org);
+  await fixture.identity.requestLink(org);
+  fixture.approve();
+  expect(await fixture.identity.checkLink(org)).toBe(true);
+  return fixture;
+}
+
 describe('Tray Inbox identity', () => {
   beforeEach(() => { stored.clear(); vi.restoreAllMocks(); });
+
+  it('does not promote a staged replacement before independent approval or after revocation', async () => {
+    const devices = vi.fn().mockResolvedValue([]);
+    const { identity, approve } = linkFixture({ status: 'REVOKED', id: 'old', version: 1, signingKeyFingerprint: 'a'.repeat(64) }, devices);
+    await identity.prepare('org-1');
+    await identity.requestLink('org-1');
+    approve();
+    await expect(identity.checkLink('org-1')).rejects.toThrow('inbox_device_changed');
+    identity.clear();
+    expect(await identity.prepare('org-1')).toMatchObject({ status: 'error' });
+    const [path, pending] = [...stored.entries()][0]!;
+    expect(path.endsWith('/replacement')).toBe(true);
+    const { encryptionPublicKey, signingPublicKey } = (pending as { identity: Record<string, string> }).identity;
+    devices.mockResolvedValue([{ memberId: 'member-1', deviceId: 'device-1', encryptionPublicKey, signingPublicKey }]);
+    expect(await identity.prepare('org-1')).toMatchObject({ status: 'ready', linked: true });
+    expect(stored.has(path)).toBe(false);
+    devices.mockResolvedValue([]);
+    const use = vi.fn();
+    await expect(identity.withIdentity('org-1', use)).rejects.toThrow('inbox_device_changed');
+    expect(use).not.toHaveBeenCalled();
+  });
+
+  it('requires possession of the private encryption key before confirming the first computer', async () => {
+    const devices = vi.fn();
+    const { identity, approve } = linkFixture(undefined, devices);
+    await identity.prepare('org-1');
+    await identity.requestLink('org-1');
+    approve();
+    const storedIdentity = [...stored.values()][0] as Record<string, string>;
+    const { encryptionPublicKey, signingPublicKey } = storedIdentity;
+    devices.mockResolvedValue([{ memberId: 'member-1', deviceId: 'device-1', encryptionPublicKey, signingPublicKey }]);
+    storedIdentity.encryptionPrivateKey = storedIdentity.signingPrivateKey!;
+    await expect(identity.checkLink('org-1')).rejects.toThrow('inbox_identity_recovery_required');
+  });
 
   it('passes authentication expiry through preparation for session cleanup', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }));
@@ -48,90 +120,54 @@ describe('Tray Inbox identity', () => {
     expect(identity.state()).toEqual({ status: 'missing' });
   });
 
-  it('restores the same device keys across logins and never sends private material', async () => {
-    let registered: { signingPublicKey: string; encryptionPublicKey: string } | undefined;
-    const fetcher = vi.fn().mockImplementation(async (_url, init: RequestInit) => {
-      if (init.method === 'GET') return { ok: true, json: async () => envelope(registered ? {
-        status: 'ACTIVE', memberId: 'member-1',
-        signingKeyFingerprint: (await import('node:crypto')).createHash('sha256').update(Buffer.from(registered.signingPublicKey, 'base64')).digest('hex'),
-      } : undefined) };
-      registered = JSON.parse(String(init.body));
-      return { ok: true, json: async () => envelope({ memberId: 'member-1' }) };
-    });
-    vi.stubGlobal('fetch', fetcher);
-    const first = new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => token('login-a'), principal);
-    expect(await first.prepare('org-1')).toEqual({ status: 'ready', memberId: 'member-1' });
-    const legacyPath = [...stored.keys()][0];
-    expect(registered).toEqual({ encryptionPublicKey: expect.any(String), signingPublicKey: expect.any(String) });
-    expect(JSON.stringify(registered)).not.toContain('Private');
-    const second = new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => businessToken, principal);
-    expect(await second.prepare('org-1')).toEqual({ status: 'ready', memberId: 'member-1' });
-    expect(fetcher).toHaveBeenCalledTimes(3);
+  it('starts without registering or generating keys and only accepts the signed computer after confirmation', async () => {
+    const { identity, fetcher, approve } = linkFixture();
+    expect(await identity.prepare('org-1')).toEqual({ status: 'unlinked' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(stored.size).toBe(0);
+    const link = await identity.requestLink('org-1');
+    expect(link).toMatchObject({ purpose: 'SETUP', organizationId: 'org-1' });
+    expect(identity.state().status).toBe('unlinked');
+    expect(await identity.checkLink('org-1')).toBe(false);
+    approve();
+    expect(await identity.checkLink('org-1')).toBe(true);
+    const restarted = new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => businessToken, principal);
+    expect(await restarted.registeredMemberId('org-1')).toBe('member-1');
+    expect(await restarted.prepare('org-1')).toEqual({ status: 'ready', memberId: 'member-1', linked: true });
     expect(stored.size).toBe(1);
-    expect([...stored.keys()][0]).toBe(legacyPath);
+    await expect(restarted.requestLink('org-1')).rejects.toThrow();
+    expect(fetcher.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1);
   });
 
-  it('finds an existing member after restart without requesting the organization key', async () => {
-    let registered: { signingPublicKey: string; encryptionPublicKey: string } | undefined;
-    const fetcher = vi.fn().mockImplementation(async (_url, init: RequestInit) => {
-      if (init.method === 'POST') {
-        registered = JSON.parse(String(init.body));
-        return { ok: true, json: async () => envelope({ memberId: 'member-1' }) };
-      }
-      return { ok: true, json: async () => envelope(registered ? {
-        id: 'device-1', tenantId: 'org-1', memberId: 'member-1', status: 'ACTIVE',
-        signingKeyFingerprint: (await import('node:crypto')).createHash('sha256').update(Buffer.from(registered.signingPublicKey, 'base64')).digest('hex'),
-      } : null) };
-    });
-    vi.stubGlobal('fetch', fetcher);
-    await new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => token('login-a'), principal).prepare('org-1');
-    const restarted = new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => token('login-b'), principal);
-    expect(await restarted.registeredMemberId('org-1')).toBe('member-1');
-    expect(restarted.state()).toEqual({ status: 'missing' });
-    expect(fetcher).toHaveBeenCalledTimes(3);
+  it('keeps existing chats ready throughout confirmation and reuses both keys', async () => {
+    const { identity, approve } = linkFixture();
+    await identity.prepare('org-1');
+    await identity.requestLink('org-1');
+    approve(false);
+    const previous = [...stored.values()][0];
+    expect(await identity.prepare('org-1')).toEqual({ status: 'ready', memberId: 'member-1' });
+    expect((await identity.requestLink('org-1')).purpose).toBe('CONFIRM');
+    expect(await identity.checkLink('org-1')).toBe(false);
+    expect(identity.state().status).toBe('ready');
+    approve();
+    expect(await identity.checkLink('org-1')).toBe(true);
+    expect([...stored.values()]).toEqual([previous]);
   });
 
   it('passes matching protected keys only to a validated main-process operation', async () => {
-    let registered: { signingPublicKey: string; encryptionPublicKey: string } | undefined;
-    const fetcher = vi.fn().mockImplementation(async (_url, init: RequestInit) => {
-      if (init.method === 'POST') {
-        registered = JSON.parse(String(init.body));
-        return { ok: true, json: async () => envelope({ memberId: 'member-1' }) };
-      }
-      return { ok: true, json: async () => envelope(registered ? {
-        id: 'device-1', tenantId: 'org-1', memberId: 'member-1', status: 'ACTIVE',
-        encryptionPublicKey: registered.encryptionPublicKey, signingPublicKey: registered.signingPublicKey,
-        signingKeyFingerprint: (await import('node:crypto')).createHash('sha256').update(Buffer.from(registered.signingPublicKey, 'base64')).digest('hex'),
-      } : null) };
-    });
-    vi.stubGlobal('fetch', fetcher);
-    const identity = new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => token('login-a'), principal);
-    expect(await identity.prepare('org-1')).toEqual({ status: 'ready', memberId: 'member-1' });
+    const { identity } = await connected();
     const run = vi.fn().mockResolvedValue('done');
     expect(await identity.withIdentity('org-1', run)).toBe('done');
     expect(run).toHaveBeenCalledWith(expect.objectContaining({
       tenantId: 'org-1', memberId: 'member-1', deviceId: 'device-1',
       signingPrivateKey: expect.any(String), encryptionPrivateKey: expect.any(String),
     }), expect.any(AbortSignal));
-    expect(fetcher).toHaveBeenCalledTimes(3);
     identity.clear();
     await expect(identity.withIdentity('org-1', run)).rejects.toThrow('inbox_identity_not_ready');
   });
 
   it('drops an operation result after the window hides', async () => {
-    let registered: { signingPublicKey: string; encryptionPublicKey: string } | undefined;
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (_url, init: RequestInit) => {
-      if (init.method === 'POST') {
-        registered = JSON.parse(String(init.body));
-        return { ok: true, json: async () => envelope({ memberId: 'member-1' }) };
-      }
-      return { ok: true, json: async () => envelope(registered ? {
-        id: 'device-1', tenantId: 'org-1', memberId: 'member-1', status: 'ACTIVE',
-        signingKeyFingerprint: (await import('node:crypto')).createHash('sha256').update(Buffer.from(registered.signingPublicKey, 'base64')).digest('hex'),
-      } : null) };
-    }));
-    const identity = new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => token('login-a'), principal);
-    await identity.prepare('org-1');
+    const { identity } = await connected();
     let finish!: (value: string) => void;
     const pending = identity.withIdentity('org-1', async () => new Promise<string>((resolve) => { finish = resolve; }));
     await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
@@ -141,27 +177,14 @@ describe('Tray Inbox identity', () => {
   });
 
   it('serializes overlapping operations and drops queued work after clear', async () => {
-    let registered: { signingPublicKey: string } | undefined;
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (_url, init: RequestInit) => {
-      if (init.method === 'POST') {
-        registered = JSON.parse(String(init.body));
-        return { ok: true, json: async () => envelope({ memberId: 'member-1' }) };
-      }
-      return { ok: true, json: async () => envelope(registered ? {
-        id: 'device-1', tenantId: 'org-1', memberId: 'member-1', status: 'ACTIVE',
-        signingKeyFingerprint: (await import('node:crypto')).createHash('sha256').update(Buffer.from(registered.signingPublicKey, 'base64')).digest('hex'),
-      } : null) };
-    }));
-    let currentToken = token('login-a');
-    const identity = new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => currentToken, principal);
-    await identity.prepare('org-1');
+    const { identity, renew } = await connected();
     let finish!: (value: string) => void;
     const first = identity.withIdentity('org-1', () => new Promise<string>((resolve) => { finish = resolve; }));
     const secondRun = vi.fn().mockResolvedValue('second');
     const second = identity.withIdentity('org-1', secondRun);
     await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
     expect(secondRun).not.toHaveBeenCalled();
-    currentToken = token('login-b');
+    renew();
     finish('first');
     expect(await first).toBe('first');
     expect(await second).toBe('second');
@@ -195,82 +218,18 @@ describe('Tray Inbox identity', () => {
   });
 
 
-  it('replaces only after explicit consent and keeps staged keys across a failed request', async () => {
-    const oldFingerprint = 'a'.repeat(64);
-    let current: { status: string; memberId: string; signingKeyFingerprint: string } = {
-      status: 'ACTIVE', memberId: 'member-1', signingKeyFingerprint: oldFingerprint,
-    };
-    let fail = true;
-    const submissions: { expectedSigningFingerprint: string; signingPublicKey: string; encryptionPublicKey: string }[] = [];
-    const fetcher = vi.fn().mockImplementation(async (url: URL, init: RequestInit) => {
-      if (init.method === 'GET') return { ok: true, json: async () => envelope(current) };
-      expect(String(url)).toContain('/v1/inbox/devices/replace');
-      const submitted = JSON.parse(String(init.body));
-      submissions.push(submitted);
-      if (fail) throw new Error('offline');
-      current = { status: 'ACTIVE', memberId: 'member-1', signingKeyFingerprint: (await import('node:crypto'))
-        .createHash('sha256').update(Buffer.from(submitted.signingPublicKey, 'base64')).digest('hex') };
-      return { ok: true, json: async () => envelope(current) };
-    });
-    vi.stubGlobal('fetch', fetcher);
-    const identity = new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => token('login-a'), principal);
-    expect(() => identity.replace('org-1')).toThrow('inbox_replacement_not_required');
+  it.each(['ACTIVE', 'REVOKED'])('stages a replacement for %s and recovers after restart', async status => {
+    const { identity, approve, fetcher } = linkFixture({ status, id: 'other', version: 1, signingKeyFingerprint: 'a'.repeat(64) });
     expect(await identity.prepare('org-1')).toMatchObject({ status: 'replacement_required' });
     expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(await identity.replace('org-1')).toMatchObject({ status: 'replacement_required' });
-    expect(stored.size).toBe(1);
-    fail = false;
-    expect(await identity.replace('org-1')).toEqual({ status: 'ready', memberId: 'member-1' });
-    expect(submissions).toHaveLength(2);
-    expect(submissions[0]).toEqual(submissions[1]);
-    expect(submissions[0]!.expectedSigningFingerprint).toBe(oldFingerprint);
-    expect(JSON.stringify(submissions)).not.toContain('Private');
-    expect(stored.size).toBe(1);
-    expect(await identity.registeredMemberId('org-1')).toBe('member-1');
-  });
-
-  it('reconciles a successful replacement whose response was lost without replacing again', async () => {
-    let current = { status: 'REVOKED', memberId: 'member-1', signingKeyFingerprint: 'b'.repeat(64) };
-    let posts = 0;
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (_url, init: RequestInit) => {
-      if (init.method === 'GET') return { ok: true, json: async () => envelope(current) };
-      posts += 1;
-      const submitted = JSON.parse(String(init.body));
-      current = { status: 'ACTIVE', memberId: 'member-1', signingKeyFingerprint: (await import('node:crypto'))
-        .createHash('sha256').update(Buffer.from(submitted.signingPublicKey, 'base64')).digest('hex') };
-      throw new Error('response lost');
-    }));
-    const identity = new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => token('login-a'), principal);
-    expect(await identity.prepare('org-1')).toMatchObject({ status: 'replacement_required' });
-    expect(await identity.replace('org-1')).toMatchObject({ status: 'replacement_required' });
-    expect(await identity.replace('org-1')).toEqual({ status: 'ready', memberId: 'member-1' });
-    expect(posts).toBe(1);
-    expect(stored.size).toBe(1);
-  });
-
-  it('finishes replacement without requesting an Organisation Key', async () => {
-    let current = { status: 'REVOKED', memberId: 'member-1', signingKeyFingerprint: 'c'.repeat(64) };
-    let posts = 0;
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (_url, init: RequestInit) => {
-      if (init.method === 'GET') return { ok: true, json: async () => envelope(current) };
-      posts += 1;
-      const submitted = JSON.parse(String(init.body));
-      current = { status: 'ACTIVE', memberId: 'member-1', signingKeyFingerprint: (await import('node:crypto'))
-        .createHash('sha256').update(Buffer.from(submitted.signingPublicKey, 'base64')).digest('hex') };
-      return { ok: true, json: async () => envelope(current) };
-    }));
-    const identity = new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => token('login-a'), principal);
-    expect(await identity.prepare('org-1')).toMatchObject({ status: 'replacement_required' });
-    expect(await identity.replace('org-1')).toEqual({ status: 'ready', memberId: 'member-1' });
-    expect(posts).toBe(1);
-  });
-
-  it('allows an unclaimed Organisation Key during device registration', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (_url, init: RequestInit) => ({
-      ok: true, json: async () => envelope(init.method === 'GET' ? null : { memberId: 'member-1' }),
-    })));
-    const identity = new TrayInboxIdentity('https://api.test/integrations/', 'TEST', async () => token('login-a'), principal);
-    expect(await identity.prepare('org-1')).toEqual({ status: 'ready', memberId: 'member-1' });
+    expect((await identity.requestLink('org-1')).purpose).toBe('REPLACE');
+    const staged = [...stored.values()][0];
+    await identity.requestLink('org-1');
+    expect([...stored.values()]).toEqual([staged]);
+    expect(await identity.checkLink('org-1')).toBe(false);
+    approve();
+    identity.clear();
+    expect(await identity.prepare('org-1')).toMatchObject({ status: 'ready', linked: true });
     expect(stored.size).toBe(1);
   });
 
@@ -301,8 +260,27 @@ describe('Tray Inbox identity', () => {
     expect(await oldRequest).toMatchObject({ status: 'preparing' });
     expect(identity.prepare('org-2')).toBe(newRequest);
     finish[1]!({ ok: true, json: async () => envelope(null) });
-    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
-    finish[2]!({ ok: true, json: async () => envelope({ memberId: 'member-1' }) });
-    expect(await newRequest).toEqual({ status: 'ready', memberId: 'member-1' });
+    expect(await newRequest).toEqual({ status: 'unlinked' });
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
+});
+
+it('checks trusted chat devices automatically and keeps unenrolled conversations available', async () => {
+  stored.clear();
+  const { identity } = await connected('org');
+  const registered = [...stored.values()][0] as { encryptionPublicKey: string; signingPublicKey: string };
+  const own = { ...registered, memberId: 'member-1', deviceId: 'device1', tenantId: 'org',
+    encryptionPrivateKey: 'private', signingPrivateKey: 'private' };
+  const peer = { memberId: 'peer', deviceId: 'device2', encryptionPublicKey: 'enc', signingPublicKey: 'sig' };
+  await identity.checkRecipients('org', [own, peer]);
+  await identity.checkRecipients('org', [own, peer], [own, peer]);
+  await expect(identity.checkRecipients('org', [own, peer], [])).rejects.toThrow('inbox_device_changed');
+  await expect(identity.checkRecipients('org', [own, peer], [own, peer, peer])).rejects.toThrow('inbox_device_changed');
+  await expect(identity.checkRecipients('org', [own, peer], [peer])).rejects.toThrow('inbox_device_changed');
+  await expect(identity.checkRecipients('org', [own, own, peer], [own, peer])).rejects.toThrow('inbox_device_changed');
+  for (const field of ['encryptionPublicKey', 'signingPublicKey', 'deviceId']) {
+    const changed = { ...peer, [field]: 'new' };
+    await expect(identity.checkRecipients('org', [own, changed], [own, peer])).rejects.toThrow('inbox_device_changed');
+    await identity.checkRecipients('org', [own, changed], [own, changed]);
+  }
 });

@@ -16,6 +16,10 @@ export interface OrganizationKeyVaultContext extends SessionIdentity {
 }
 
 export interface OrganizationKeyVault {
+  /** The enrolled provider checks both cached and newly released material for the active account. */
+  acquireVerified?(context: OrganizationKeyVaultContext, planId: string | undefined, signal: AbortSignal): Promise<string>;
+  enrolledAccess?(context: OrganizationKeyVaultContext, present: (number: string) => () => void):
+    Promise<import('@safetech/inheriti-elements-core/browser').OrganizationAccess | undefined>;
   get(context: OrganizationKeyVaultContext): Promise<string | null>;
   set(context: OrganizationKeyVaultContext, masterKey: string): Promise<void>;
   clearOrganization(context: OrganizationKeyVaultContext): Promise<void>;

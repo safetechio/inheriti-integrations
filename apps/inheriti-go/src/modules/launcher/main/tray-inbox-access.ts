@@ -5,6 +5,13 @@ export class TrayInboxAccess {
   constructor(private readonly context: () => { selectedId: string | undefined; selecting: boolean; signedIn: boolean },
     private readonly resolveKey: (organizationId: string, signal: AbortSignal) => Promise<unknown>) {}
 
+  assertReady(): void {
+    const { signedIn, selecting, selectedId } = this.context();
+    if (!signedIn || selecting || !selectedId || this.validatedOrganization !== selectedId) {
+      throw new Error('inbox_access_required');
+    }
+  }
+
   prepare(requestId: number): Promise<void> {
     const context = this.context();
     if (context.selecting || !context.signedIn || !context.selectedId) throw new Error('organization_required');

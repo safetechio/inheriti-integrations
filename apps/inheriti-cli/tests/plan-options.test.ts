@@ -28,6 +28,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   configure.mockReturnValue({ business: false });
   makeContext.mockReturnValue({
+    sessions: { load: async () => ({ principal: { subject: 'operator' } }) },
     core: {
       getAccessToken: async () => 'token',
       listPlans: vi.fn(async () => ({ items: [], nextCursor: null })),
@@ -60,7 +61,7 @@ describe('plan command option routing', () => {
   });
 
   it('routes filtered member activity through the selected Business organization', async () => {
-    configure.mockReturnValue({ business: true });
+    configure.mockReturnValue({ business: true, apiUrl: 'https://business.example/', environment: 'TEST' });
     const output = terminal();
     await expect(run(['members', 'logs', 'member-1', '--source', 'AUTOMATION', '--from', '2026-10-01', '--limit', '5', '--json'], {}, output)).resolves.toBe(0);
     const scoped = makeContext.mock.results[1]?.value;
@@ -84,7 +85,7 @@ describe('plan command option routing', () => {
   });
 
   it('extracts an organization override before running a Business plan command', async () => {
-    configure.mockReturnValue({ business: true });
+    configure.mockReturnValue({ business: true, apiUrl: 'https://business.example/', environment: 'TEST' });
     const output = terminal();
     await expect(run(['plans', 'list', '--organization', 'org-1', '--json'], {}, output)).resolves.toBe(0);
     expect(selectedOrganization).toHaveBeenCalledWith(

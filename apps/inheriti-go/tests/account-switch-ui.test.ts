@@ -141,15 +141,21 @@ it.skipIf(!chrome)('confirms account and organisation before switching and keeps
         select:async(id)=>{current={...current,selectedId:id};window.stateChanged(current);return current},
         signOut:async()=>current,openApp:async()=>{}};
       const bob=()=>Array.from(document.querySelectorAll('.tray-account-option')).find((button)=>button.textContent.includes('Bob'));
-      setTimeout(()=>{document.querySelector('.tray-account-menu summary')?.click();bob()?.click()},150);
-      setTimeout(()=>{const root=document.getElementById('root');root.dataset.confirm=String(!!document.querySelector('dialog[open]')&&!!document.querySelector('.tray-home')&&document.body.textContent.includes('Account: Bob')&&document.body.textContent.includes('Choose after switching'));root.dataset.before=String(calls);document.querySelector('.tray-account-confirmation button')?.click()},300);
-      setTimeout(()=>{document.getElementById('root').dataset.cancel=String(calls===0&&!!bob());bob()?.click()},450);
-      setTimeout(()=>Array.from(document.querySelectorAll('.tray-account-confirmation button')).find((button)=>button.textContent==='Switch account')?.click(),600);
-      setTimeout(()=>{document.getElementById('root').dataset.progress=String(!!document.querySelector('dialog[open] .tray-account-dialog-progress')&&!document.querySelector('.tray-account-dialog-actions'))},675);
-      setTimeout(()=>{const select=document.getElementById('organization');select.value='org-b';select.dispatchEvent(new Event('change',{bubbles:true}))},850);
-      setTimeout(()=>{const root=document.getElementById('root');root.dataset.after=String(calls);root.dataset.active=String(current.activeSubject);root.dataset.selected=String(current.selectedId)},1000);
-      setTimeout(()=>document.getElementById('save-plan')?.click(),1100);
-      setTimeout(()=>{document.getElementById('root').dataset.team=String(document.getElementById('team')?.value)},1250);
+      // Start the virtual clock sequence once React has mounted the account menu.
+      const ready=new MutationObserver(()=>{
+        if(!document.querySelector('.tray-account-menu summary')) return;
+        ready.disconnect();
+        setTimeout(()=>{document.querySelector('.tray-account-menu summary')?.click();bob()?.click()},150);
+        setTimeout(()=>{const root=document.getElementById('root');root.dataset.confirm=String(!!document.querySelector('dialog[open]')&&!!document.querySelector('.tray-home')&&document.body.textContent.includes('Account: Bob')&&document.body.textContent.includes('Choose after switching'));root.dataset.before=String(calls);document.querySelector('.tray-account-confirmation button')?.click()},300);
+        setTimeout(()=>{document.getElementById('root').dataset.cancel=String(calls===0&&!!bob());bob()?.click()},450);
+        setTimeout(()=>Array.from(document.querySelectorAll('.tray-account-confirmation button')).find((button)=>button.textContent==='Switch account')?.click(),600);
+        setTimeout(()=>{document.getElementById('root').dataset.progress=String(!!document.querySelector('dialog[open] .tray-account-dialog-progress')&&!document.querySelector('.tray-account-dialog-actions'))},675);
+        setTimeout(()=>{const select=document.getElementById('organization');select.value='org-b';select.dispatchEvent(new Event('change',{bubbles:true}))},850);
+        setTimeout(()=>{const root=document.getElementById('root');root.dataset.after=String(calls);root.dataset.active=String(current.activeSubject);root.dataset.selected=String(current.selectedId)},1000);
+        setTimeout(()=>document.getElementById('save-plan')?.click(),1100);
+        setTimeout(()=>{document.getElementById('root').dataset.team=String(document.getElementById('team')?.value)},1250);
+      });
+      ready.observe(document.getElementById('root'),{childList:true,subtree:true});
     `);
     const html = execFileSync(chrome!, ['--headless', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=1400', '--dump-dom', `file://${join(directory, 'index.html')}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     expect(html).toContain('data-confirm="true"');
@@ -288,7 +294,7 @@ for (const scenario of ['legacy', 'active', 'cross', 'cancel', 'expired', 'unkno
           organizations:accounts[0].organizations,teams:[],assetCatalog:[],edit:{status:'idle'}};
         const callbacks=new Set();let activations=0,adds=0;
         window.inheritiTray={state:async()=>current,onStateChanged:(fn)=>{window.stateChanged=fn;return()=>{}},
-          onHidden:()=>()=>{},onAction:(fn)=>{callbacks.add(fn);return()=>callbacks.delete(fn)},onInboxChanged:()=>()=>{},onInboxStateChanged:()=>()=>{},
+          onHidden:()=>()=>{},onAction:(fn)=>{callbacks.add(fn);startNotification();return()=>callbacks.delete(fn)},onInboxChanged:()=>()=>{},onInboxStateChanged:()=>()=>{},
           inboxState:async()=>({status:'error'}),version:async()=>'',updateProgress:async()=>null,onUpdateProgress:()=>()=>{},
           activateAccount:async(subject)=>{activations++;if(!current.accounts.some((account)=>account.subject===subject)) throw Error('Account no longer saved');
             current={...current,status:'signed-in',activeSubject:subject,accountName:'Bob',selectedId:undefined,
@@ -297,22 +303,28 @@ for (const scenario of ['legacy', 'active', 'cross', 'cancel', 'expired', 'unkno
           addAccount:async()=>{adds++;current={...current,activeSubject:scenario==='different-account'?'c':'b',
             organizations:[{id:'org-b',name:'Bob Company'}],selectedId:'org-b'};window.stateChanged(current);return current},
           signOut:async()=>current,openApp:async()=>{}};
-        setTimeout(()=>{for(const callback of callbacks) callback({kind:'OPEN_INBOX',accountSubject:scenario==='active'?'a':scenario==='legacy'?undefined:'b',
-          organizationId:scenario==='active'||scenario==='legacy'?'org-a':'org-b',conversationId:'conversation-1'})},150);
-        setTimeout(()=>{const root=document.getElementById('root');root.dataset.confirm=String(!!document.querySelector('.tray-account-confirmation'));
-          root.dataset.account=String(document.body.textContent.includes('Account: Bob'));
-          root.dataset.organization=String(document.body.textContent.includes('Organisation: Bob Company'));
-          if(scenario==='removed') {current={...current,accounts:[accounts[0]]};window.stateChanged(current)}
-          if(scenario==='cross'||scenario==='stale-membership'||scenario==='removed'||scenario==='signed-out-ready')
-            Array.from(document.querySelectorAll('.tray-account-confirmation button')).find((button)=>button.textContent==='Switch account')?.click();
-          if(scenario==='cancel') document.querySelector('.tray-account-confirmation button')?.click();
-          if(scenario==='expired'||scenario==='unknown'||scenario==='different-account')
-            Array.from(document.querySelectorAll('button')).find((button)=>button.textContent==='Add account')?.click();},300);
-        setTimeout(()=>{const root=document.getElementById('root');root.dataset.active=String(current.activeSubject);
-          root.dataset.selected=String(current.selectedId);root.dataset.activations=String(activations);root.dataset.adds=String(adds);
-          root.dataset.inbox=String(!!document.querySelector('.inbox-panel'));
-          root.dataset.pending=String(document.body.textContent.includes('notification pending')||document.body.textContent.includes('no longer available')||document.body.textContent.includes('different account')||document.body.textContent.includes('no longer saved')||document.body.textContent.includes('Sign in again to open'));
-          root.dataset.recovery=String(!!Array.from(document.querySelectorAll('button')).find((button)=>button.textContent==='Add account')&&!!Array.from(document.querySelectorAll('button')).find((button)=>button.textContent==='Dismiss'))},700);
+        // Chromium virtual time can advance before the launcher subscribes.
+        let started=false;
+        function startNotification(){
+          if(started)return;
+          started=true;
+          setTimeout(()=>{for(const callback of callbacks) callback({kind:'OPEN_INBOX',accountSubject:scenario==='active'?'a':scenario==='legacy'?undefined:'b',
+            organizationId:scenario==='active'||scenario==='legacy'?'org-a':'org-b',conversationId:'conversation-1'})},150);
+          setTimeout(()=>{const root=document.getElementById('root');root.dataset.confirm=String(!!document.querySelector('.tray-account-confirmation'));
+            root.dataset.account=String(document.body.textContent.includes('Account: Bob'));
+            root.dataset.organization=String(document.body.textContent.includes('Organisation: Bob Company'));
+            if(scenario==='removed') {current={...current,accounts:[accounts[0]]};window.stateChanged(current)}
+            if(scenario==='cross'||scenario==='stale-membership'||scenario==='removed'||scenario==='signed-out-ready')
+              Array.from(document.querySelectorAll('.tray-account-confirmation button')).find((button)=>button.textContent==='Switch account')?.click();
+            if(scenario==='cancel') document.querySelector('.tray-account-confirmation button')?.click();
+            if(scenario==='expired'||scenario==='unknown'||scenario==='different-account')
+              Array.from(document.querySelectorAll('button')).find((button)=>button.textContent==='Add account')?.click();},300);
+          setTimeout(()=>{const root=document.getElementById('root');root.dataset.active=String(current.activeSubject);
+            root.dataset.selected=String(current.selectedId);root.dataset.activations=String(activations);root.dataset.adds=String(adds);
+            root.dataset.inbox=String(!!document.querySelector('.inbox-panel'));
+            root.dataset.pending=String(document.body.textContent.includes('notification pending')||document.body.textContent.includes('no longer available')||document.body.textContent.includes('different account')||document.body.textContent.includes('no longer saved')||document.body.textContent.includes('Sign in again to open'));
+            root.dataset.recovery=String(!!Array.from(document.querySelectorAll('button')).find((button)=>button.textContent==='Add account')&&!!Array.from(document.querySelectorAll('button')).find((button)=>button.textContent==='Dismiss'))},700);
+        }
       `);
       const html = execFileSync(chrome!, ['--headless', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=850', '--dump-dom', `file://${join(directory, 'index.html')}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
       if (scenario === 'legacy' || scenario === 'active' || scenario === 'cross' || scenario === 'expired' || scenario === 'unknown' || scenario === 'signed-out-ready') expect(html).toContain('data-inbox="true"');

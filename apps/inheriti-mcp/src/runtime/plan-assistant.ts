@@ -38,6 +38,7 @@ export async function createPlanWithAssistant(this: MetadataTools, hints?: Local
       apiUrl: this.config!.apiUrl,
       environment: this.config!.environment,
       organizationId: selected.organizationId,
+      ...(selected.access ? { organizationAccess: selected.access } : {}),
       getBearerToken: () => selected.core.getAccessToken(),
     });
     const state: {
@@ -48,9 +49,17 @@ export async function createPlanWithAssistant(this: MetadataTools, hints?: Local
     } = {};
     const teams = (await operations.teams()).teams;
     if (controller.signal.aborted || version !== this.selectionVersion) throw coded('local_plan_canceled');
+    if (this.showConfirmation) throw coded('request_in_progress');
+    let number: string | undefined;
+    this.showConfirmation = value => {
+      if (number || controller.signal.aborted) throw coded('local_plan_canceled');
+      number = value;
+      return () => { number = undefined; };
+    };
     job.phase = 'WINDOW';
     try {
       await runLocalPlanBrowser({
+        confirmationNumber: () => number,
         model,
         signal: controller.signal,
         teams,
@@ -99,6 +108,7 @@ export async function createPlanWithAssistant(this: MetadataTools, hints?: Local
       if (state.creationFlight) await state.creationFlight.catch(() => undefined);
       if (job.status === 'WAITING') throw error;
     } finally {
+      this.showConfirmation = undefined;
       model.stop();
     }
     if (job.status === 'WAITING') job.status = 'CREATED';

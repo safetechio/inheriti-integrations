@@ -119,6 +119,7 @@ const coreDirectory = await packageDirectory(root, '@safetech/inheriti-elements-
 const sdkDirectory = await packageDirectory(coreDirectory, '@safetech/inheriti-client-sdk');
 const coreSdkDirectory = await packageDirectory(sdkDirectory, '@safetech/inheriti-core-sdk');
 await cp(resolve(coreSdkDirectory, 'dist', 'workers'), resolve(output, 'background', 'workers'), { recursive: true });
+await cp(resolve(source, 'managed-schema.json'), resolve(output, 'managed-schema.json'));
 await cp(resolve(source, 'icons'), resolve(output, 'icons'), { recursive: true });
 
 for (const page of ['side-panel', 'safekey-popup', 'blocked']) {

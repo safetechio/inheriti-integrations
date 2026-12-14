@@ -197,6 +197,8 @@ body { padding: 0; background: #fff; }
 .tray-account-dialog-content h1 { font-size: 18px; line-height: 1.4; }
 .tray-account-dialog-content > p { color: #667085; font-size: 13px; line-height: 1.5; }
 .tray-account-dialog-actions { display: flex; gap: 8px; }
+.tray-account-dialog-actions svg { width: 15px; height: 15px; margin-left: 4px; vertical-align: middle; }
+.tray-account-confirmation-person span.inbox-setup-icon:not(.tray-account-avatar) { flex-shrink: 0; color: var(--primary); }
 .tray-account-dialog-actions button { flex: 1; padding-inline: 8px; white-space: nowrap; }
 .tray-account-dialog-cancel, .tray-account-dialog-cancel:hover:not(:disabled) { border-color: #d0d5dd; color: #667085; background: transparent; }
 .tray-account-dialog-progress { display: grid; justify-items: center; gap: 10px; padding: 4px 0; color: #475467; font-size: 13px; animation: tray-dialog-enter .18s ease-out; }
@@ -221,15 +223,15 @@ body { padding: 0; background: #fff; }
 .tray-home-section { display: grid; gap: 8px; }
 .tray-home-section h2 { padding: 0 4px; color: #98a2b3; font-size: 11px; font-weight: 400; letter-spacing: .07em; line-height: 1.4; text-transform: uppercase; }
 .tray-home-actions { overflow: hidden; border: 1px solid #eaecf0; border-radius: 12px; }
-.tray-home-actions button { width: 100%; min-height: 69px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; color: #101828; border: 0; border-radius: 0; background: #fff; text-align: left; }
-.tray-home-actions button + button { border-top: 1px solid #eaecf0; }
-.tray-home-actions button:hover:not(:disabled) { color: #101828; border-color: #eaecf0; background: #f9fafb; }
-.tray-home-actions button > span:nth-child(2) { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
-.tray-home-actions strong { font-size: 14px; font-weight: 600; }
-.tray-home-actions small { color: #667085; font-size: 12px; }
+.tray-home-actions > button { width: 100%; min-height: 69px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; color: #101828; border: 0; border-radius: 0; background: #fff; text-align: left; }
+.tray-home-actions > button + button { border-top: 1px solid #eaecf0; }
+.tray-home-actions > button:hover:not(:disabled) { color: #101828; border-color: #eaecf0; background: #f9fafb; }
+.tray-home-actions > button > span:nth-child(2) { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
+.tray-home-actions > button strong { font-size: 14px; font-weight: 600; }
+.tray-home-actions > button small { color: #667085; font-size: 12px; }
 .tray-action-icon { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 8px; color: #2962ff; background: #edf2ff; }
 .tray-action-icon svg { width: 16px; height: 16px; display: block; }
-.tray-home-actions img { width: 32px; height: 32px; flex: none; }
+.tray-home-actions > button img { width: 32px; height: 32px; flex: none; }
 .tray-action-arrow { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border: 1px solid #d0d5dd; border-radius: 50%; color: #98a2b3; }
 .tray-action-arrow svg { width: 14px; height: 14px; display: block; }
 .tray-external-arrow { width: 20px; height: 20px; flex: none; display: grid; place-items: center; color: #98a2b3; }

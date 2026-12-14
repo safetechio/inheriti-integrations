@@ -6,7 +6,7 @@ type Operations = ReturnType<typeof createPlanEditOperations>;
 
 /** Owns the persisted opening of a Business plan edit session. */
 export class PlanEditSessionCoordinator {
-  constructor(private readonly checkpoint: ProtectedCheckpoint, private readonly operations: Operations, private readonly organizationId: string, private readonly actor: () => Promise<string>, private readonly acquireKey?: (signal?: AbortSignal, onRelaySession?: () => void) => Promise<string>) {}
+  constructor(private readonly checkpoint: ProtectedCheckpoint, private readonly operations: Operations, private readonly organizationId: string, private readonly actor: () => Promise<string>, private readonly acquireKey?: (signal?: AbortSignal, onRelaySession?: () => void, planId?: string) => Promise<string>) {}
 
   saved(): EditAttempt | undefined {
     return this.checkpoint.getItem<EditAttempt>('plan-edit/attempt') ?? undefined;
@@ -53,7 +53,7 @@ export class PlanEditSessionCoordinator {
       if (attempt.masterKeyEncrypted) {
         if (!this.acquireKey) throw new Error('organization_key_unavailable');
         onPhase('acquiring_key');
-        await this.acquireKey(signal, onRelaySession);
+        await this.acquireKey(signal, onRelaySession, planId);
       }
       onPhase('opening_edit');
       attempt.editId = (await this.operations.start(planId, attempt.mode, attempt.idempotencyKey)).id;

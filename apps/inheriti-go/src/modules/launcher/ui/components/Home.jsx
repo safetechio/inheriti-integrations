@@ -10,7 +10,7 @@ export function organizationDisplayName(organization, organizations = []) {
   return `${organization.name} · ${ambiguous ? organization.id : suffix}`;
 }
 
-export function Home({ messages, organizations, selectedId, onOrganizationChange, accounts = [], activeSubject, onChooseAccount, onRemoveAccount, onAddAccount, showPlanActions, canCreate, canEdit, onCreate, onEdit, onOpenInbox, inboxHasNew, onOpenApp, onSignOut, onSignOutAll, signOutDisabled, status, notice, accountName, accountRole, pendingInboxControls }) {
+export function Home({ messages, organizations, selectedId, onOrganizationChange, accounts = [], activeSubject, onChooseAccount, onRemoveAccount, onAddAccount, showPlanActions, canCreate, canEdit, onCreate, onEdit, onOpenInbox, chatLink, needsLink, inboxHasNew, onOpenApp, onSignOut, onSignOutAll, signOutDisabled, status, notice, accountName, accountRole, pendingInboxControls }) {
   const accountMenuRef = useRef(null);
   const closeAccountMenu = () => { if (accountMenuRef.current) accountMenuRef.current.open = false; };
   useEffect(() => {
@@ -91,9 +91,10 @@ export function Home({ messages, organizations, selectedId, onOrganizationChange
       <div className="tray-home-section">
         <h2>Secure Chat</h2>
         <div className="tray-home-actions">
-          <button id="open-inbox" type="button" disabled={!selectedId} onClick={onOpenInbox}>
+          {!needsLink && <button id="open-inbox" type="button" disabled={!selectedId} onClick={onOpenInbox}>
             <span className="tray-action-icon"><LockIcon /></span><span><strong>Open Secure Chat</strong><small>Private messages and files</small></span>{inboxHasNew && <span className="inbox-unread-badge" aria-label="New message">•</span>}<span className="tray-action-arrow"><ChevronRightIcon /></span>
-          </button>
+          </button>}
+          {chatLink}
         </div>
       </div>
     </div>

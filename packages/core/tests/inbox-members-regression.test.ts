@@ -24,3 +24,23 @@ it('preserves the authentication status when the session has expired', async () 
     getBearerToken: async () => null, fetchImpl: vi.fn(async () => new Response(JSON.stringify({ ok: false, error: 'unauthorized' }), { status: 401 })) });
   await expect(inbox.listMembers()).rejects.toMatchObject({ status: 401 });
 });
+
+it('checks the actual normal and protected recipients before publishing without exposing device details to the renderer', async () => {
+  const recipients = ['me', 'peer'].map(memberId => ({ memberId, deviceId: memberId, deviceVersion: 1,
+    encryptionPublicKey: 'encryption', signingPublicKey: 'signing', encryptionKeyFingerprint: 'a', signingKeyFingerprint: 'b' }));
+  const batch = { conversationId: 'chat', parentId: 'parent', messageId: 'message', participantRevision: 1, recipients,
+    threshold: 2, total: 2, shareLayers: ['a', 'b'].map(id => ({ id, dataShareId: id, keyShareId: id, type: 'STORE' })) };
+  const transport = vi.fn(async () => Response.json({ ok: true, result: batch }));
+  const checkRecipients = vi.fn(async () => { throw new Error('inbox_device_changed'); });
+  const inbox = createNodeInbox({ apiUrl: 'https://example.test/integrations/', environment: 'TEST', organizationId: 'org-1',
+    getBearerToken: async () => 'test-token', fetchImpl: transport, checkRecipients });
+  expect(checkRecipients).not.toHaveBeenCalled();
+  await expect(inbox.prepareNormal('chat')).rejects.toThrow('inbox_device_changed');
+  recipients[1]!.signingPublicKey = 'replacement';
+  await expect(inbox.sendText({ conversationId: 'chat', text: 'draft', expiresAt: new Date(Date.now() + 60000).toISOString(),
+    tenantKeyHex: 'ab'.repeat(32), identity: { ...recipients[0]!, signingPrivateKey: 'private', encryptionPrivateKey: 'private' } }))
+    .rejects.toThrow('inbox_device_changed');
+  expect(checkRecipients).toHaveBeenLastCalledWith(recipients);
+  expect(checkRecipients).toHaveBeenCalledTimes(2);
+  expect(transport).toHaveBeenCalledTimes(2);
+});

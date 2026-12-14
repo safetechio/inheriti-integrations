@@ -16,6 +16,7 @@ export function createRevealPresenter(
   terminal: Terminal,
   moderators: ReadonlyMap<string, string>,
   keyOwner: 'Application' | 'Organisation' = 'Application',
+  confirmationNumber?: () => string | undefined,
 ): { progress(value: RevealProgress): void; deviceStatus(message: string): void; complete(message: string): void; close(clear?: boolean): void } | undefined {
   const region = terminal.createLiveRegion?.();
   if (!region) return undefined;
@@ -23,10 +24,16 @@ export function createRevealPresenter(
   let tick = 0;
   let completed: string | undefined;
   let deviceMessage: string | undefined;
-  const draw = () => region.update(renderFrame(
-    <RevealCard progress={current} moderatorNames={moderators} spinner={SPINNER[tick % SPINNER.length]!} keyOwner={keyOwner} {...(deviceMessage === undefined ? {} : { deviceMessage })} {...(completed === undefined ? {} : { completed })} />,
+  const draw = () => {
+    const number = confirmationNumber?.();
+    const message = number && /^\d{6}$/.test(number)
+      ? 'Enter this number in SafeKey Mobile  ' + number.slice(0, 3) + ' ' + number.slice(3)
+      : deviceMessage;
+    region.update(renderFrame(
+    <RevealCard progress={current} moderatorNames={moderators} spinner={SPINNER[tick % SPINNER.length]!} keyOwner={keyOwner} {...(message === undefined ? {} : { deviceMessage: message })} {...(completed === undefined ? {} : { completed })} />,
     terminal.columns,
-  ));
+    ));
+  };
   const timer = setInterval(() => { tick += 1; draw(); }, 90);
   timer.unref();
   draw();

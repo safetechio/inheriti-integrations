@@ -256,13 +256,13 @@ describe('Tray Secure Chat main process', () => {
   });
 
   it('continues to block account transitions during device replacement and file transfer', async () => {
-    let finishReplacement!: (state: { status: 'ready'; memberId: string }) => void;
-    vi.spyOn(TrayInboxIdentity.prototype, 'replace').mockReturnValue(new Promise((resolve) => { finishReplacement = resolve; }));
+    let finishReplacement!: (state: { organizationId: string; purpose: string; requestId: ReturnType<typeof import('node:crypto').randomUUID> }) => void;
+    vi.spyOn(TrayInboxIdentity.prototype, 'requestLink').mockReturnValue(new Promise((resolve) => { finishReplacement = resolve; }));
     const inbox = new TrayInbox('https://api.test/integrations/', 'TEST', async () => 'token', principal,
       async () => 'a'.repeat(64), () => 'org-a');
-    const replacing = inbox.replace();
+    const replacing = inbox.requestLink();
     expect(() => inbox.beginAccountTransition()).toThrow('inbox_operation_busy');
-    finishReplacement({ status: 'ready', memberId: 'member-a' });
+    finishReplacement({ organizationId: 'org-a', requestId: '00000000-0000-4000-8000-000000000000', purpose: 'REPLACE' });
     await replacing;
 
     let finishPicker!: (value: { canceled: boolean; filePaths: string[] }) => void;

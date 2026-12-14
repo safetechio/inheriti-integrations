@@ -9,6 +9,28 @@ describe('SafeKey Agent direct plan access', () => {
   const processId = randomUUID();
   const args = ['grant-access', '--plan', plan, '--member', member];
 
+  it('rechecks the independent enrollment before mutation and stops if it changed after the read', async () => {
+    let checks = 0;
+    const calls: string[] = [];
+    const errors: string[] = [];
+    const code = await SafeKeyAgentPlanAccessCommand.execute(args, {
+      write() {}, writeError: message => errors.push(message), stdoutIsTTY: false, interactive: false, columns: 120,
+    }, {
+      apiUrl: 'https://business.example/integrations/', organizationId, environment: 'TEST',
+      getBearerToken: async () => {
+        if (++checks > 1) throw new Error('untrusted_authority');
+        return 'operator';
+      },
+      fetchImpl: async (_, init) => {
+        calls.push(init?.method ?? '');
+        return Response.json({ ok: true, result: { alreadyGranted: false, edit: null } });
+      },
+    }, 'usage');
+    expect(code).toBe(1);
+    expect(calls).toEqual(['GET']);
+    expect(errors).toEqual(['untrusted_authority']);
+  });
+
   it('starts an edit, waits for the existing authentication and moderation, and resumes to grant access', async () => {
     const output: string[] = [];
     const errors: string[] = [];

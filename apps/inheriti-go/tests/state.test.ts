@@ -20,6 +20,7 @@ vi.mock('../src/modules/launcher/main/protected-checkpoint.js', () => ({ Protect
 
 vi.mock('@safetech/inheriti-elements-core/node', () => ({
   INTEGRATION_AUTHORITY: 'business',
+  nodeOrganizationAccess: async () => undefined,
   BUSINESS_DEPLOYMENTS: {
     local: { apiUrl: 'http://business.localhost:3400/integrations/', issuer: 'https://default-issuer.test/', environment: 'TEST' },
     dev: { apiUrl: 'https://example.test/', issuer: 'https://issuer.test/', environment: 'TEST' },
@@ -65,6 +66,14 @@ const asset = (text: string) => ({ type: 'PLAIN-TEXT' as const, meta: { name: 'N
 const scopedPrincipal = (issuer: string, subject: string, environment = 'TEST') => ({ issuer, subject, audience: 'inheriti-integrations-api',
   authorizedParty: 'interactive', environment });
 
+async function restoreWithAccount(session: TraySession) {
+  const { configuration, sessions } = mock.core.mock.calls[0]![0];
+  await sessions.save({ kind: 'business', familyId: 'family', sessionExpiresAt: Date.now() + 120_000,
+    accessToken: 'access-token', refreshToken: 'refresh-test', tokenType: 'Bearer', expiresAt: Date.now() + 60_000,
+    principal: scopedPrincipal(configuration.issuer, 'member', configuration.environment) });
+  await session.restore();
+}
+
 describe('TraySession', () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -92,7 +101,7 @@ describe('TraySession', () => {
     mock.context.mockResolvedValue({ planId: 'plan-1' });
     mock.create.mockResolvedValue({ status: 'READY', planId: 'plan-1' });
     const session = new TraySession(deployment);
-    await session.restore();
+    await restoreWithAccount(session);
     expect(session.state().assetCatalog).toEqual([{ id: 'PLAIN-TEXT', category: 'GENERAL-DATA', fields: ['text'] }]);
     await session.createQuickPlan({ title: 'Secret', asset: asset('secret') }, () => {});
     expect(mock.create).toHaveBeenCalledTimes(1);
@@ -113,17 +122,21 @@ describe('TraySession', () => {
     mock.token.mockResolvedValue('access-token');
     mock.organizations.mockResolvedValue([{ id: 'org-1', name: 'One' }, { id: 'org-2', name: 'Two' }]);
     const session = new TraySession('local');
-    await session.restore();
+    await restoreWithAccount(session);
     await session.select('org-1');
     expect(mock.acquireKey).not.toHaveBeenCalled();
+    expect(() => session.assertInboxAccess()).toThrow('inbox_access_required');
     await session.prepareInboxAccess(1);
+    expect(() => session.assertInboxAccess()).not.toThrow();
     await session.prepareInboxAccess(2);
     expect(mock.acquireKey).toHaveBeenCalledTimes(1);
     await session.select('org-2');
     mock.acquireKey.mockImplementationOnce((_id: string, signal: AbortSignal) => new Promise<string>((_resolve, reject) => {
       signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
     }));
+    expect(() => session.assertInboxAccess()).toThrow('inbox_access_required');
     const pending = session.prepareInboxAccess(3);
+    await vi.waitFor(() => expect(mock.acquireKey).toHaveBeenCalledTimes(2));
     const signal = mock.acquireKey.mock.calls[1]?.[1] as AbortSignal;
     expect(signal.aborted).toBe(false);
     session.cancelInboxAccess(2);
@@ -180,19 +193,21 @@ describe('TraySession', () => {
     mock.token.mockResolvedValue('access-token');
     mock.organizations.mockResolvedValue([{ id: 'org-1', name: 'One' }, { id: 'org-2', name: 'Two' }]);
     const session = new TraySession('local');
-    await session.restore();
+    await restoreWithAccount(session);
     await session.select('org-1');
     mock.acquireKey.mockImplementation((_id: string, signal: AbortSignal) => new Promise<string>((_resolve, reject) => {
       signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
     }));
     const first = session.prepareInboxAccess(10);
     const firstCanceled = expect(first).rejects.toThrow('aborted');
+    await vi.waitFor(() => expect(mock.acquireKey).toHaveBeenCalledTimes(1));
     const firstSignal = mock.acquireKey.mock.calls.at(-1)?.[1] as AbortSignal;
     await session.select('org-2');
     expect(firstSignal.aborted).toBe(true);
     await firstCanceled;
     const second = session.prepareInboxAccess(11);
     const secondCanceled = expect(second).rejects.toThrow('aborted');
+    await vi.waitFor(() => expect(mock.acquireKey).toHaveBeenCalledTimes(2));
     const secondSignal = mock.acquireKey.mock.calls.at(-1)?.[1] as AbortSignal;
     await session.signOut();
     expect(secondSignal.aborted).toBe(true);
@@ -212,7 +227,7 @@ describe('TraySession', () => {
     mock.token.mockResolvedValue('access-token');
     mock.organizations.mockResolvedValue([{ id: 'org-1', name: 'One' }]);
     const session = new TraySession('local');
-    await session.restore();
+    await restoreWithAccount(session);
     const identity = { tenantId: 'org-1', memberId: 'member-1', deviceId: 'device-1',
       encryptionPublicKey: '', encryptionPrivateKey: '', signingPublicKey: '', signingPrivateKey: '' };
     vi.spyOn(TrayInboxIdentity.prototype, 'withIdentity').mockImplementation(async (_organizationId, run) =>
@@ -981,7 +996,7 @@ describe('TraySession', () => {
     mock.context.mockResolvedValueOnce({ planId: 'plan-1' }).mockResolvedValueOnce({ planId: 'plan-2' });
     mock.create.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ status: 'READY', planId: 'plan-1' }).mockResolvedValueOnce({ status: 'READY', planId: 'plan-2' });
     const session = new TraySession('dev');
-    await session.restore();
+    await restoreWithAccount(session);
     await session.createQuickPlan({ title: 'First', asset: asset('secret') }, () => {});
     expect(session.state().creation).toMatchObject({ status: 'error', planId: 'plan-1' });
     await expect(session.createQuickPlan({ title: 'Changed', asset: asset('secret') }, () => {})).rejects.toThrow('Restore the original details');
@@ -1004,7 +1019,7 @@ describe('TraySession', () => {
       return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true }));
     });
     const session = new TraySession('dev');
-    await session.restore();
+    await restoreWithAccount(session);
     const input = { title: 'First', asset: asset('secret') };
     const pending = session.createQuickPlan(input, () => {});
     await vi.waitFor(() => expect(session.state().creation?.status).toBe('awaiting-key'));
@@ -1023,7 +1038,7 @@ describe('TraySession', () => {
     mock.context.mockResolvedValueOnce({ planId: 'plan-1' }).mockResolvedValueOnce({ planId: 'plan-2' });
     mock.create.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ status: 'READY', planId: 'plan-1' });
     const session = new TraySession('dev');
-    await session.restore();
+    await restoreWithAccount(session);
     const input = { title: 'Secret', asset: asset('secret') };
     await session.createQuickPlan(input, () => {});
     session.clearOnLock();
@@ -1041,7 +1056,7 @@ describe('TraySession', () => {
     let release!: (result: { status: string; planId: string }) => void;
     mock.create.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
     const session = new TraySession('dev');
-    await session.restore();
+    await restoreWithAccount(session);
     const pending = session.createQuickPlan({ title: 'Secret', asset: asset('secret') }, () => {});
     await vi.waitFor(() => expect(mock.create).toHaveBeenCalledTimes(1));
     session.clearOnLock();
@@ -1057,7 +1072,7 @@ describe('TraySession', () => {
     let reject!: (error: Error) => void;
     mock.create.mockReturnValueOnce(new Promise((_resolve, rejectPromise) => { reject = rejectPromise; }));
     const session = new TraySession('dev');
-    await session.restore();
+    await restoreWithAccount(session);
     const input = { title: 'Secret', asset: asset('secret') };
     const pending = session.createQuickPlan(input, () => {});
     await vi.waitFor(() => expect(mock.create).toHaveBeenCalledTimes(1));
@@ -1076,7 +1091,7 @@ describe('TraySession', () => {
     mock.context.mockResolvedValueOnce({ planId: 'plan-1' }).mockResolvedValueOnce({ planId: 'plan-2' });
     mock.create.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ status: 'READY', planId: 'plan-2' });
     const session = new TraySession('dev');
-    await session.restore();
+    await restoreWithAccount(session);
     await session.createQuickPlan({ title: 'Original', asset: asset('old') }, () => {});
     expect(session.state().creation).toMatchObject({ status: 'error', planId: 'plan-1' });
     session.abandonCreation();
@@ -1094,7 +1109,7 @@ describe('TraySession', () => {
     mock.context.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
     mock.create.mockResolvedValueOnce({ status: 'READY', planId: 'plan-1' });
     const session = new TraySession('dev');
-    await session.restore();
+    await restoreWithAccount(session);
     const pending = session.createQuickPlan({ title: 'First', asset: asset('secret') }, () => {});
     expect(() => session.abandonCreation()).toThrow('creation_in_progress');
     release({ planId: 'plan-1' });
@@ -1109,7 +1124,7 @@ describe('TraySession', () => {
     mock.context.mockResolvedValue({ planId: 'plan-1' });
     mock.create.mockResolvedValue({ status: 'READY', planId: 'plan-1' });
     const session = new TraySession('dev');
-    await session.restore();
+    await restoreWithAccount(session);
     expect(session.state().teams).toEqual([{ id: 'team-1', name: 'One team' }]);
     await expect(session.createQuickPlan({ title: 'Shared', teamId: 'unknown', asset: asset('secret') }, () => {})).rejects.toThrow('selected team');
     await session.createQuickPlan({ title: 'Shared', teamId: 'team-1', asset: asset('secret') }, () => {});
@@ -1354,7 +1369,7 @@ describe('TraySession', () => {
     mock.context.mockResolvedValue({ planId: 'plan-1' });
     mock.create.mockRejectedValue(new Error('network'));
     const session = new TraySession('dev');
-    await session.restore();
+    await restoreWithAccount(session);
     await session.select('org-a');
     await session.createQuickPlan({ title: 'Secret', asset: asset('secret') }, () => {});
     const selectEdit = vi.spyOn(TrayPlanEdit.prototype, 'selectOrganization');

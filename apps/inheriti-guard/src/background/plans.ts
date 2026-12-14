@@ -1,5 +1,5 @@
 import { createBrowserIntegrationCore } from '@safetech/inheriti-elements-core/browser';
-import type { BrowserIntegrationCore } from '@safetech/inheriti-elements-core/browser';
+import type { BrowserIntegrationCore, OrganizationAccess } from '@safetech/inheriti-elements-core/browser';
 import type { KeyVault, OperatorSessionStore } from '@safetech/inheriti-elements-core';
 import type { ChromeConfiguration } from '../shared/configuration.js';
 import { createChromeMasterKeySource } from './master-keys.js';
@@ -19,10 +19,12 @@ export function createCore(
   transport?: typeof fetch,
   organizationId?: string,
   keyVault?: KeyVault,
+  organizationAccess?: OrganizationAccess,
 ): BrowserIntegrationCore {
   return createBrowserIntegrationCore({
     ...(transport === undefined ? {} : { fetchImpl: transport }),
     apiUrl: configuration.apiUrl,
+    ...(organizationAccess ? { organizationAccess } : {}),
     environment: configuration.environment,
     liveConfirmation: configuration.environment,
     ...(configuration.applicationId === undefined

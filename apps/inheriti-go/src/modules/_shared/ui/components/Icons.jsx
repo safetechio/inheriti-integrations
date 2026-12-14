@@ -7,6 +7,7 @@ export function ChevronRightIcon() { return <Icon><path d="m8 5 5 5-5 5" /></Ico
 export function ChevronLeftIcon() { return <Icon><path d="m12 5-5 5 5 5" /></Icon>; }
 export function ChevronDownIcon() { return <Icon><path d="m5 8 5 5 5-5" /></Icon>; }
 export function ExternalLinkIcon() { return <Icon><path d="M5 15 15 5M8 5h7v7" /></Icon>; }
+export function ComputerIcon() { return <Icon><rect x="2" y="3.5" width="16" height="11" rx="2" /><path d="M10 14.5v3m-4 0h8" /></Icon>; }
 export function LockIcon() { return <Icon><rect x="4.5" y="9" width="11" height="8" rx="2" /><path d="M7 9V6.5a3 3 0 0 1 6 0V9" /></Icon>; }
 export function PlanIcon() { return <Icon><rect x="4" y="3" width="12" height="14" rx="1" /><path d="M7 7h6M7 10h6M7 13h4" /></Icon>; }
 export function AttachmentIcon() { return <Icon><path d="m7.5 10.5 4.8-4.8a2.5 2.5 0 0 1 3.5 3.5l-6.6 6.6a4 4 0 0 1-5.7-5.7l6.6-6.6" /></Icon>; }

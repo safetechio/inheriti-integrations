@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SignedOut } from './components/SignedOut.jsx';
 import { sessionErrorMessage } from '../../../messages.js';
+import { ChatLink } from './components/ChatLink.jsx';
 import { AccountActionDialog } from './components/AccountActionDialog.jsx';
 import { accountDisplayName } from './components/account-display-name.js';
 import { Home, organizationDisplayName } from './components/Home.jsx';
@@ -60,7 +61,7 @@ export function LauncherApp({ messages }) {
   }
   const currentAction = (pending) => !!pending && pending.subject === state?.activeSubject && pending.generation === accountGeneration.current.value;
   const queueAction = (action) => ({ action, subject: state?.activeSubject, generation: accountGeneration.current.value });
-  const inboxIdentity = useInboxState(state?.status === 'signed-in' ? state.selectedId : undefined);
+  const inboxIdentity = useInboxState(state?.status === 'signed-in' && state.selectedId ? JSON.stringify([state.activeSubject, state.selectedId]) : undefined);
   useEffect(() => { clearInboxPresence(); clearInboxConversationCache(); }, [state?.status, state?.activeSubject, state?.selectedId]);
   useEffect(() => window.inheritiTray.onAction((action) => {
     if (action === messages.openSecureInbox) setInboxRequested(queueAction(action));
@@ -321,12 +322,21 @@ export function LauncherApp({ messages }) {
 
   if (state.custodianPrompt) return withAccountDialog(<CustodianPrompt prompt={state.custodianPrompt} onCancel={() => void window.inheritiTray.cancelPlanEdit().catch(() => {})} />);
 
-  if (inboxOpen) return withAccountDialog(<InboxPanel key={`${state.activeSubject || 'no-account'}:${state.selectedId || 'no-organization'}`} onClose={closeInbox}
+  if (inboxOpen) return withAccountDialog(<InboxPanel confirmationNumber={state.confirmationNumber} key={`${state.activeSubject || 'no-account'}:${state.selectedId || 'no-organization'}`} onClose={closeInbox}
     identity={inboxIdentity} organizationId={state.selectedId} targetConversation={inboxTarget}
     onCreatePlanFromSecret={state.assetCatalog?.length ? createPlanFromSecret : undefined}
     onCreatePlanFromFile={state.assetCatalog?.length ? createPlanFromFile : undefined} />);
 
+  const chatStatus = inboxIdentity.state?.status;
+  const scope = JSON.stringify(['chat-link', deployment, state.activeSubject, state.selectedId, chatStatus]);
+  const showLink = state.activeSubject && state.selectedId && !inboxIdentity.state?.linked &&
+    ['ready', 'unlinked', 'replacement_required'].includes(chatStatus);
   if (flow.step === 'actions' && !editFlow.editing) return withAccountDialog(<Home
+    needsLink={showLink && chatStatus !== 'ready'}
+    chatLink={showLink && <ChatLink key={scope} scope={scope} status={chatStatus}
+      organization={state.organizations.find(item => item.id === state.selectedId)?.name} name={state.accountName}
+      idle={!(pendingAccountRemoval || confirmSignOutAll || pendingAccountSwitch || inboxRequested || pendingInboxAction ||
+        targetInboxAction || pendingPlanAction || flow.busy || flow.preparing || editFlow.busy || state.confirmationNumber)} />}
     messages={messages} organizations={state.organizations} selectedId={state.selectedId}
     accounts={state.accounts} activeSubject={state.activeSubject} onChooseAccount={chooseAccount} onRemoveAccount={setPendingAccountRemoval} onAddAccount={() => void session.addAccount()}
     pendingInboxControls={pendingInboxControls}

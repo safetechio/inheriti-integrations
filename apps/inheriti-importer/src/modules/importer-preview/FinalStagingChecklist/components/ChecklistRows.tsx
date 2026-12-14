@@ -66,6 +66,11 @@ export function ChecklistRows({
                 <Text variant="importerChecklistDetail" color="gray">
                   {item.detail}
                 </Text>
+                {item.confirmationNumber && /^\d{6}$/.test(item.confirmationNumber) && (
+                  <Text variant="importerChecklistLabel" style={{ fontSize: 22, lineHeight: 30, letterSpacing: 3 }}>
+                    {item.confirmationNumber.slice(0, 3)} {item.confirmationNumber.slice(3)}
+                  </Text>
+                )}
                 {item.error ? (
                   <Text
                     accessibilityRole="alert"

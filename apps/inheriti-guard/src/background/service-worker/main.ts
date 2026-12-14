@@ -12,7 +12,7 @@ import { SafeKeyProPanelBridge } from '../safekey-pro-bridge.js';
 import { choosePreparedCustodianInOverlay } from '../overlay-custodian-choice.js';
 import { readStoredConfiguration } from '../../shared/stored-configuration.js';
 import { OverlayPermissionController, secureOrigin } from '../overlay-permissions.js';
-import { createAccountRuntime } from './accounts.js';
+import { createAccountRuntime, currentConfirmation } from './accounts.js';
 import { createAccessRuntime } from './access.js';
 import { GuardController } from '../guard/controller.js';
 
@@ -210,7 +210,11 @@ async function respond(request: SidePanelRequest, admittedRevision: number): Pro
   if (type === 'load-plans' || type === 'forget-master-key') {
     return { ok: true, state: await account.withAccounts(await account.panelState(type)) };
   }
-  if (type === 'get-reveal-state') return { ok: true, reveal: reveal.current() };
+  if (type === 'get-reveal-state') {
+    const state = reveal.current();
+    const number = state.kind === 'RUNNING' && currentConfirmation();
+    return { ok: true, reveal: state, ...(number ? { confirmationNumber: number } : {}) };
+  }
   if (type === 'cancel-reveal') return { ok: true, reveal: reveal.cancel() };
   if (type === 'resume-reveal') return { ok: true, reveal: await reveal.resume() };
   if (type === 'abort-plan-access') return { ok: true, reveal: await reveal.abortPlanAccess(request.planId) };

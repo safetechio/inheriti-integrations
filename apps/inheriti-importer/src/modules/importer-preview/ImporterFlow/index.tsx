@@ -47,6 +47,7 @@ export type ImporterFlowProps = {
   callbacks?: ImporterFlowCallbacks;
   stagingState?: StagingState;
   stagingReady?: boolean;
+  confirmationNumber?: string;
   organizationKeyLoaded?: boolean;
   organizationKeyError?: string | null;
   canSimulateOrganizationKeyRelease?: boolean;
@@ -70,6 +71,7 @@ export function ImporterFlow({
   callbacks,
   stagingState,
   stagingReady = true,
+  confirmationNumber,
   organizationKeyLoaded,
   organizationKeyError,
   canSimulateOrganizationKeyRelease = false,
@@ -330,6 +332,7 @@ export function ImporterFlow({
             className={`importer-flow-scroll${stage === 'assets' ? ' is-asset-review' : stage === 'plans' ? ' is-plan-grouping' : ''}`}
           >
             <StageContent
+              confirmationNumber={confirmationNumber}
               folders={folders}
               stage={stage}
               description={stageDescription}

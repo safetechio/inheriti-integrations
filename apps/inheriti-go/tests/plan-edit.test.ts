@@ -206,7 +206,7 @@ describe('TrayPlanEdit', () => {
     const access = edit.listAssets('plan-1', () => {});
     await vi.waitFor(() => expect(edit.state().phase).toBe('acquiring_key'));
     expect(mock.start).not.toHaveBeenCalled();
-    expect(acquireKey).toHaveBeenCalledWith('org-1', expect.any(AbortSignal), expect.any(Function));
+    expect(acquireKey).toHaveBeenCalledWith('org-1', expect.any(AbortSignal), expect.any(Function), 'plan-1');
     releaseKey();
     await access;
     expect(mock.start).toHaveBeenCalledWith('plan-1', 'GOVERNED', 'key-1');

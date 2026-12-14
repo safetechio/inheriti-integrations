@@ -69,11 +69,15 @@ it.skipIf(!chrome)('keeps a Secure Chat notification pending through sign-in and
         select:async(id)=>{document.getElementById('root').dataset.selected=id;return {...base,selectedId:id}},abandonCreation:async()=>{},createQuickPlan:async()=>{},
         openApp:async()=>{},version:async()=>'',
         inboxPrepare:async()=>({status:'error'}),inboxCancelPreparation:async()=>{}};
-      setTimeout(()=>window.actions.forEach((callback)=>callback({kind:'OPEN_INBOX',organizationId:'org-b',conversationId:'chat-1'})),100);
-      setTimeout(()=>{document.getElementById('root').dataset.before=String(!!document.querySelector('.inbox-panel'));window.stateChanged(base)},200);
-      setTimeout(()=>{document.getElementById('root').dataset.after=String(!!document.querySelector('.tray-screen-heading'));},600);
+      const ready = setInterval(() => {
+        if (!(window.actions?.length && window.stateChanged)) return;
+        clearInterval(ready);
+        setTimeout(()=>window.actions.forEach((callback)=>callback({kind:'OPEN_INBOX',organizationId:'org-b',conversationId:'chat-1'})),100);
+        setTimeout(()=>{document.getElementById('root').dataset.before=String(!!document.querySelector('.inbox-panel'));window.stateChanged(base)},200);
+        setTimeout(()=>{document.getElementById('root').dataset.after=String(!!document.querySelector('.tray-screen-heading'));},600);
+      }, 20);
     `);
-    const html = execFileSync(chrome!, ['--headless', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=800', '--dump-dom', `file://${join(directory, 'index.html')}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const html = execFileSync(chrome!, ['--headless', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=3000', '--dump-dom', `file://${join(directory, 'index.html')}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     expect(html).toContain('data-before="false"');
     expect(html).toContain('data-selected="org-b"');
     expect(html).toContain('data-after="true"');
@@ -300,14 +304,18 @@ it.skipIf(!chrome)('keeps plan selection local until Continue and clears it acro
         editablePlans:async()=>({...base,edit:{status:'idle',available:true,plans,assets:[]}}),
         listPlanAssets:async(id)=>{window.loads++;return {...base,edit:{status:'idle',available:true,planId:id,plans,assets:[]}}},
         cancelPlanEdit:async()=>({...base,edit:{status:'idle',available:true,plans,assets:[]}}),openApp:async()=>{}};
-      setTimeout(()=>document.getElementById('add-asset')?.click(),100);
-      setTimeout(()=>document.querySelector('[data-plan-id="plan-1"]')?.click(),250);
-      setTimeout(()=>{const root=document.getElementById('root');root.dataset.selectedLoads=String(window.loads);root.dataset.continueEnabled=String(!document.querySelector('.edit-screen .tray-footer button:last-child')?.disabled);document.querySelector('[aria-label="Next plan page"]')?.click();},350);
-      setTimeout(()=>{const root=document.getElementById('root');root.dataset.pageContinueDisabled=String(document.querySelector('.edit-screen .tray-footer button:last-child')?.disabled);const search=document.getElementById('edit-plan-search');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'Plan 12');search.dispatchEvent(new Event('input',{bubbles:true}));},450);
-      setTimeout(()=>{const root=document.getElementById('root');root.dataset.filteredCount=String(document.querySelector('.edit-plan-heading')?.textContent.includes('1 of 12'));root.dataset.searchContinueDisabled=String(document.querySelector('.edit-screen .tray-footer button:last-child')?.disabled);document.querySelector('[data-plan-id="plan-12"]')?.click();document.querySelector('.edit-screen .tray-footer button:last-child')?.click();},550);
-      setTimeout(()=>{const root=document.getElementById('root');root.dataset.loads=String(window.loads);root.dataset.pickerHidden=String(!document.querySelector('.edit-plan-list'));root.dataset.modeVisible=String(!!document.querySelector('.edit-mode'));},700);
+      const ready = setInterval(() => {
+        if (!(document.getElementById('add-asset'))) return;
+        clearInterval(ready);
+        setTimeout(()=>document.getElementById('add-asset')?.click(),100);
+        setTimeout(()=>document.querySelector('[data-plan-id="plan-1"]')?.click(),250);
+        setTimeout(()=>{const root=document.getElementById('root');root.dataset.selectedLoads=String(window.loads);root.dataset.continueEnabled=String(!document.querySelector('.edit-screen .tray-footer button:last-child')?.disabled);document.querySelector('[aria-label="Next plan page"]')?.click();},350);
+        setTimeout(()=>{const root=document.getElementById('root');root.dataset.pageContinueDisabled=String(document.querySelector('.edit-screen .tray-footer button:last-child')?.disabled);const search=document.getElementById('edit-plan-search');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'Plan 12');search.dispatchEvent(new Event('input',{bubbles:true}));},450);
+        setTimeout(()=>{const root=document.getElementById('root');root.dataset.filteredCount=String(document.querySelector('.edit-plan-heading')?.textContent.includes('1 of 12'));root.dataset.searchContinueDisabled=String(document.querySelector('.edit-screen .tray-footer button:last-child')?.disabled);document.querySelector('[data-plan-id="plan-12"]')?.click();setTimeout(()=>document.querySelector('.edit-screen .tray-footer button:last-child')?.click(),50);},550);
+        setTimeout(()=>{const root=document.getElementById('root');root.dataset.loads=String(window.loads);root.dataset.pickerHidden=String(!document.querySelector('.edit-plan-list'));root.dataset.modeVisible=String(!!document.querySelector('.edit-mode'));},700);
+      }, 20);
     `);
-    const html = execFileSync(chrome!, ['--headless', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=850', '--dump-dom', `file://${join(directory, 'index.html')}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const html = execFileSync(chrome!, ['--headless', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=3000', '--dump-dom', `file://${join(directory, 'index.html')}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     for (const attribute of ['continue-enabled', 'page-continue-disabled', 'filtered-count', 'search-continue-disabled', 'picker-hidden', 'mode-visible']) expect(html).toContain(`data-${attribute}="true"`);
     expect(html).toContain('data-selected-loads="0"');
     expect(html).toContain('data-loads="1"');
@@ -327,14 +335,18 @@ it.skipIf(!chrome)('keeps asset management open when Back cannot cancel access',
         editablePlans:async()=>({...base,edit:{status:'idle',available:true,plans,assets:[]}}),
         listPlanAssets:async()=>({...base,edit:{status:'idle',available:true,planId:'plan-1',plans,assets:[]}}),
         cancelPlanEdit:()=>new Promise((_,reject)=>setTimeout(()=>reject(new Error('cancel failed')),180)),openApp:async()=>{}};
-      setTimeout(()=>document.getElementById('add-asset')?.click(),100);
-      setTimeout(()=>document.querySelector('[data-plan-id="plan-1"]')?.click(),250);
-      setTimeout(()=>document.querySelector('.edit-screen .tray-footer button:last-child')?.click(),300);
-      setTimeout(()=>document.querySelector('.edit-screen .tray-back')?.click(),400);
-      setTimeout(()=>{document.getElementById('root').dataset.pendingStage=String(!!document.querySelector('.edit-mode')&&!document.querySelector('.edit-plan-list'));},470);
-      setTimeout(()=>{const root=document.getElementById('root');root.dataset.failedStage=String(!!document.querySelector('.edit-mode')&&!document.querySelector('.edit-plan-list'));root.dataset.cancelError=String(!!document.querySelector('.edit-screen [role="alert"]'));},700);
+      const ready = setInterval(() => {
+        if (!(document.getElementById('add-asset'))) return;
+        clearInterval(ready);
+        setTimeout(()=>document.getElementById('add-asset')?.click(),100);
+        setTimeout(()=>document.querySelector('[data-plan-id="plan-1"]')?.click(),250);
+        setTimeout(()=>document.querySelector('.edit-screen .tray-footer button:last-child')?.click(),300);
+        setTimeout(()=>document.querySelector('.edit-screen .tray-back')?.click(),400);
+        setTimeout(()=>{document.getElementById('root').dataset.pendingStage=String(!!document.querySelector('.edit-mode')&&!document.querySelector('.edit-plan-list'));},470);
+        setTimeout(()=>{const root=document.getElementById('root');root.dataset.failedStage=String(!!document.querySelector('.edit-mode')&&!document.querySelector('.edit-plan-list'));root.dataset.cancelError=String(!!document.querySelector('.edit-screen [role="alert"]'));},700);
+      }, 20);
     `);
-    const html = execFileSync(chrome!, ['--headless', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=850', '--dump-dom', `file://${join(directory, 'index.html')}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const html = execFileSync(chrome!, ['--headless', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=3000', '--dump-dom', `file://${join(directory, 'index.html')}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     for (const attribute of ['pending-stage', 'failed-stage', 'cancel-error']) expect(html).toContain(`data-${attribute}="true"`);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

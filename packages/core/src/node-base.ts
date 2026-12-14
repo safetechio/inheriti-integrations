@@ -1,6 +1,10 @@
+export { nodeOrganizationAccess, readNodeEnrollment, installNodeEnrollment } from './node-enrollment.js';
+export { enrollmentKey, enrollmentDigest } from './organization-access.js';
+export type { EnrollmentScope, RelayDisplay, OrganizationAccess } from './organization-access.js';
+import { trustedCustody, type OrganizationAccess } from './organization-access.js';
 import * as sdkNode from '@safetech/inheriti-client-sdk/node-base';
 export { TOTP_DEFAULTS, TOTP_MIN_PERIOD, TOTP_MAX_PERIOD, generateTotpCode, normalizeTotpAlgorithm, normalizeTotpSecret, normalizeTotpSettings } from '@safetech/inheriti-core-sdk/node';
-import { createNodeElementsClient, HttpElementsApiPort, exportProtectedRevealAsset } from '@safetech/inheriti-client-sdk/node-base';
+import { MemoryKeyVault, createNodeElementsClient, HttpElementsApiPort, exportProtectedRevealAsset } from '@safetech/inheriti-client-sdk/node-base';
 import { SocketIoSharedPlanEventListener } from '@safetech/inheriti-core-sdk/shared-configuration/vanilla';
 import { io } from 'socket.io-client';
 import type { DeclaredMasterKeySource, KeyVault, ListPlansInput, MasterKeyResolver, PlanDetail, PlanPage } from '@safetech/inheriti-client-sdk';
@@ -25,6 +29,7 @@ export function createNodeProviderAuth(configuration: OperatorAuthOptions['confi
 
 export type NodeIntegrationCoreOptions = OperatorAuthOptions & {
   apiUrl: string;
+  organizationAccess?: OrganizationAccess;
   environment: ElementsEnvironment;
   masterKeys?: MasterKeyResolver;
   keyVault?: KeyVault;
@@ -47,6 +52,8 @@ export type NodeIntegrationCore = ElementsIntegrationCore<ListPlansInput, PlanPa
  * pulled from the auth client per request, so a refresh mid-session is invisible to the host.
  */
 export function createNodeIntegrationCore(options: NodeIntegrationCoreOptions): NodeIntegrationCore {
+  if (options.organizationAccess && (!options.business || options.organizationAccess.organizationId !== options.organizationId))
+    throw new Error('invalid_organization_access');
   const auth = options.auth ?? composeOperatorAuth(nodeAuthRuntime, options);
   const bearer = async () => (await auth.getAccessToken()) ?? null;
   const transport = options.business && options.businessAuthority !== 'safeid-oidc'
@@ -60,6 +67,7 @@ export function createNodeIntegrationCore(options: NodeIntegrationCoreOptions): 
     ...(options.masterKeys ? { masterKeys: options.masterKeys } : {}),
     ...(options.keyVault ? { keyVault: options.keyVault } : {}),
     ...(options.masterKey ? { masterKey: options.masterKey } : {}),
+    ...(options.organizationAccess ? trustedCustody(options.organizationAccess, options.keyVault ?? new MemoryKeyVault()) : {}),
     ...(transport ? { transport } : {}),
   });
   const fileAccessApi = options.business ? new HttpElementsApiPort(options.apiUrl,

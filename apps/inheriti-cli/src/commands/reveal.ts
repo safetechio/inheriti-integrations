@@ -192,7 +192,7 @@ export async function consumePlanFieldBatches(
     .filter((participant): participant is typeof participant & { id: string } => participant.id !== undefined)
     .map((participant) => [participant.id, participant.displayName]));
   const keyOwner = context.keyOwner ?? 'Application';
-  let presenter = options.quiet ? undefined : createRevealPresenter(terminal, moderatorNamesById, keyOwner);
+  let presenter = options.quiet ? undefined : createRevealPresenter(terminal, moderatorNamesById, keyOwner, context.confirmationNumber);
   const onAbort = () => {
     const message = lastProgress?.phase === 'WAITING_FOR_MASTER_KEY'
       ? 'Canceling the SafeKey Mobile request...'
@@ -216,7 +216,7 @@ export async function consumePlanFieldBatches(
         const selected = await custodianOptions.selectCustodianDevice();
         selectedPro = selected === 'SK_PRO';
         if (!options.quiet) {
-          presenter = createRevealPresenter(terminal, moderatorNamesById, keyOwner);
+          presenter = createRevealPresenter(terminal, moderatorNamesById, keyOwner, context.confirmationNumber);
           if (lastProgress) presenter?.progress(lastProgress);
           if (selectedPro) context.safeKeyPro?.setStatusRenderer?.((message) => presenter?.deviceStatus(message));
         }
@@ -236,7 +236,7 @@ export async function consumePlanFieldBatches(
         lastProgress = progress;
         if (selectedPro && !presenter && !options.quiet
           && (progress.phase === 'RECONSTRUCTING' || progress.phase === 'OPEN')) {
-          presenter = createRevealPresenter(terminal, moderatorNamesById, keyOwner);
+          presenter = createRevealPresenter(terminal, moderatorNamesById, keyOwner, context.confirmationNumber);
         }
         presenter?.progress(progress);
         // The command's own error path words a DMS stop, so printing it here would say it twice.
