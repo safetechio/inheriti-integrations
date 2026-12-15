@@ -57,10 +57,14 @@ describe('FileOperatorSessionStore', () => {
     await first.save(business);
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
+    let acquired!: () => void;
+    const locked = new Promise<void>(resolve => { acquired = resolve; });
     const firstOperation = first.withExclusiveAccess(async () => {
+      acquired();
       await held;
       await first.save({ ...business, refreshToken: 'rotated' });
     });
+    await locked;
     let entered = false;
     const secondOperation = second.withExclusiveAccess(async () => {
       entered = true;
