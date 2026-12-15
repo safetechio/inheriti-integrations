@@ -68,6 +68,7 @@ describe('GitHub connection creation', () => {
     expect(await create(f)).toBe(1);
     expect(f.errors.join()).toContain('requires the workflow scope to create or update the Inheriti workflow');
     expect(f.errors.join()).toContain('gh auth refresh -h github.com -s workflow');
+    expect(f.errors.join()).toContain('approve the request in your browser, then retry the same setup command');
     expect(f.operations.createConnection).not.toHaveBeenCalled();
     expect(f.writes).toEqual([]);
   });

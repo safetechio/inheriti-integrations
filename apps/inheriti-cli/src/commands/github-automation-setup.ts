@@ -31,7 +31,7 @@ function connectionIdFor(apiUrl: string, organizationId: string, trust: object):
 }
 type Gh = (args: string[], body?: unknown) => Promise<unknown>;
 
-async function preflight(run: Gh): Promise<void> {
+export async function preflightGithub(run: Gh = gh): Promise<void> {
   try { await run(['--version']); }
   catch { throw new Error('gh_cli_required: install GitHub CLI (gh) before continuing.'); }
   try { await run(['auth', 'status']); }
@@ -40,7 +40,7 @@ async function preflight(run: Gh): Promise<void> {
   if (typeof headers === 'string') {
     const scopes = [...headers.matchAll(/^x-oauth-scopes:\s*([^\r\n]*)/gim)].at(-1)?.[1];
     if (scopes?.trim() && !scopes.split(',').some(scope => scope.trim().toLowerCase() === 'workflow'))
-      throw new Error('gh_workflow_scope_required: GitHub requires the workflow scope to create or update the Inheriti workflow in this repository. Run gh auth refresh -h github.com -s workflow.');
+      throw new Error('gh_workflow_scope_required: GitHub requires the workflow scope to create or update the Inheriti workflow in this repository. Run gh auth refresh -h github.com -s workflow, approve the request in your browser, then retry the same setup command.');
   }
 }
 
@@ -95,7 +95,7 @@ export async function githubAutomationSetup(
     organizationId: context.organization!.id, environment: configuration.environment, getBearerToken: () => context.core.getAccessToken() });
   try {
     terminal.write('Checking GitHub CLI, access and repository…');
-    await preflight(run);
+    await preflightGithub(run);
     if (!context.terminalSetup && !(await context.core.getAccessToken())) throw new Error('Sign in before preparing automation.');
     const select = dependencies.select ?? promptSelect;
     const plan = options.plan ?? await select('Which protected plan?', (await operations.listPlans()).map(item => ({ value: item.id, description: item.name ?? item.title ?? item.id })));
@@ -253,7 +253,7 @@ export async function githubAutomationCreate(
   const operations = context.terminalSetup?.operations ?? dependencies.operations ?? createAutomationSetupOperations({ apiUrl: configuration.apiUrl,
     organizationId: context.organization!.id, environment: configuration.environment, getBearerToken: () => context.core.getAccessToken() });
   try {
-    await preflight(run);
+    await preflightGithub(run);
     if (!context.terminalSetup && !(await context.core.getAccessToken())) throw new Error('Sign in before creating automation.');
     let repository = options.repository;
     if (!repository) {

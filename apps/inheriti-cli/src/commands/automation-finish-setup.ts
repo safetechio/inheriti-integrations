@@ -14,7 +14,7 @@ import type { CliConfiguration } from '../configuration.js';
 import type { CliContext } from '../session.js';
 import type { Terminal } from '../output.js';
 import { promptSelect, promptText } from '../render/select.js';
-import { githubAutomationCreate, githubAutomationSetup } from './github-automation-setup.js';
+import { githubAutomationCreate, githubAutomationSetup, preflightGithub } from './github-automation-setup.js';
 import { automationManage } from './automations.js';
 import { automationSetup } from './automation-setup.js';
 import { pairAwsAutomationService } from './automation-pair-aws.js';
@@ -92,6 +92,7 @@ export async function automationFinishSetup(
     if (setup.destination === 'portable-runner' && !remote && !code && !options['on-runner'])
       throw new Error('Run finish-setup on the intended runner with --on-runner. It creates a restricted signing key there if needed.');
     if (options['on-runner'] && setup.destination !== 'portable-runner') throw new Error('--on-runner requires a portable runner setup.');
+    if (setup.destination === 'github-actions' && terminal.interactive) await preflightGithub();
     const workload = await completeWorkload(setup, options, terminal);
     const { values, planName } = await planValues(context, setup);
     const deployment = await guidedDeployment(setup, terminal.interactive, signal, options['run-as-user'], command);

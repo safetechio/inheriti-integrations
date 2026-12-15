@@ -8,6 +8,7 @@ const commands = vi.hoisted(() => ({
   promptSelect: vi.fn<() => Promise<string | undefined>>(),
   promptText: vi.fn<() => Promise<string | undefined>>(),
   pairAutomationIdentity: vi.fn(async () => {}),
+  preflightGithub: vi.fn(async () => {}),
   githubAutomationCreate: vi.fn(async (..._args: unknown[]) => 0),
   githubAutomationSetup: vi.fn(async (..._args: unknown[]) => 0),
   automationManage: vi.fn(async (..._args: unknown[]) => 0),
@@ -19,6 +20,7 @@ const commands = vi.hoisted(() => ({
 vi.mock('../src/render/select.js', () => ({ promptSelect: commands.promptSelect, promptText: commands.promptText }));
 vi.mock('../src/automation-secrets.js', () => ({ pairAutomationIdentity: commands.pairAutomationIdentity }));
 vi.mock('../src/commands/github-automation-setup.js', () => ({
+  preflightGithub: commands.preflightGithub,
   githubAutomationCreate: commands.githubAutomationCreate, githubAutomationSetup: commands.githubAutomationSetup,
 }));
 vi.mock('../src/commands/automations.js', () => ({ automationManage: commands.automationManage }));
@@ -168,6 +170,19 @@ describe('automations finish-setup', () => {
     expect(commands.githubAutomationSetup.mock.calls[0]?.[3]).toEqual(['--connection', setupId, '--plan', planId,
       '--map', 'STRIPE_SECRET_KEY=stripe.secretKey', '--apply']);
     expect(commands.automationSetup).not.toHaveBeenCalled();
+  });
+
+  it('reports missing workflow permission before confirmation or changes', async () => {
+    const { run, errors } = fixture({ ...settlementJob, provider: 'GITHUB', destination: 'github-actions',
+      repository: 'acme/payments', workload: {} }, { interactive: true });
+    commands.preflightGithub.mockRejectedValueOnce(new Error('gh_workflow_scope_required'));
+
+    expect(await run(['--setup', setupId])).toBe(1);
+    expect(errors.join()).toContain('gh_workflow_scope_required');
+    expect(commands.promptSelect).not.toHaveBeenCalled();
+    expect(commands.githubAutomationCreate).not.toHaveBeenCalled();
+    expect(commands.githubAutomationSetup).not.toHaveBeenCalled();
+    expect(commands.automationManage).not.toHaveBeenCalled();
   });
 
   it('does not grant plan access when GitHub review ends at preview', async () => {
