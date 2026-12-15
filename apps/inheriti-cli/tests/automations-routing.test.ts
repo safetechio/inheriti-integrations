@@ -204,13 +204,13 @@ it.each([false, true])('scoped widget setup leaves the operator profile untouche
   expect(selectedOrganization).not.toHaveBeenCalled();
 });
 
-it('keeps general setup separate and rejects unsupported terminal authorization without login', async () => {
+it('keeps general setup separate and rejects a malformed terminal code without login', async () => {
   const general = await run('local', ['setup', '--help']);
   expect(general.output.write).toHaveBeenCalledWith(expect.stringContaining('autocomplete'));
   expect(general.output.write).not.toHaveBeenCalledWith(expect.stringContaining('CODE_OR_ID'));
   const guided = await run('local', ['automation', 'setup', '--help']);
   expect(guided.output.write).toHaveBeenCalledWith(expect.stringContaining('automation setup --enroll'));
-  expect((await run('dev', ['automation', 'setup', 'ABCD-3A37E640', '--terminal'])).code).toBe(1);
+  expect((await run('dev', ['automation', 'setup', 'ABCD-3A37E64Z', '--terminal'])).code).toBe(1);
   expect(signIn).not.toHaveBeenCalled();
   expect(context).not.toHaveBeenCalled();
 });

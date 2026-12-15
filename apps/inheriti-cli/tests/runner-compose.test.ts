@@ -1,4 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { execFile } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -122,7 +124,7 @@ async function buildRunnerFixture() {
   await execute(process.execPath, ['tests/fixtures/runner-release.mjs', process.cwd()], { cwd, timeout: 15000 });
 }
 
-it('reconstructs in the standalone CLI and runner without external worker files', async () => {
+async function prepareStandaloneRunner() {
   await buildRunnerFixture();
   await symlink(join(cwd, 'node_modules'), join(root, 'node_modules'), 'junction');
   await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module', version: CLI_VERSION }));
@@ -137,14 +139,61 @@ it('reconstructs in the standalone CLI and runner without external worker files'
   };
   const runner = join(root, 'dist', 'runner.js');
   await copyFile(join(runtime.path, 'runner.js'), runner);
+  const run = (entry: string, script: string) => promisify(execFile)(process.execPath, [
+    '--require', join(process.cwd(), 'business.cjs'), entry,
+    'secrets', 'exec', '02f2f0ad-0c54-4f71-a0f3-e5d85f68bf70', '--automation', '--env', 'API_TOKEN=stripe.key',
+    '--', process.execPath, '-e', script,
+  ], { env, timeout: 20000 });
+  return { run, runner };
+}
+
+it('reconstructs in the standalone CLI and runner without external worker files', async () => {
+  const { run, runner } = await prepareStandaloneRunner();
   for (const entry of [join(root, 'dist', 'main.js'), runner]) {
-    const { stdout, stderr } = await promisify(execFile)(process.execPath, [
-      '--require', join(process.cwd(), 'business.cjs'), entry,
-      'secrets', 'exec', '02f2f0ad-0c54-4f71-a0f3-e5d85f68bf70', '--automation', '--env', 'API_TOKEN=stripe.key',
-      '--', process.execPath, '-e', "process.exit(process.env.API_TOKEN === 'synthetic-only' ? 0 : 1)",
-    ], { env, timeout: 20000 });
+    const { stdout, stderr } = await run(entry, "process.exit(process.env.API_TOKEN === 'synthetic-only' ? 0 : 1)");
     expect(stdout).toContain('AUTHORIZED_JOB_ENDED');
     expect(stdout + stderr).not.toMatch(/UNEXPECTED_REQUEST|test-job-token|synthetic-only/);
+  }
+}, 60000);
+
+it('detects a healthy stale process and verifies the replacement after restart with the same runner identity', async () => {
+  const { run, runner } = await prepareStandaloneRunner();
+  const observations: string[] = [];
+  const provider = createServer((req, res) => {
+    const auth = req.headers.authorization;
+    const version = auth === 'Bearer synthetic-only' ? 'v1' : auth === 'Bearer synthetic-replacement' ? 'v2' : 'unknown';
+    const accepted = version === 'v2' || (version === 'v1' && observations.length < 2);
+    observations.push(version + (accepted ? ':accepted' : ':denied'));
+    const finish = () => res.writeHead(accepted ? 204 : 401).end();
+    // Replace the protected material while the first process is still running.
+    if (observations.length === 1) {
+      void promisify(execFile)(process.execPath, ['tests/fixtures/runner-release.mjs', process.cwd(), 'replacement'],
+        { cwd, timeout: 10000 }).then(finish, () => res.writeHead(500).end());
+    } else finish();
+  });
+  provider.listen(0, '127.0.0.1');
+  await once(provider, 'listening');
+  try {
+    const address = provider.address();
+    if (!address || typeof address === 'string') throw new Error('Missing provider address');
+    const probe = async (statuses: number[]) => {
+      const { stdout, stderr } = await run(runner, `
+        (async () => {
+          for (const expected of ${JSON.stringify(statuses)}) {
+            const result = await fetch('http://127.0.0.1:${address.port}', {
+              headers: { authorization: 'Bearer ' + process.env.API_TOKEN }
+            });
+            if (result.status !== expected) process.exit(1);
+          }
+        })();
+      `);
+      expect(stdout + stderr).not.toMatch(/synthetic-only|synthetic-replacement|test-job-token/);
+    };
+    await probe([204, 204, 401]);
+    await probe([204]);
+    expect(observations).toEqual(['v1:accepted', 'v1:accepted', 'v1:denied', 'v2:accepted']);
+  } finally {
+    provider.close();
   }
 }, 60000);
 
@@ -193,7 +242,7 @@ it.runIf(process.env.INHERITI_TEST_COMPOSE === '1')('starts the packaged API onl
     const result = await compose('up', '--build', '--no-deps', '--exit-code-from', 'api', 'api').catch(error => error);
     built = true;
     expect(result.stdout).toContain('SIGNED_REQUEST_DENIED');
-    expect(result.stdout).toContain('Business did not authorize the workload');
+    expect(result.stdout + result.stderr).toContain('Business did not authorize the workload');
     expect(await readFile('probe', 'utf8')).toBe('');
     expect(result.code).toBe(1);
     const offline = await compose('run', '--rm', '--no-deps', '-T', '-e', 'TEST_SCOPE=offline', 'api').catch(error => error);

@@ -3,13 +3,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import type { AutomationConnection } from '@safetech/inheriti-elements-core/node-base';
+import { BUSINESS_DEPLOYMENTS, type AutomationConnection } from '@safetech/inheriti-elements-core/node-base';
 import { runTerminalSetup } from '../src/commands/terminal-runner.js';
 
 vi.mock('../src/render/select.js', () => ({ promptSelect: async () => 'yes' }));
 vi.mock('../src/automation-secrets.js', () => ({ pairAutomationIdentity: async () => undefined }));
 
-it('resumes a lost grant response with the original runner identity and no second grant or operator login', async () => {
+it.each(['local', 'dev', 'stg', 'prod'] as const)('resumes a lost grant response on %s with the original runner identity and no second grant or operator login', async deployment => {
   const root = await mkdtemp(join(tmpdir(), 'inheriti-terminal-'));
   const cwd = process.cwd();
   const connectionId = '3a37e640-7588-433c-b922-6d0476f5caa0';
@@ -22,14 +22,14 @@ it('resumes a lost grant response with the original runner identity and no secon
   const operations: string[] = [];
   const errors: string[] = [];
   const terminal = { interactive: true, write: vi.fn(), writeError: (line: string) => errors.push(line) };
-  const config = { business: true, deployment: 'local', environment: 'TEST', apiUrl: 'http://business.localhost:3400/integrations/' };
+  const config = { business: true, deployment, ...BUSINESS_DEPLOYMENTS[deployment] };
   const run = () => runTerminalSetup({} as never, 'ABCD-3A37E640', config as never, terminal as never, new AbortController().signal);
   try {
     process.chdir(root);
     await writeFile(key, generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
     vi.stubEnv('INHERITI_AUTOMATION_PRIVATE_KEY_FILE', key);
     vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
-      expect(url.origin).toBe('http://business.localhost:3400');
+      expect(url.origin).toBe(new URL(config.apiUrl).origin);
       expect(init.credentials).toBe('omit');
       expect(new Headers(init.headers).has('authorization')).toBe(false);
       const body = JSON.parse(String(init.body));
@@ -42,8 +42,8 @@ it('resumes a lost grant response with the original runner identity and no secon
           plan: 'Payments', setup, assets: [{ id: 'asset', code: 'stripe', fieldNames: ['key'] }], grantStatus });
         case 'connection': return ok({ connection });
         case 'register-runner':
-          connection = { id: connectionId, environment: 'TEST', provider: 'PORTABLE', name: 'payments',
-            status: 'PENDING_VERIFICATION', trust: { method: 'PORTABLE_SIGNED_ASSERTION', environment: 'TEST',
+          connection = { id: connectionId, environment: config.environment, provider: 'PORTABLE', name: 'payments',
+            status: 'PENDING_VERIFICATION', trust: { method: 'PORTABLE_SIGNED_ASSERTION', environment: config.environment,
               runnerSubject: connectionId, keyId: connectionId, publicKey: body.payload } };
           return ok();
         case 'pair':
@@ -72,3 +72,16 @@ it('resumes a lost grant response with the original runner identity and no secon
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it.each([
+  { ...BUSINESS_DEPLOYMENTS.stg, deployment: 'prod' },
+  { ...BUSINESS_DEPLOYMENTS.dev, deployment: 'stg' },
+  { ...BUSINESS_DEPLOYMENTS.prod, deployment: 'prod', apiUrl: 'https://other.example/' },
+])('rejects an environment or endpoint mismatch before connecting', async config => {
+  const fetch = vi.spyOn(globalThis, 'fetch')
+  try {
+    await expect(runTerminalSetup({} as never, 'ABCD-3A37E640', { business: true, ...config } as never,
+      { interactive: true } as never, new AbortController().signal)).rejects.toThrow('Business CLI')
+    expect(fetch).not.toHaveBeenCalled()
+  } finally { fetch.mockRestore() }
+})

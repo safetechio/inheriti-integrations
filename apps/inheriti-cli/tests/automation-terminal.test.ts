@@ -23,15 +23,15 @@ it('uses a fresh in-memory key and signs the exact approved request', async () =
   expect(cli.comparison).toBe(attempt.comparison);
   transport.consume.mockResolvedValueOnce(false);
   expect(await cli.check()).toBe(false);
-  expect(() => cli.request('setup', '{}')).toThrow();
+  await expect(cli.request('setup', '{}', async proof => proof)).rejects.toThrow();
   const checking = cli.check();
   await expect(cli.check()).rejects.toThrow();
   expect(await checking).toBe(true);
-  const request = cli.request('setup', '{}');
+  const request = await cli.request('setup', '{}', async proof => proof);
   const bytes = Buffer.from(JSON.stringify(['business-terminal-v1', code, attempt.id, 2, 'request:setup', '{}']));
   expect(verify(null, bytes, key, Buffer.from(request.signature, 'base64url'))).toBe(true);
   await cli.cancel();
-  expect(() => cli.request('setup', '{}')).toThrow();
+  await expect(cli.request('setup', '{}', async proof => proof)).rejects.toThrow();
   await connectSetupTerminal(code, transport);
   expect(transport.start.mock.calls[1]![1]).not.toBe(x);
 });
@@ -55,4 +55,35 @@ it('releases a terminal when the connection acknowledgement is lost', async () =
   const key = createPublicKey({ format: 'jwk', key: { kty: 'OKP', crv: 'Ed25519', x } });
   const bytes = Buffer.from(JSON.stringify(['business-terminal-v1', code, attempt.id, 1, 'cancel', '']));
   expect(verify(null, bytes, key, Buffer.from(transport.cancel.mock.calls[1]![0].signature, 'base64url'))).toBe(true);
+});
+
+it('serializes concurrent requests and drops queued writes after an uncertain result', async () => {
+  const { transport } = exchange();
+  const cli = await connectSetupTerminal('abcd-3a37e640', transport);
+  await cli.check();
+  let reject!: (error: Error) => void;
+  const response = new Promise<void>((_, fail) => { reject = fail; });
+  const send = vi.fn(async () => response);
+  const first = cli.request('create-grant', '{}', send);
+  const next = cli.request('activate-grant', '{}', send);
+  await Promise.resolve();
+  expect(send).toHaveBeenCalledTimes(1);
+  reject(new Error('Lost response'));
+  await expect(first).rejects.toThrow('Lost response');
+  await expect(next).rejects.toThrow('closed');
+  await cli.cancel();
+  expect(transport.cancel).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('recovers a lost consume response without repeating mobile approval', async () => {
+  const { transport } = exchange();
+  transport.consume.mockRejectedValueOnce(new Error('Lost response'));
+  transport.consumed.mockResolvedValueOnce(true);
+  const cli = await connectSetupTerminal('abcd-3a37e640', transport);
+  expect(await cli.check()).toBe(true);
+  await expect(Promise.all(['setup', 'connection'].map(op =>
+    cli.request(op, '{}', async () => op)))).resolves.toEqual(['setup', 'connection']);
+  expect(transport.consume).toHaveBeenCalledTimes(1);
+  await cli.cancel();
 });

@@ -91,7 +91,7 @@ export async function run(
       return 1;
     }
     if (rest.includes('--terminal')) {
-      if (BUILD_DEPLOYMENT !== 'local' || rest.length !== 2 || rest[1] !== '--terminal' || !/^[a-f0-9]{4}-[a-f0-9]{8}$/i.test(rest[0])) {
+      if (!BUILD_DEPLOYMENT || rest.length !== 2 || rest[1] !== '--terminal' || !/^[a-f0-9]{4}-[a-f0-9]{8}$/i.test(rest[0])) {
         terminal.writeError('Use the exact setup command shown in the widget.');
         return 1;
       }

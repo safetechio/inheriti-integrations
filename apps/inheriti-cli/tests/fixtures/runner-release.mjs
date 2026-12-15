@@ -7,7 +7,8 @@ import { Id } from '@safetech/safekey-agent-sdk';
 
 const output = process.argv[2];
 const planId = '02f2f0ad-0c54-4f71-a0f3-e5d85f68bf70';
-const asset = encodeAssetContainer([{ id: 'asset-1', type: 'text', data: Buffer.from('{"key":"synthetic-only"}') }]);
+const credential = process.argv[3] === 'replacement' ? 'synthetic-replacement' : 'synthetic-only';
+const asset = encodeAssetContainer([{ id: 'asset-1', type: 'text', data: Buffer.from(JSON.stringify({ key: credential })) }]);
 const split = await createNodeSsdpV2Processor().split(asset, { planId, threshold: 2, total: 3 }).result;
 const master = randomBytes(32);
 const dek = randomBytes(32);

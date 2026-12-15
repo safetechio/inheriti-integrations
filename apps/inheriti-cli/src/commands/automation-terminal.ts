@@ -23,12 +23,14 @@ export async function connectSetupTerminal(locator: string, exchange: TerminalEx
   let active = false;
   let checking = false;
   let closed = false;
+  let pending = Promise.resolve();
   const proof = (action: string, payload = '', counter = sequence) => {
     if (closed) throw new Error('Terminal request closed.');
     const bytes = Buffer.from(JSON.stringify(['business-terminal-v1', code, attempt.id, counter, action, payload]));
     return { locator: code, id: attempt.id, signature: sign(null, bytes, privateKey).toString('base64url') };
   };
   const cancel = async () => {
+    if (closed) return;
     const signed = proof('cancel');
     // A denied request leaves the server one step behind. A lost handshake can leave it one step ahead.
     const alternate = proof('cancel', '', active ? sequence - 1 : sequence + 1);
@@ -61,11 +63,16 @@ export async function connectSetupTerminal(locator: string, exchange: TerminalEx
         checking = false;
       }
     },
-    request(operation: string, payload: string) {
-      if (!active) throw new Error('Approve this terminal in SafeKey Mobile first.');
-      const signed = proof('request:' + operation, payload);
-      sequence++;
-      return signed;
+    request<T>(operation: string, payload: string, send: (proof: Proof) => Promise<T>): Promise<T> {
+      if (!active) return Promise.reject(new Error('Approve this terminal in SafeKey Mobile first.'));
+      // The server consumes counters in order. A lost response leaves the counter uncertain until a fresh setup.
+      const result = pending.then(() => {
+        const signed = proof('request:' + operation, payload);
+        sequence++;
+        return send(signed);
+      });
+      pending = result.then(() => undefined, async () => { await cancel().catch(() => undefined); });
+      return result;
     },
     cancel,
   };

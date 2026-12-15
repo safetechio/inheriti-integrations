@@ -1,6 +1,6 @@
 import { CLI_VERSION } from '../cli-version.js';
 import { setTimeout as delay } from 'node:timers/promises';
-import { AutomationProviderValue, githubAutomationWorkflowLocation } from '@safetech/inheriti-elements-core/node-base';
+import { BUSINESS_DEPLOYMENTS, AutomationProviderValue, githubAutomationWorkflowLocation } from '@safetech/inheriti-elements-core/node-base';
 import type { ApprovedAutomationSetup, AutomationConnection, AutomationSetupOperations, AutomationTrust } from '@safetech/inheriti-elements-core/node-base';
 import type { CliConfiguration } from '../configuration.js';
 import type { Terminal } from '../output.js';
@@ -15,8 +15,10 @@ type Approved = {
 };
 
 export async function runTerminalSetup(context: CliContext, code: string, config: CliConfiguration, terminal: Terminal, signal: AbortSignal) {
-  if (!config.business || config.deployment !== 'local' || config.environment !== 'TEST' || !terminal.interactive)
-    throw new Error('Interactive local setup required.');
+  if (!config.business || !config.deployment || !terminal.interactive ||
+      config.environment !== BUSINESS_DEPLOYMENTS[config.deployment].environment ||
+      (config.deployment !== 'local' && config.apiUrl !== BUSINESS_DEPLOYMENTS[config.deployment].apiUrl))
+    throw new Error('Use an interactive terminal and the Business CLI for this deployment.');
   const post = async <T>(path: string, body: object): Promise<T> => {
     const url = new URL('v1/automation-terminals/' + path, config.apiUrl);
     const response = await fetch(url, { method: 'POST', redirect: 'error', credentials: 'omit',
@@ -38,10 +40,8 @@ export async function runTerminalSetup(context: CliContext, code: string, config
     terminal.write('Select Confirm terminal in the widget. Approve in SafeKey Mobile only if the codes match.');
     terminal.write(session.comparison.slice(0, 4) + ' ' + session.comparison.slice(4));
     while (!await session.check()) await delay(2000, undefined, { signal });
-    const request = <T>(operation: string, payload = '{}') => {
-      const { id, locator, signature } = session.request(operation, payload);
-      return post<T>('request', { id, locator, signature, operation, payload });
-    };
+    const request = <T>(operation: string, payload = '{}') =>
+      session.request(operation, payload, proof => post<T>('request', { ...proof, operation, payload }));
     const { setup, plan, assets, organization, organizationId, responsible } = await request<Approved>('setup');
     const { connectionId, grantId, planId, responsibleMemberId, provider } = setup;
     if (connectionId !== setup.setupId || !connectionId.startsWith(code.toLowerCase().slice(5)) ||
