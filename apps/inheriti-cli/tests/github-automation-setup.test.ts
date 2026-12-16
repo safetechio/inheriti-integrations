@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { githubAutomationCreate, githubAutomationSetup } from '../src/commands/github-automation-setup.js';
+import { preflightGithub, chooseGithubRepository, githubAutomationCreate, githubAutomationSetup } from '../src/commands/github-automation-setup.js';
 import type { AutomationConnection, AutomationSetupOperations } from '@safetech/inheriti-elements-core/node-base';
 const { pairGithubWorkflow } = vi.hoisted(() => ({ pairGithubWorkflow: vi.fn(async (input: { prepare: () => Promise<void>; onProgress?: (phase: string) => void }) => {
   await input.prepare(); return { status: 'VERIFIED' as const, pairingId: 'pairing' };
@@ -256,6 +256,16 @@ describe('GitHub workflow setup', () => {
     expect(f.writes).toEqual([]);
     expect(f.operations.startPairing).not.toHaveBeenCalled();
   });
+  it('explains why the local environment cannot prepare a GitHub workflow', async () => {
+    const f = fixture();
+    f.configuration.deployment = 'local';
+    vi.mocked(f.operations.prepareGithubWorkflow).mockRejectedValueOnce(new Error('automation_verified_release_unavailable'));
+    expect(await setup(f, [...setupArgs, '--apply'])).toBe(1);
+    expect(f.errors.join()).toContain('Local setup cannot generate the workflow');
+    expect(f.writes).toEqual([]);
+    expect(f.operations.startPairing).not.toHaveBeenCalled();
+    noGrants(f);
+  });
   it('fails closed when release is unavailable or a workflow differs', async () => {
     const missing = fixture({ releaseFails: true });
     expect(await setup(missing, [...setupArgs, '--apply'])).toBe(1);
@@ -319,5 +329,65 @@ describe('GitHub workflow setup', () => {
     expect(f.operations.startPairing).not.toHaveBeenCalled();
     expect(f.writes).toEqual([]);
     noGrants(f);
+  });
+});
+
+describe('interactive GitHub repository selection', () => {
+  const signal = new AbortController().signal;
+  it('uses the clone and refuses a mismatched linked repository', async () => {
+    const f = fixture();
+    const select = vi.fn();
+    expect(await chooseGithubRepository(undefined, signal, f.run, select)).toBe('owner/repo');
+    await expect(chooseGithubRepository('other/repo', signal, f.run, select)).rejects.toThrow('different repository');
+    expect(select).not.toHaveBeenCalled();
+  });
+  it('only offers active writable repositories and supports cancellation', async () => {
+    const run = vi.fn(async (args: string[]) => {
+      if (args[0] === 'repo') throw new Error('outside a clone');
+      return [{ full_name: 'owner/repo', permissions: { push: true } },
+        { full_name: 'owner/old', archived: true, permissions: { push: true } },
+        { full_name: 'owner/read', permissions: { push: false } }];
+    });
+    const select = vi.fn().mockResolvedValueOnce('owner/repo');
+    expect(await chooseGithubRepository(undefined, signal, run, select)).toBe('owner/repo');
+    expect(select).toHaveBeenCalledWith(expect.any(String), [{ value: 'owner/repo', label: 'owner/repo' }], signal);
+    expect(await chooseGithubRepository(undefined, signal, run, select)).toBeUndefined();
+  });
+  it('confirms only the linked repository without listing alternatives', async () => {
+    const f = fixture({ discoveryFails: true });
+    expect(await chooseGithubRepository('owner/repo', signal, f.run, async () => 'owner/repo')).toBe('owner/repo');
+    expect(f.run).toHaveBeenCalledTimes(1);
+  });
+  it('previews outside a clone only for the chosen repository', async () => {
+    const f = fixture({ discoveryFails: true });
+    f.terminal.interactive = true;
+    const preview = vi.fn();
+    const check = (selectedRepository: string) => githubAutomationSetup(f.context, f.configuration, f.terminal, setupArgs,
+      { operations: f.operations, run: f.run, selectedRepository, select: async () => 'no', onPreview: preview });
+    expect(await check('other/repo')).toBe(1);
+    expect(await check('owner/repo')).toBe(0);
+    expect(preview).toHaveBeenCalledOnce();
+    expect(f.writes).toEqual([]);
+  });
+});
+
+describe('interactive GitHub workflow permission', () => {
+  const signal = new AbortController().signal;
+  it('only refreshes after consent, then checks the effective permission', async () => {
+    let scopes = 'repo';
+    const run = vi.fn(async () => 'X-OAuth-Scopes: ' + scopes);
+    const refresh = vi.fn(async () => { scopes = 'repo, workflow'; });
+    expect(await preflightGithub(run, signal, async () => 'cancel', refresh)).toBe(false);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(await preflightGithub(run, signal, async () => 'authorize', refresh)).toBe(true);
+    const select = vi.fn();
+    expect(await preflightGithub(run, signal, select, refresh)).toBe(true);
+    expect(select).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('stops if GitHub does not confirm the new permission', async () => {
+    const f = fixture({ scopes: 'X-OAuth-Scopes: repo' });
+    await expect(preflightGithub(f.run, signal, async () => 'authorize', async () => {})).rejects.toThrow('did not confirm');
   });
 });

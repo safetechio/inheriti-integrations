@@ -14,7 +14,7 @@ type Approved = {
   assets: { id: string; code: string; fieldNames: string[] }[];
 };
 
-export async function runTerminalSetup(context: CliContext, code: string, config: CliConfiguration, terminal: Terminal, signal: AbortSignal) {
+export async function runTerminalSetup(context: CliContext, code: string, config: CliConfiguration, terminal: Terminal, signal: AbortSignal, nonce?: string) {
   if (!config.business || !config.deployment || !terminal.interactive ||
       config.environment !== BUSINESS_DEPLOYMENTS[config.deployment].environment ||
       (config.deployment !== 'local' && config.apiUrl !== BUSINESS_DEPLOYMENTS[config.deployment].apiUrl))
@@ -24,13 +24,19 @@ export async function runTerminalSetup(context: CliContext, code: string, config
     const response = await fetch(url, { method: 'POST', redirect: 'error', credentials: 'omit',
       signal: path === 'proof/cancel' ? AbortSignal.timeout(3000) : AbortSignal.any([signal, AbortSignal.timeout(15000)]),
       headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    if (!response.ok) throw new Error('Terminal request unavailable.');
+    if (!response.ok) {
+      if (response.status === 400 && path === 'request' && 'operation' in body && body.operation === 'workflow') {
+        const detail = await response.json().catch(() => undefined);
+        if (detail?.error === 'automation_verified_release_unavailable') throw new Error('automation_verified_release_unavailable');
+      }
+      throw new Error('Terminal request unavailable.');
+    }
     const value = await response.json() as { ok: boolean; result: T };
     if (value.ok !== true) throw new Error('Unexpected terminal response.');
     return value.result;
   };
   const session = await connectSetupTerminal(code, {
-    start: (locator, publicKey) => post('start', { locator, publicKey, version: CLI_VERSION, platform: process.platform + '-' + process.arch }),
+    start: (locator, publicKey) => post('start', { locator, nonce, publicKey, version: CLI_VERSION, platform: process.platform + '-' + process.arch }),
     connect: proof => post('proof/connect', proof),
     consume: proof => post('proof/consume', proof),
     consumed: proof => post('proof/consumed', proof),

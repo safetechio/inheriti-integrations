@@ -182,6 +182,7 @@ it.each([false, true])('scoped widget setup leaves the operator profile untouche
     const body = JSON.parse(String(init.body));
     const result = (() => {
       if (path === 'start') {
+        expect(body.nonce).toBe(signedIn ? undefined : 'fedcba987654');
         expect(body).toMatchObject({ version: expect.any(String), platform: process.platform + '-' + process.arch });
         return { id: 'test', expiresAt: Date.now() + 120000, comparison: '01234567' };
       }
@@ -194,7 +195,7 @@ it.each([false, true])('scoped widget setup leaves the operator profile untouche
     })();
     return Response.json({ ok: true, result });
   });
-  const result = await run('local', ['automation', 'setup', 'ABCD-3A37E640', '--terminal']);
+  const result = await run('local', ['automation', 'setup', signedIn ? 'ABCD-3A37E640' : 'ABCD-3A37E640-FEDCBA987654', '--terminal']);
   expect(result.code).toBe(0);
   expect(paths).toEqual(['start', 'proof/connect', 'proof/consume', 'request', 'proof/cancel']);
   expect(finish.mock.calls[0]?.[3]).toEqual(['--setup', 'ABCD-3A37E640']);

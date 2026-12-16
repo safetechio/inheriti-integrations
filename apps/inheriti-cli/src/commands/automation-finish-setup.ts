@@ -14,7 +14,7 @@ import type { CliConfiguration } from '../configuration.js';
 import type { CliContext } from '../session.js';
 import type { Terminal } from '../output.js';
 import { promptSelect, promptText } from '../render/select.js';
-import { githubAutomationCreate, githubAutomationSetup, preflightGithub } from './github-automation-setup.js';
+import { chooseGithubRepository, githubAutomationCreate, githubAutomationSetup, preflightGithub } from './github-automation-setup.js';
 import { automationManage } from './automations.js';
 import { automationSetup } from './automation-setup.js';
 import { pairAwsAutomationService } from './automation-pair-aws.js';
@@ -92,7 +92,7 @@ export async function automationFinishSetup(
     if (setup.destination === 'portable-runner' && !remote && !code && !options['on-runner'])
       throw new Error('Run finish-setup on the intended runner with --on-runner. It creates a restricted signing key there if needed.');
     if (options['on-runner'] && setup.destination !== 'portable-runner') throw new Error('--on-runner requires a portable runner setup.');
-    if (setup.destination === 'github-actions' && terminal.interactive) await preflightGithub();
+    if (setup.destination === 'github-actions' && terminal.interactive && !await preflightGithub(undefined, signal)) return 0;
     const workload = await completeWorkload(setup, options, terminal);
     const { values, planName } = await planValues(context, setup);
     const deployment = await guidedDeployment(setup, terminal.interactive, signal, options['run-as-user'], command);
@@ -157,12 +157,19 @@ export async function automationFinishSetup(
       }
       runnerKeyPath = runner.identity.INHERITI_AUTOMATION_PRIVATE_KEY_FILE;
     } else if (setup.destination === 'github-actions') {
+      const linked = connection?.trust.method === 'GITHUB_ACTIONS_OIDC' ? connection.trust.repositoryName : setup.repository;
+      if (linked && setup.repository && linked.toLowerCase() !== setup.repository.toLowerCase())
+        throw new Error('The linked repository differs from the approved repository. Review this setup in Business.');
+      const repository = terminal.interactive ? await chooseGithubRepository(linked, signal) : setup.repository;
+      if (terminal.interactive && (!repository || signal.aborted)) return 0;
       if (!connection) await run('Creating the GitHub connection', githubAutomationCreate(context, configuration, terminal,
-        ['--id', setup.connectionId, ...(setup.repository ? ['--repository', setup.repository] : [])]));
+        ['--id', setup.connectionId, ...(repository ? ['--repository', repository] : [])]));
       let preview = false;
-      await run('Adding the workflow and verifying GitHub', githubAutomationSetup(context, configuration, terminal,
+      terminal.write('\nPreparing the GitHub Actions workflow…');
+      const result = await githubAutomationSetup(context, configuration, terminal,
         ['--connection', setup.connectionId, '--plan', setup.planId, ...values.flatMap(value => ['--map', `${value.envName}=${value.selector}`]), ...(terminal.interactive ? [] : ['--apply'])],
-        { onPreview: () => { preview = true; } }));
+        { onPreview: () => { preview = true; }, ...(repository && { selectedRepository: repository }) });
+      if (result !== 0) return result;
       if (preview) {
         terminal.write('Preview only. Run setup again to apply the workflow and grant access.');
         return 0;
@@ -244,7 +251,7 @@ function summarize(terminal: Terminal, setup: ApprovedAutomationSetup, workload:
     terminal.write(`Runner: ${JSON.stringify(hostname())}. App folder: ${JSON.stringify(process.cwd())}.`);
     terminal.write('Setup uses a local signing key, registers only its public key and saves inheriti-start.sh here.');
   }
-  if (setup.repository && setup.destination === 'github-actions') terminal.write(`Repository: ${setup.repository}. Run this inside a clone of it.`);
+  if (setup.repository && setup.destination === 'github-actions') terminal.write(`Repository: ${setup.repository}.`);
   terminal.write(`Values: ${values.map(value => `${value.envName} ← ${value.selector}`).join(', ')}.`);
   terminal.write('Steps: connect the workload, verify its identity, give it access to the plan and prepare its configuration. No credential value is shown.');
 }

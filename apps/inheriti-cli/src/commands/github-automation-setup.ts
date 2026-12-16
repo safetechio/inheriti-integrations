@@ -31,17 +31,40 @@ function connectionIdFor(apiUrl: string, organizationId: string, trust: object):
 }
 type Gh = (args: string[], body?: unknown) => Promise<unknown>;
 
-export async function preflightGithub(run: Gh = gh): Promise<void> {
+function refreshWorkflowScope(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('gh', ['auth', 'refresh', '-h', 'github.com', '-s', 'workflow'], { stdio: 'inherit', signal });
+    child.on('error', reject);
+    child.on('close', code => code === 0 ? resolve() : reject(new Error('GitHub authorization was not completed.')));
+  });
+}
+
+async function workflowScope(run: Gh) {
+  const headers = await run(['api', 'user', '--include']).catch(() => undefined);
+  if (typeof headers !== 'string') return undefined;
+  const scopes = [...headers.matchAll(/^x-oauth-scopes:[ \t]*([^\r\n]*)/gim)].at(-1)?.[1];
+  if (!scopes?.trim()) return undefined;
+  return scopes.split(',').some(scope => scope.trim().toLowerCase() === 'workflow');
+}
+
+export async function preflightGithub(run: Gh = gh, signal?: AbortSignal, select = promptSelect, refresh = refreshWorkflowScope): Promise<boolean> {
   try { await run(['--version']); }
   catch { throw new Error('gh_cli_required: install GitHub CLI (gh) before continuing.'); }
   try { await run(['auth', 'status']); }
   catch { throw new Error('gh_authentication_required: sign in with gh auth login so Inheriti can inspect and update the selected GitHub repository.'); }
-  const headers = await run(['api', 'user', '--include']).catch(() => undefined);
-  if (typeof headers === 'string') {
-    const scopes = [...headers.matchAll(/^x-oauth-scopes:\s*([^\r\n]*)/gim)].at(-1)?.[1];
-    if (scopes?.trim() && !scopes.split(',').some(scope => scope.trim().toLowerCase() === 'workflow'))
-      throw new Error('gh_workflow_scope_required: GitHub requires the workflow scope to create or update the Inheriti workflow in this repository. Run gh auth refresh -h github.com -s workflow, approve the request in your browser, then retry the same setup command.');
-  }
+  if (await workflowScope(run) !== false) return true;
+  if (!signal)
+    throw new Error('gh_workflow_scope_required: GitHub requires the workflow scope to create or update the Inheriti workflow in this repository. Run gh auth refresh -h github.com -s workflow, approve the request in your browser, then retry the same setup command.');
+  const choice = await select('Allow GitHub CLI to create and update workflows?', [
+    { value: 'cancel', label: 'Cancel setup' },
+    { value: 'authorize', label: 'Authorize on GitHub', description: 'Applies to your GitHub CLI account' },
+  ], signal);
+  if (choice !== 'authorize' || signal.aborted) return false;
+  await refresh(signal);
+  if (signal.aborted) return false;
+  if (await workflowScope(run) !== true)
+    throw new Error('GitHub did not confirm workflow permission. Check the active GitHub CLI account and try again.');
+  return true;
 }
 
 const gh: Gh = (args, body) => new Promise((resolve, reject) => {
@@ -72,9 +95,42 @@ async function api(run: Gh, path: string, method?: string, body?: unknown): Prom
   return record(await run(['api', path, ...(method ? ['--method', method, '--input', '-'] : [])], body));
 }
 
+export async function chooseGithubRepository(
+  linked: string | undefined, signal: AbortSignal, run: Gh = gh, select = promptSelect,
+): Promise<string | undefined> {
+  const local = await run(['repo', 'view', '--json', 'nameWithOwner']).catch(() => undefined);
+  if (local) {
+    const name = value(record(local), 'nameWithOwner');
+    if (!repoPattern.test(name) || (linked && linked.toLowerCase() !== name.toLowerCase()))
+      throw new Error('This folder belongs to a different repository. Open the linked repository or run setup outside a GitHub project.');
+    return name;
+  }
+  if (linked) {
+    const confirmed = await select('Use the GitHub repository linked to this setup?', [
+      { value: 'cancel', description: 'Cancel' }, { value: linked, label: linked },
+    ], signal);
+    return confirmed === linked ? linked : undefined;
+  }
+  for (let page = 1; !signal.aborted; page++) {
+    const repos = await run(['api', `user/repos?sort=pushed&per_page=100&page=${page}`]);
+    if (!Array.isArray(repos)) throw new Error('Could not load your GitHub repositories.');
+    const choices = repos.flatMap(item => {
+      const repo = record(item);
+      if (repo.archived || repo.disabled || !repo.permissions || record(repo.permissions).push !== true) return [];
+      const name = value(repo, 'full_name');
+      return repoPattern.test(name) ? [{ value: name, label: name }] : [];
+    });
+    if (repos.length === 100) choices.push({ value: 'more', label: 'Show more repositories' });
+    if (!choices.length) throw new Error('No more writable repositories found. Check your GitHub account and repository permissions.');
+    const choice = await select('Which repository should use GitHub Actions?', choices, signal);
+    if (choice !== 'more') return choices.find(item => item.value === choice)?.value;
+  }
+  return undefined;
+}
+
 export async function githubAutomationSetup(
   context: CliContext, configuration: CliConfiguration, terminal: Terminal, argv: readonly string[],
-  dependencies: { run?: Gh; operations?: AutomationSetupOperations; wait?: (ms: number) => Promise<void>; select?: typeof promptSelect; onPreview?: () => void } = {},
+  dependencies: { run?: Gh; operations?: AutomationSetupOperations; wait?: (ms: number) => Promise<void>; select?: typeof promptSelect; onPreview?: () => void; selectedRepository?: string } = {},
 ): Promise<number> {
   let options: { plan?: string; connection?: string; apply?: boolean; retry?: boolean; 'map-all'?: boolean; only?: string[]; map?: string[] };
   try {
@@ -123,9 +179,11 @@ export async function githubAutomationSetup(
       throw new Error('Selected GitHub connection is not pending or verified.');
     const { repository: repositoryName, path, branch } = githubAutomationWorkflowLocation(selected.trust.repositoryName, selected.trust.workflow);
     const environment = selected.trust.environment;
-    let currentRepository: string;
-    try { currentRepository = value(record(await run(['repo', 'view', '--json', 'nameWithOwner'])), 'nameWithOwner'); }
-    catch { throw new Error('Run this inside the repository linked to the selected connection.'); }
+    let currentRepository = terminal.interactive ? dependencies.selectedRepository : undefined;
+    if (!currentRepository) {
+      try { currentRepository = value(record(await run(['repo', 'view', '--json', 'nameWithOwner'])), 'nameWithOwner'); }
+      catch { throw new Error('Run this inside the repository linked to the selected connection.'); }
+    }
     if (currentRepository.toLowerCase() !== repositoryName.toLowerCase())
       throw new Error('Current repository does not match the selected connection.');
     // The release gate precedes every write, including repository initialization.
@@ -215,6 +273,10 @@ export async function githubAutomationSetup(
     return 0;
   } catch (error) {
     const message = error instanceof Error ? error.message : 'GitHub setup failed.';
+    if (message === 'automation_verified_release_unavailable' && configuration.deployment === 'local') {
+      terminal.writeError('GitHub Actions needs a verified release. Local setup cannot generate the workflow. No commit or pairing job was sent to GitHub. Use a hosted Business environment and its matching CLI to complete setup.');
+      return 1;
+    }
     if (message === 'github_pairing_pending') {
       terminal.writeError('Pairing is still in progress. Rerun the same setup command to resume; no new connection or job is needed.');
       return 1;

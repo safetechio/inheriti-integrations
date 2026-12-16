@@ -91,7 +91,8 @@ export async function run(
       return 1;
     }
     if (rest.includes('--terminal')) {
-      if (!BUILD_DEPLOYMENT || rest.length !== 2 || rest[1] !== '--terminal' || !/^[a-f0-9]{4}-[a-f0-9]{8}$/i.test(rest[0])) {
+      const ticket = /^([a-f0-9]{4}-[a-f0-9]{8})(?:-([a-f0-9]{12}))?$/i.exec(rest[0]);
+      if (!BUILD_DEPLOYMENT || rest.length !== 2 || rest[1] !== '--terminal' || !ticket) {
         terminal.writeError('Use the exact setup command shown in the widget.');
         return 1;
       }
@@ -100,7 +101,7 @@ export async function run(
       try {
         const config = resolveConfiguration(environmentVariables, environmentVariables.INHERITI_ELEMENTS_CONFIRM_LIVE);
         const context = createCliContext(config, defaultSessionPath(environmentVariables));
-        return await runTerminalSetup(context, rest[0], config, terminal, controller.signal);
+        return await runTerminalSetup(context, ticket[1]!, config, terminal, controller.signal, ticket[2]?.toLowerCase());
       } catch {
         if (!controller.signal.aborted) terminal.writeError('Terminal setup stopped. Check the widget and rerun the current command to resume.');
         return 1;

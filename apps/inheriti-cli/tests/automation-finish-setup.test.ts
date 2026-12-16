@@ -8,7 +8,8 @@ const commands = vi.hoisted(() => ({
   promptSelect: vi.fn<() => Promise<string | undefined>>(),
   promptText: vi.fn<() => Promise<string | undefined>>(),
   pairAutomationIdentity: vi.fn(async () => {}),
-  preflightGithub: vi.fn(async () => {}),
+  chooseGithubRepository: vi.fn<() => Promise<string | undefined>>(),
+  preflightGithub: vi.fn(async () => true),
   githubAutomationCreate: vi.fn(async (..._args: unknown[]) => 0),
   githubAutomationSetup: vi.fn(async (..._args: unknown[]) => 0),
   automationManage: vi.fn(async (..._args: unknown[]) => 0),
@@ -20,6 +21,7 @@ const commands = vi.hoisted(() => ({
 vi.mock('../src/render/select.js', () => ({ promptSelect: commands.promptSelect, promptText: commands.promptText }));
 vi.mock('../src/automation-secrets.js', () => ({ pairAutomationIdentity: commands.pairAutomationIdentity }));
 vi.mock('../src/commands/github-automation-setup.js', () => ({
+  chooseGithubRepository: commands.chooseGithubRepository,
   preflightGithub: commands.preflightGithub,
   githubAutomationCreate: commands.githubAutomationCreate, githubAutomationSetup: commands.githubAutomationSetup,
 }));
@@ -71,8 +73,11 @@ describe('automations finish-setup', () => {
     ['aws-ecs', 'AWS', { region: 'eu-west-1', cluster: 'payments', service: 'api' }, commands.pairAwsAutomationService],
     ['google-cloud-run-service', 'GOOGLE_CLOUD', { project: 'acme', region: 'europe-west1', service: 'api' }, commands.pairGoogleAutomationWorkload],
   ] as const)('uses the approved target for %s', async (destination, provider, workload, pair) => {
-    const { run } = fixture({ ...settlementJob, destination, provider, workload });
+    const { run } = fixture({ ...settlementJob, destination, provider, workload }, { interactive: true });
+    commands.promptSelect.mockResolvedValueOnce('preview').mockResolvedValueOnce('yes');
     expect(await run(['--setup', setupId])).toBe(0);
+    expect(commands.preflightGithub).not.toHaveBeenCalled();
+    expect(commands.chooseGithubRepository).not.toHaveBeenCalled();
     expect(pair).toHaveBeenCalledOnce();
     expect(commands.automationSetup).toHaveBeenCalledOnce();
     for (const value of Object.values(workload)) expect(pair.mock.calls[0]?.[3]).toContain(value);
@@ -161,6 +166,21 @@ describe('automations finish-setup', () => {
     expect(commands.automationSetup).toHaveBeenCalledOnce();
   });
 
+  it.each(['acme/payments', undefined])('uses the same interactive GitHub choice throughout setup (%s)', async choice => {
+    const { run } = fixture({ ...settlementJob, provider: 'GITHUB', destination: 'github-actions', workload: {} }, { interactive: true });
+    commands.promptSelect.mockResolvedValueOnce('yes');
+    commands.chooseGithubRepository.mockResolvedValueOnce(choice);
+    expect(await run(['--setup', setupId])).toBe(0);
+    expect(commands.chooseGithubRepository).toHaveBeenCalledOnce();
+    if (!choice) {
+      expect(commands.githubAutomationCreate).not.toHaveBeenCalled();
+      expect(commands.githubAutomationSetup).not.toHaveBeenCalled();
+      return;
+    }
+    expect(commands.githubAutomationCreate.mock.calls[0]?.[3]).toEqual(['--id', setupId, '--repository', choice]);
+    expect(commands.githubAutomationSetup.mock.calls[0]?.[4]).toMatchObject({ selectedRepository: choice });
+  });
+
   it('uses the reserved connection and repository for GitHub', async () => {
     const { run } = fixture({ ...settlementJob, provider: 'GITHUB', destination: 'github-actions', repository: 'acme/payments',
       fields: [{ asset: 'stripe', field: 'secretKey', envName: 'STRIPE_SECRET_KEY' }], workload: {} });
@@ -170,6 +190,15 @@ describe('automations finish-setup', () => {
     expect(commands.githubAutomationSetup.mock.calls[0]?.[3]).toEqual(['--connection', setupId, '--plan', planId,
       '--map', 'STRIPE_SECRET_KEY=stripe.secretKey', '--apply']);
     expect(commands.automationSetup).not.toHaveBeenCalled();
+  });
+
+  it('stops before repository selection when GitHub authorization is canceled', async () => {
+    const { run } = fixture({ ...settlementJob, provider: 'GITHUB', destination: 'github-actions', workload: {} }, { interactive: true });
+    commands.preflightGithub.mockResolvedValueOnce(false);
+    expect(await run(['--setup', setupId])).toBe(0);
+    expect(commands.chooseGithubRepository).not.toHaveBeenCalled();
+    expect(commands.githubAutomationCreate).not.toHaveBeenCalled();
+    expect(commands.githubAutomationSetup).not.toHaveBeenCalled();
   });
 
   it('reports missing workflow permission before confirmation or changes', async () => {
@@ -189,6 +218,7 @@ describe('automations finish-setup', () => {
     const { run, output } = fixture({ ...settlementJob, provider: 'GITHUB', destination: 'github-actions',
       repository: 'acme/payments', workload: {} }, { interactive: true });
     commands.promptSelect.mockResolvedValueOnce('yes');
+    commands.chooseGithubRepository.mockResolvedValueOnce('acme/payments');
     commands.githubAutomationSetup.mockImplementationOnce(async (...args) => {
       (args[4] as { onPreview: () => void }).onPreview();
       return 0;
