@@ -197,6 +197,8 @@ it.each([false, true])('scoped widget setup leaves the operator profile untouche
   });
   const result = await run('local', ['automation', 'setup', signedIn ? 'ABCD-3A37E640' : 'ABCD-3A37E640-FEDCBA987654', '--terminal']);
   expect(result.code).toBe(0);
+  expect(result.output.write).toHaveBeenCalledWith(expect.stringContaining('Approve your CLI session in SafeKey Mobile'));
+  expect(result.output.write).not.toHaveBeenCalledWith(expect.stringContaining('Confirm terminal'));
   expect(paths).toEqual(['start', 'proof/connect', 'proof/consume', 'request', 'proof/cancel']);
   expect(finish.mock.calls[0]?.[3]).toEqual(['--setup', 'ABCD-3A37E640']);
   expect(load).not.toHaveBeenCalled();

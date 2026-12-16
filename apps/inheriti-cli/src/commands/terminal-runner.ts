@@ -43,7 +43,7 @@ export async function runTerminalSetup(context: CliContext, code: string, config
     cancel: proof => post('proof/cancel', proof),
   });
   try {
-    terminal.write('Select Confirm terminal in the widget. Approve in SafeKey Mobile only if the codes match.');
+    terminal.write('Keep the widget open. Approve your CLI session in SafeKey Mobile only if the code matches:');
     terminal.write(session.comparison.slice(0, 4) + ' ' + session.comparison.slice(4));
     while (!await session.check()) await delay(2000, undefined, { signal });
     const request = <T>(operation: string, payload = '{}') =>
