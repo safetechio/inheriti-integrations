@@ -159,7 +159,7 @@ describe('automation setup', () => {
     const loading = new Promise<[]>((resolve) => { release = () => resolve([]); });
     const controller = new AbortController();
     const open = vi.fn();
-    const operations = { getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
+    const operations = { getApprovedSetup: vi.fn(), getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
       listConnections: () => loading, listPlans: async () => [], listMembers: async () => [], listGrants: async () => [],
       getConnection: vi.fn(), createConnection: vi.fn(), verifyConnection: vi.fn(), startPairing: vi.fn(), changeTrust: vi.fn(), disableConnection: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn(), replaceResponsibleMember: vi.fn(), revokeGrant: vi.fn(),
     };
@@ -172,7 +172,7 @@ describe('automation setup', () => {
 
   it('proof-only browser accepts proof by protected POST and returns safe metadata', async () => {
     let opened = '';
-    const operations = { getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
+    const operations = { getApprovedSetup: vi.fn(), getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
       getConnection: async () => ({ id, name: 'CI', provider: 'GITHUB' as const, environment: 'TEST' as const, status: 'PENDING_VERIFICATION', trust: { method: 'GITHUB_ACTIONS_OIDC' as const, repositoryName: 'acme/ci', environment: 'test', workflow: 'ci.yml' } }),
       verifyConnection: vi.fn(async () => {}), startPairing: vi.fn(), listConnections: vi.fn(), listPlans: vi.fn(), listMembers: vi.fn(), listGrants: vi.fn(), createConnection: vi.fn(), changeTrust: vi.fn(), disableConnection: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn(), replaceResponsibleMember: vi.fn(), revokeGrant: vi.fn(),
     };
@@ -195,7 +195,7 @@ describe('automation setup', () => {
 
   it('appends the generated connection ID to a Google audience base', async () => {
     let opened = '';
-    const operations = { getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
+    const operations = { getApprovedSetup: vi.fn(), getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
       listConnections: async () => [], listPlans: async () => [], listMembers: async () => [], listGrants: async () => [],
       getConnection: vi.fn(), createConnection: vi.fn(async (_input: Parameters<AutomationSetupOperations['createConnection']>[0]) => {}), verifyConnection: vi.fn(), startPairing: vi.fn(), changeTrust: vi.fn(), disableConnection: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn(), replaceResponsibleMember: vi.fn(), revokeGrant: vi.fn(),
     };
@@ -220,7 +220,7 @@ describe('automation setup', () => {
 
   it('keeps deployment and provider environments separate, and exposes Portable fields', async () => {
     let opened = '';
-    const operations = { getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
+    const operations = { getApprovedSetup: vi.fn(), getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
       listConnections: async () => [], listPlans: async () => [], listMembers: async () => [], listGrants: async () => [],
       getConnection: vi.fn(), createConnection: vi.fn(async () => {}), verifyConnection: vi.fn(), startPairing: vi.fn(), changeTrust: vi.fn(), disableConnection: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn(), replaceResponsibleMember: vi.fn(), revokeGrant: vi.fn(),
     };
@@ -239,7 +239,7 @@ describe('automation setup', () => {
 
   it('rejects a posted trust method that does not match the connection provider', async () => {
     let opened = '';
-    const operations = { getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
+    const operations = { getApprovedSetup: vi.fn(), getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
       listConnections: async () => [{ id, name: 'CI', provider: 'GITHUB' as const, environment: 'TEST' as const, status: 'VERIFIED', trust: { method: 'GITHUB_ACTIONS_OIDC' as const, repositoryName: 'owner/repo', environment: 'test', workflow: 'publish.yml' } }],
       listPlans: async () => [], listMembers: async () => [], listGrants: async () => [],
       getConnection: vi.fn(), createConnection: vi.fn(), verifyConnection: vi.fn(), startPairing: vi.fn(), changeTrust: vi.fn(), disableConnection: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn(), replaceResponsibleMember: vi.fn(), revokeGrant: vi.fn(),
@@ -260,7 +260,7 @@ describe('automation setup', () => {
 
   it('uses a local capability path, CSRF, and POST-only proof', async () => {
     let opened = '';
-    const operations = { getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
+    const operations = { getApprovedSetup: vi.fn(), getVerifiedGithubRelease: vi.fn(), prepareGithubWorkflow: vi.fn(),
       listConnections: async () => [{ id, name: 'CI', provider: 'GITHUB' as const, environment: 'TEST' as const, status: 'PENDING_VERIFICATION', trust: { method: 'GITHUB_ACTIONS_OIDC' as const, repositoryName: 'owner/repo', environment: 'test', workflow: 'publish.yml' } }],
       listPlans: async () => [], listMembers: async () => [], listGrants: async () => [],
       getConnection: vi.fn(), createConnection: vi.fn(), verifyConnection: vi.fn(), startPairing: vi.fn(), changeTrust: vi.fn(), disableConnection: vi.fn(), createGrant: vi.fn(), activateGrant: vi.fn(), replaceResponsibleMember: vi.fn(), revokeGrant: vi.fn(),

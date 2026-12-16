@@ -2,7 +2,7 @@
 
 ## Partner widget setup
 
-Follow the command shown by the widget. An eligible dedicated plan may offer `inheriti automation setup CODE --terminal` for any supported destination. Use the CLI build for the deployment shown by the widget. The owner must compare the terminal code in the widget and personally approve the matching SafeKey Mobile request. Never approve on the owner's behalf or request their code. Use the widget's SafeID option if the offer is unavailable. A remote runner still needs separate machine enrollment.
+Follow the command shown by the widget. An eligible dedicated plan may offer `inheriti automation setup CODE --terminal` for any supported destination. Use the CLI build for the deployment shown by the widget. Keep the widget open. It detects the terminal automatically. The owner must compare the code in SafeKey Mobile with the one in the terminal and approve only a matching request. If the code expires, use the current command from the widget. Never approve on the owner's behalf or request their code. Use the widget's SafeID option if the offer is unavailable. A remote runner still needs separate machine enrollment.
 
 ## Choose the responsible member
 

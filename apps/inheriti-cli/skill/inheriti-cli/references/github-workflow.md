@@ -6,6 +6,8 @@ For new setup, apply the [responsible member decision](automations.md#choose-the
 
 ## Automatic setup from the project folder
 
+Outside a checkout, confirm the repository linked to the setup or choose a writable repository from the list. If the checkout points to a different repository, open the linked project or restart outside a GitHub project.
+
 When the user identifies their current repository/project folder, derive its GitHub identity with the CLI; do not ask them to inspect workflows or type the repository name. Keep all selected toolbar values and follow the same separate stages as the manual guide:
 
 1. `inheriti automations create github --organization ORGANISATION_ID` creates or reuses the **Inheriti® connection** only. If a managing team is selected, pass `--managing-team TEAM_ID` so only a matching connection assigned to that team is eligible for reuse. Resolve a choice among multiple teams using the [managing team guidance](automations.md#choose-the-managing-team) before creating the connection. Optional `--environment` and `--workflow` set the identity; defaults are `inheriti` and `inheriti.yml`. No plan or member belongs to connection creation. Reuse an explicitly selected existing active connection; a disabled match remains disabled, so a fresh connection is created.
@@ -17,7 +19,7 @@ When the user identifies their current repository/project folder, derive its Git
 
 An unrelated existing file, mismatched connection, missing verified release/permission or expired pairing stops the relevant stage; do not invent success or expand publication scope. Use the detailed steps below only when adapting an existing application workflow or troubleshooting. Do that inspection yourself rather than delegating file inspection or YAML editing back to the user.
 
-For GitHub Actions, interactive `inheriti setup CODE` checks GitHub CLI installation, sign-in and available OAuth scopes before asking for confirmation. The standalone GitHub commands also check before making changes. A classic GitHub OAuth token needs the `workflow` scope to write `.github/workflows/`; when the CLI reports it missing, ask the user to run `gh auth refresh -h github.com -s workflow`, review and approve the browser request, then retry the same command from the widget. Fine-grained tokens may not expose the classic scopes header; the CLI checks actual repository access separately. Never request a token value in chat.
+For GitHub Actions, interactive `inheriti setup CODE` checks GitHub CLI installation, sign-in and available OAuth scopes before asking for confirmation. The standalone GitHub commands also check before making changes. A classic GitHub OAuth token needs the `workflow` scope to write `.github/workflows/`; interactive setup offers **Authorize on GitHub** or **Cancel setup** when it is missing. Let the user choose and approve any browser request. For noninteractive setup, ask the user to run `gh auth refresh -h github.com -s workflow`, review and approve the browser request, then retry the same command from the widget. Fine-grained tokens may not expose the classic scopes header; the CLI checks actual repository access separately. Never request a token value in chat.
 
 For published workflows, `automations setup github` and `automations usage` get the YAML from the selected Inheriti® Business deployment. That deployment needs workflow preparation support before you roll out a CLI that uses it. The operator's `gh` session still handles repository changes and dispatch.
 
