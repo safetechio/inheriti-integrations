@@ -130,7 +130,7 @@ export async function automationFinishSetup(
     if (!remote && terminal.interactive && await promptSelect(setup.destination === 'portable-runner'
       ? `Register this machine as the runner for ${setup.serviceName} in ${context.organization!.name}?`
       : github && guided ? 'Continue to GitHub setup?' : 'Finish this setup?', [
-      { value: 'yes', label: 'Continue', description: github && guided ? 'Connect GitHub and review the workflow' : 'Connect the workload and give it access to the plan' },
+      { value: 'yes', label: github ? 'Continue (Recommended)' : 'Continue', description: github && guided ? 'Connect GitHub and review the workflow' : 'Connect the workload and give it access to the plan' },
       { value: 'no', label: 'Cancel', description: 'Stop here' },
     ], signal, guided ? details : undefined) !== 'yes') return 0;
 
@@ -192,7 +192,7 @@ export async function automationFinishSetup(
           onDeliveryCheck: check => { verifyDelivery = check; }, ...(repository && { selectedRepository: repository }) });
       if (result !== 0) return result;
       if (preview) {
-        terminal.write('Pairing and plan access were not changed. Resume setup after reviewing the workflow.');
+        terminal.write(context.terminalSetup ? 'Setup paused. Resume from the widget.' : 'Pairing and plan access were not changed. Resume setup after reviewing the workflow.');
         return 0;
       }
     } else {
@@ -214,10 +214,15 @@ export async function automationFinishSetup(
         return 0;
       }
       const choice = await promptSelect('Verify secret delivery now?', [
-        { value: 'later', label: 'Later', description: 'Keep access active without requesting secrets' },
-        { value: 'verify', label: 'Verify delivery', description: 'Run the generated GitHub Actions job with real secrets' },
+        { value: 'verify', label: 'Verify delivery (Recommended)' },
+        { value: 'later', label: 'Later' },
       ], signal);
-      if (choice !== 'verify' || signal.aborted) {
+      const confirmed = choice === 'verify' && !signal.aborted && await promptSelect(
+        `Run use-secret for ${setup.serviceName} in GitHub Actions with real secrets?`, [
+          { value: 'later', label: 'Later' },
+          { value: 'run', label: 'Run with real secrets' },
+        ], signal) === 'run';
+      if (!confirmed || signal.aborted) {
         terminal.write('To verify later, select Run workflow in GitHub Actions and leave pair_inheriti unchecked.');
         return 0;
       }
@@ -233,7 +238,7 @@ export async function automationFinishSetup(
     return 0;
   } catch (error) {
     if (error instanceof StepFailed) {
-      terminal.writeError(`\n${error.message} did not finish. Fix the problem above and repeat the setup command from the widget. Finished connection and grant steps are skipped.`);
+      terminal.writeError(context.terminalSetup ? 'Resume with a new command from the widget.' : `\n${error.message} did not finish. Fix the problem above and repeat the setup command from the widget. Finished connection and grant steps are skipped.`);
       return 1;
     }
     const message = error instanceof Error ? error.message : 'Setup failed.';
@@ -286,8 +291,8 @@ function selectorsFor(assets: ReadonlyArray<{ id: string; code?: string; isBinar
 }
 
 function summarize(terminal: Terminal, setup: ApprovedAutomationSetup, workload: Workload, values: { selector: string; envName: string }[], remote = false, guided = false) {
-  if (guided) terminal.write(`Destination   ${setup.destination === 'github-actions' ? 'GitHub Actions' : setup.destination}`);
-  else terminal.write(`Approved setup: ${setup.serviceName} (${setup.destination}).`);
+  if (guided && setup.destination !== 'github-actions') terminal.write(`Destination   ${setup.destination}`);
+  else if (!guided) terminal.write(`Approved setup: ${setup.serviceName} (${setup.destination}).`);
   const where = Object.entries(workload).map(([key, value]) => `${key} ${value}`).join(', ');
   if (where) terminal.write(`Workload: ${where}.`);
   if (!remote && setup.destination === 'portable-runner') {
@@ -298,7 +303,7 @@ function summarize(terminal: Terminal, setup: ApprovedAutomationSetup, workload:
   if (guided) {
     if (typeof setup.credentialLabel === 'string' && setup.credentialLabel) terminal.write(`Credential    ${setup.credentialLabel.replace(/[\x00-\x1f\x7f]/g, ' ')}`);
     terminal.write(`Variables     ${values.map(value => value.envName).join(', ')}`);
-    terminal.write(setup.destination === 'github-actions' ? 'Review the workflow before verification and plan access.' : 'Setup verifies the workload and grants plan access without displaying protected values.');
+    if (setup.destination !== 'github-actions') terminal.write('Setup verifies the workload and grants plan access without displaying protected values.');
     return;
   }
   terminal.write(`Values: ${values.map(value => `${value.envName} ← ${value.selector}`).join(', ')}.`);

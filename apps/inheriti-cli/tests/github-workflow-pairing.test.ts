@@ -25,7 +25,7 @@ describe('GitHub workflow pairing checkpoint', () => {
     try {
       const runGh = vi.fn(async (args: string[]) => args.includes('POST') ? { workflow_run_id: 42 } : { status: 'queued' });
       await expect(pairGithubWorkflow({ ...f.options, runGh, onProgress })).rejects.toThrow('github_pairing_pending');
-      expect(onProgress.mock.calls.map(call => call[0])).toContain('verifying');
+      expect(onProgress.mock.calls.map(call => call[0]).slice(-2)).toEqual(['dispatching', 'queued']);
       expect(onProgress.mock.calls.map(call => call[0])).not.toContain('verified');
       f.verify();
       await expect(pairGithubWorkflow({ ...f.options, runGh, onProgress })).resolves.toMatchObject({ status: 'VERIFIED' });
@@ -43,8 +43,8 @@ describe('GitHub workflow pairing checkpoint', () => {
         .rejects.toThrow('github_pairing_pending');
       expect(onRun).toHaveBeenCalledExactlyOnceWith(42);
       const phases = onProgress.mock.calls.map(call => call[0]);
-      expect(phases.filter(phase => phase === 'verifying')).toHaveLength(1);
-      expect(phases.lastIndexOf('verifying')).toBeLessThan(phases.indexOf('running'));
+      expect(phases).not.toContain('verifying');
+      expect(phases).toContain('running');
     } finally { await f.cleanup(); }
   });
   it('resumes a queued run with the same pairing and dispatch IDs', async () => {

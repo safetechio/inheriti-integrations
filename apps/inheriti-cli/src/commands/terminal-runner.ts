@@ -29,7 +29,7 @@ export async function runTerminalSetup(context: CliContext, code: string, config
         const detail = await response.json().catch(() => undefined);
         if (detail?.error === 'automation_verified_release_unavailable') throw new Error('automation_verified_release_unavailable');
       }
-      throw new Error('Terminal request unavailable.');
+      throw new Error('Session unavailable. Copy a new command from the widget.');
     }
     const value = await response.json() as { ok: boolean; result: T };
     if (value.ok !== true) throw new Error('Unexpected terminal response.');
@@ -43,9 +43,23 @@ export async function runTerminalSetup(context: CliContext, code: string, config
     cancel: proof => post('proof/cancel', proof),
   });
   try {
-    terminal.write('Keep the widget open. Approve your CLI session in SafeKey Mobile only if the code matches:');
+    terminal.write('Inheriti®  ·  Connect terminal');
+    terminal.write('Keep the widget open. Approve your CLI session in SafeKey Mobile only if the codes match.');
     terminal.write(session.comparison.slice(0, 4) + ' ' + session.comparison.slice(4));
-    while (!await session.check()) await delay(2000, undefined, { signal });
+    const region = terminal.createLiveRegion?.();
+    try {
+      while (true) {
+        const seconds = Math.ceil((session.expiresAt - Date.now()) / 1000);
+        if (seconds <= 0) {
+          terminal.writeError('Code expired. Copy a new command from the widget.');
+          return 1;
+        }
+        region?.update(`Waiting for approval · ${seconds}s left`);
+        if (await session.check()) break;
+        await delay(Math.min(2000, seconds * 1000), undefined, { signal });
+      }
+      region?.update('✓ Terminal connected');
+    } finally { region?.close(); }
     const request = <T>(operation: string, payload = '{}') =>
       session.request(operation, payload, proof => post<T>('request', { ...proof, operation, payload }));
     const { setup, plan, assets, organization, organizationId, responsible } = await request<Approved>('setup');
@@ -116,7 +130,9 @@ export async function runTerminalSetup(context: CliContext, code: string, config
     };
     return await automationFinishSetup({
       ...context, organization: { id: organizationId, name: organization, roleName: '' },
-      terminalSetup: { operations, plan: { name: plan, assets } },
+      terminalSetup: { operations, plan: { name: plan, assets },
+        readDelivery: async reference => (await request<{ phase: string | null }>('delivery-status', reference)).phase,
+      },
     }, config, terminal, ['--setup', code], signal);
   } finally { await session.cancel().catch(() => undefined); }
 }

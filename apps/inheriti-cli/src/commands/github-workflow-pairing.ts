@@ -9,7 +9,7 @@ type PairOptions = { apiUrl: string; organizationId: string; connectionId: strin
   runGh: Gh; operations: { startPairing(id: string, pairingId?: string): Promise<{ expiresAt: string }>;
     getConnection(id: string): Promise<{ status: string }> }; retry?: boolean;
   stateDirectory?: string; now?: () => number; wait?: (ms: number) => Promise<void>; pollAttempts?: number;
-  workflowDigest?: string; prepare?: () => Promise<void>; onProgress?: (phase: 'preparing' | 'registering' | 'pairing' | 'queued' | 'running' | 'verifying' | 'verified') => void;
+  workflowDigest?: string; prepare?: () => Promise<void>; onProgress?: (phase: 'preparing' | 'registering' | 'pairing' | 'dispatching' | 'queued' | 'running' | 'verifying' | 'verified') => void;
   onRun?: (runId: number) => void };
 
 function object(value: unknown): Record<string, unknown> {
@@ -116,7 +116,7 @@ export async function pairGithubWorkflow(options: PairOptions): Promise<{ status
       await save(file, state);
     }
     if (state.phase === 'started') {
-      options.onProgress?.('queued');
+      options.onProgress?.('dispatching');
       state.phase = 'unknown';
       await save(file, state);
       let result: unknown;
@@ -141,7 +141,6 @@ export async function pairGithubWorkflow(options: PairOptions): Promise<{ status
       await save(file, state);
     }
     if (typeof state.runId === 'number' && Number.isSafeInteger(state.runId) && state.runId > 0) options.onRun?.(state.runId);
-    options.onProgress?.('verifying');
     for (let attempt = 0; attempt < (options.pollAttempts ?? 30); attempt++) {
       if ((await operations.getConnection(connectionId)).status === 'VERIFIED') {
         options.onProgress?.('verified');

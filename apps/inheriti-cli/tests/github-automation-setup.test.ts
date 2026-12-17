@@ -291,7 +291,7 @@ describe('GitHub workflow setup', () => {
     });
     expect(await setup(f, [...setupArgs, '--apply'])).toBe(1);
     expect(f.output.filter(line => line === 'Verifying connection identity…')).toHaveLength(1);
-    expect(f.output.filter(line => line === 'Pairing job running…')).toHaveLength(1);
+    expect(f.output.filter(line => line === 'GitHub Actions · Verifying identity…')).toHaveLength(1);
     expect(f.output.join('\n')).not.toContain('Connection verified.');
     expect(f.errors.join('\n')).toContain('Rerun the same setup command to resume');
   });
@@ -313,7 +313,7 @@ describe('GitHub workflow setup', () => {
       expect(region.update).toHaveBeenCalled();
       expect(region.close).toHaveBeenCalledOnce();
       expect(vi.getTimerCount()).toBe(0);
-      expect(f.output).not.toContain('Pairing job running…');
+      expect(f.output).not.toContain('GitHub Actions · Verifying identity…');
     } finally { vi.useRealTimers(); }
   });
   it('forwards explicit retry without changing grants', async () => {
@@ -355,7 +355,9 @@ describe('interactive GitHub repository selection', () => {
   });
   it('confirms only the linked repository without listing alternatives', async () => {
     const f = fixture({ discoveryFails: true });
-    expect(await chooseGithubRepository('owner/repo', signal, f.run, async () => 'owner/repo')).toBe('owner/repo');
+    const select = vi.fn(async (_, choices) => choices[0].value);
+    expect(await chooseGithubRepository('owner/repo', signal, f.run, select)).toBe('owner/repo');
+    expect(select.mock.calls[0]![1][0].label).toContain('(Recommended)');
     expect(f.run).toHaveBeenCalledTimes(1);
   });
   it('previews outside a clone only for the chosen repository', async () => {
@@ -403,6 +405,8 @@ it('shows the workflow decision without standalone instructions during guided se
   expect(onDeliveryCheck).toHaveBeenCalledWith(expect.any(Function));
   const text = f.output.join('\n');
   expect(text).toContain('Review workflow');
+  expect(text).toContain('Variables');
+  expect(text).not.toContain('Changes to .github/workflows/');
   expect(text).toContain('https://github.com/owner/repo/actions/workflows/protected.yml');
   expect(text).not.toContain(id);
   expect(text).not.toContain('--connection');
@@ -443,7 +447,7 @@ it.each([false, true])('recommends one publishing path and never publishes on Es
   expect(await githubAutomationSetup(f.context, f.configuration, f.terminal, setupArgs,
     { run: f.run, operations: f.operations, select })).toBe(0);
   const options = select.mock.calls[0]![1] as { value: string; label: string }[];
-  expect(options.map(o => o.value)).toEqual([...(empty ? [] : ['pr']), 'direct', 'local', 'manual', 'agent', 'cancel']);
+  expect(options.map(o => o.value)).toEqual([...(empty ? [] : ['pr']), 'direct', 'local', 'diff', 'manual', 'agent', 'cancel']);
   expect(options.filter(o => o.label.includes('(Recommended)'))).toEqual([options[0]]);
   expect(select.mock.calls[1]![1][0].value).toBe('back');
   expect(f.writes).toEqual([]);
@@ -460,4 +464,31 @@ it('returns from direct commit confirmation to the menu before writing', async (
   expect(select.mock.calls[2]).toEqual(select.mock.calls[0]);
   expect(f.writes).toEqual([]);
   noGrants(f);
+});
+
+it('returns to review when the highlighted options are accepted without explicit publishing consent', async () => {
+  const f = fixture({});
+  f.terminal.interactive = true;
+  const defaults: string[] = [];
+  const select = vi.fn(async (_title: string, choices: readonly { value: string }[]) => {
+    if (defaults.length === 2) return undefined;
+    defaults.push(choices[0]!.value);
+    return choices[0]!.value;
+  });
+  const baseline = pairGithubWorkflow.mock.calls.length;
+  await githubAutomationSetup(f.context, f.configuration, f.terminal, setupArgs, { run: f.run, operations: f.operations, select });
+  expect(defaults).toEqual(['pr', 'back']);
+  expect(select).toHaveBeenCalledTimes(3);
+  expect(f.writes).toEqual([]);
+  expect(pairGithubWorkflow.mock.calls.length).toBe(baseline);
+  noGrants(f);
+});
+
+it('recommends continuing when the existing workflow is unchanged', async () => {
+  const f = fixture({ existing: workflow });
+  f.terminal.interactive = true;
+  const select = vi.fn().mockResolvedValueOnce('no');
+  await githubAutomationSetup(f.context, f.configuration, f.terminal, setupArgs, { run: f.run, operations: f.operations, select });
+  expect(select.mock.calls[0]![1][0]).toMatchObject({ value: 'yes', label: 'Continue (Recommended)' });
+  expect(f.writes).toEqual([]);
 });

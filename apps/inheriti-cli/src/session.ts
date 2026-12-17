@@ -15,6 +15,7 @@ export interface CliContext {
   sessions: FileOperatorSessionStore;
   organization?: BusinessOrganization;
   terminalSetup?: {
+    readDelivery?: (runReference: string) => Promise<string | null>;
     operations: AutomationSetupOperations;
     plan: { name: string; assets: { id: string; code: string; fieldNames: string[] }[] };
   };

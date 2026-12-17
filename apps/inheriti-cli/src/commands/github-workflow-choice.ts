@@ -30,6 +30,13 @@ function references(step: MapValue, fields: Fields) {
   return fields.some(field => refs.includes(field.envName.toUpperCase()));
 }
 
+function suggestMatch<T extends { match: boolean }>(items: T[], option: (item: T) => { value: string; label: string; description?: string }) {
+  const matches = items.filter(item => item.match);
+  const choices = [...matches, ...items.filter(item => !item.match)].map(option);
+  if (matches.length === 1) choices[0]!.label += ' (Recommended)';
+  return choices;
+}
+
 function inspect(file: string, source: string, fields: Fields) {
   const root: unknown = document(source).toJS({ maxAliasCount: 0 });
   if (!map(root) || !map(root.jobs)) throw new Error('No jobs.');
@@ -39,7 +46,10 @@ function inspect(file: string, source: string, fields: Fields) {
       ? [{ index, title: label(step.name) || `Step ${index + 1}`, match: references(step, fields) }] : []) : [];
     return [{ id, environment: label(job.environment), steps, match: steps.some(s => s.match) }];
   });
-  return { file, source, jobs, match: jobs.some(job => job.match) };
+  const job = jobs[0];
+  const compatible = jobs.length === 1 && job?.steps.some(step => step.match &&
+    !checkWorkflow(root, { file, job: job.id, step: step.index, environment: job.environment }, fields));
+  return { file, source, jobs, match: jobs.some(job => job.match), compatible: !!compatible };
 }
 
 export async function instructions(terminal: Terminal, target: WorkflowTarget, fields: Fields, repository: string,
@@ -83,7 +93,7 @@ export async function instructions(terminal: Terminal, target: WorkflowTarget, f
 }
 
 export async function chooseWorkflow(run: GithubCommand, select: typeof promptSelect, terminal: Terminal,
-  repository: string, fields: Fields, bound?: { file: string; source: string }): Promise<WorkflowTarget | undefined> {
+  repository: string, fields: Fields, bound?: { file: string; source: string }, separateOnly = false): Promise<WorkflowTarget | undefined> {
   const namesToProtect = fields.map(f => f.envName).join(', ');
   const heading = (step: number, title: string) => `Inheriti®  ·  GitHub Actions  ·  ${step}/4\n${title}`;
   terminal.write(`Inspecting ${repository} on the default branch…`);
@@ -103,21 +113,32 @@ export async function chooseWorkflow(run: GithubCommand, select: typeof promptSe
       candidates.push(inspect(file, Buffer.from(blob.content, 'base64').toString('utf8'), fields));
     } catch { terminal.write(`Cannot analyse ${file}. Review this file manually.`); }
   }
-  candidates.sort((a, b) => Number(b.match) - Number(a.match));
+  const workflows = candidates.filter(item => item.file !== 'inheriti.yml' || (item.compatible && !separateOnly));
   const names = new Set(files.filter(map).map(item => item.name));
   let dedicated = 'inheriti.yml';
   for (let n = 2; names.has(dedicated); n++) dedicated = `inheriti-${n}.yml`;
+  const editable = workflows.filter(item => item.compatible && !separateOnly);
+  const workflowChoices = [
+    ...editable.map(item => ({ value: item.file, label: item.file + (editable.length === 1 ? ' (Recommended)' : ''),
+      description: 'Matching variables · Review existing step' })),
+    ...workflows.filter(item => !editable.includes(item)).map(item => ({ value: item.file, label: item.file,
+      description: item.match ? 'Matching reference · Manual review' : 'Review jobs and steps' })),
+  ];
+  const create = { value: 'new', label: `Create ${dedicated}`, description: 'Test delivery separately' };
+  if (editable.length) workflowChoices.push(create);
+  else workflowChoices.unshift({ ...create, label: `${create.label} (Recommended)` });
+  if (!bound && !editable.length && names.has('inheriti.yml'))
+    terminal.write(separateOnly ? 'This CLI build requires a separate workflow. Existing files stay unchanged.'
+      : 'No compatible step found. Keep existing workflows unchanged or review one manually.');
   while (true) {
-    const choice = bound?.file ?? await select(heading(1, `Choose a workflow for ${namesToProtect}`), [
-      ...candidates.filter(item => item.file !== 'inheriti.yml').map(item => ({ value: item.file, label: item.file,
-        description: item.match ? 'Matching credential reference' : 'Review jobs and steps' })),
-      { value: 'new', label: `Create ${dedicated}`, description: 'Test delivery separately' },
+    const choice = bound?.file ?? await select(heading(1, `${repository}  /  Choose a workflow for ${namesToProtect}`), [
+      ...workflowChoices,
       { value: 'cancel', label: 'Cancel' },
     ]);
     if (choice === 'new') {
       const confirm = await select(`Inheriti®  ·  New workflow\nRegister ${dedicated} with environment “inheriti”?`, [
+        { value: 'register', label: 'Create or reuse the connection (Recommended)', description: 'Review the workflow before writing to GitHub' },
         { value: 'back', label: 'Back to workflows' },
-        { value: 'register', label: 'Create or reuse the connection', description: 'Review the workflow before writing to GitHub' },
       ]);
       if (!confirm) return;
       if (confirm === 'register') return { file: dedicated, environment: 'inheriti' };
@@ -130,14 +151,14 @@ export async function chooseWorkflow(run: GithubCommand, select: typeof promptSe
     }
     while (true) {
       const jobId = file.jobs.length ? await select(heading(2, `${file.file}  /  Choose a job`), [
-        ...file.jobs.map(job => ({ value: job.id, label: job.id, description: job.match ? 'Matching reference' : job.environment })),
+        ...suggestMatch(file.jobs, job => ({ value: job.id, label: job.id, description: job.match ? 'Matching reference' : job.environment })),
         { value: ':back', label: bound ? 'Cancel' : 'Back to workflows' },
       ]) : undefined;
       if (file.jobs.length && !jobId) return;
       if (jobId === ':back') { if (bound) return; break; }
       const job = file.jobs.find(item => item.id === jobId);
       const stepId = job?.steps.length ? await select(heading(3, `${file.file}  /  ${job.id}  /  Choose a step`), [
-        ...job.steps.map(step => ({ value: String(step.index), label: step.title === `Step ${step.index + 1}` ? step.title : `${step.index + 1}. ${step.title}`,
+        ...suggestMatch(job.steps, step => ({ value: String(step.index), label: step.title === `Step ${step.index + 1}` ? step.title : `${step.index + 1}. ${step.title}`,
           ...(step.match && { description: 'Matching reference' }) })),
         { value: ':back', label: 'Back to jobs' },
       ]) : undefined;
@@ -146,17 +167,18 @@ export async function chooseWorkflow(run: GithubCommand, select: typeof promptSe
       const step = job?.steps.find(item => String(item.index) === stepId);
       const target = { file: file.file, source: file.source, environment: job?.environment ?? '',
         ...(job && { job: job.id }), ...(step && { step: step.index }) };
-      const reason = compatibility(file.source, target, fields);
+      const reason = separateOnly ? 'Editing requires the verified published Action. Choose a separate workflow for this build.'
+        : compatibility(file.source, target, fields);
       const summary = `${file.file}  /  ${job?.id ?? 'No job'}  /  ${step?.title ?? 'No step'}`;
       const next = await select(heading(4, [
         summary, `Environment  ${target.environment || 'No static environment'}`,
         reason ? `Manual review required\n${reason}` : 'Ready to prepare a patch',
       ].join('\n')), [
-        { value: 'back', label: bound ? 'Cancel' : 'Back to workflows' },
-        ...(job ? [{ value: ':job', label: 'Change job or step' }] : []),
-        ...(!reason ? [{ value: 'use', label: 'Connect this workflow', description: 'Review the patch before publishing' }] : []),
-        { value: 'manual', label: 'Show developer instructions' },
+        ...(!reason ? [{ value: 'use', label: 'Connect this workflow (Recommended)', description: 'Review the patch before publishing' }] : []),
+        { value: 'manual', label: reason ? 'Show developer instructions (Recommended)' : 'Show developer instructions' },
         { value: 'agent', label: 'Prepare an AI agent task', description: 'Preview before copying' },
+        ...(job ? [{ value: ':job', label: 'Change job or step' }] : []),
+        { value: 'back', label: bound ? 'Cancel' : 'Back to workflows' },
       ], undefined, `Repository   ${repository}\nVariables    ${namesToProtect}`);
       if (!next || (next === 'back' && bound)) return;
       if (next === 'back') break;
@@ -173,6 +195,10 @@ export async function chooseWorkflow(run: GithubCommand, select: typeof promptSe
 
 export function compatibility(source: string, target: WorkflowTarget, fields: Fields): string | undefined {
   const root = document(source).toJS({ maxAliasCount: 0 });
+  return map(root) ? checkWorkflow(root, target, fields) : 'No workflow jobs found.';
+}
+
+function checkWorkflow(root: MapValue, target: WorkflowTarget, fields: Fields): string | undefined {
   const manual = root.on === 'workflow_dispatch' || (map(root.on) && Object.keys(root.on).length === 1 &&
     (root.on.workflow_dispatch === null || (map(root.on.workflow_dispatch) && !Object.keys(root.on.workflow_dispatch).length)));
   if (map(root.jobs) && Object.keys(root.jobs).length > 1)

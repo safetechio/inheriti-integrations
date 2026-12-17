@@ -90,7 +90,6 @@ export async function openPullRequest(change: Change, run: GithubCommand, termin
 }
 
 export async function reviewChange(change: Change, select: typeof promptSelect, terminal: Terminal, allowPr: boolean, details: string) {
-  await showDiff(change, terminal);
   const { branch, repository, path } = change;
   const publish = 'Publish to GitHub';
   const offline = 'Work locally';
@@ -102,12 +101,14 @@ export async function reviewChange(change: Change, select: typeof promptSelect, 
       label: allowPr ? `Commit directly to ${branch}` : `Initialize ${branch} (Recommended)`,
       description: allowPr ? 'Skip review and continue setup' : 'First commit in this empty repository' },
     { value: 'local', section: offline, label: 'Save locally', description: 'Write the file in this checkout' },
+    { value: 'diff', section: 'Review', label: 'Show redacted diff' },
     { value: 'manual', section: guide, label: 'Show developer checklist' },
     { value: 'agent', section: guide, label: 'Prepare a task for an AI agent' },
     { value: 'cancel', section: guide, label: 'Exit setup' },
   ];
   while (true) {
     const action = await select('Inheriti®  ·  GitHub Actions\nHow do you want to apply this workflow?', choices, undefined, details);
+    if (action === 'diff') { await showDiff(change, terminal); continue; }
     if (action !== 'pr' && action !== 'direct') return action;
     const pr = action === 'pr';
     const confirm = await select([

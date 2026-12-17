@@ -103,7 +103,7 @@ export async function run(
         const context = createCliContext(config, defaultSessionPath(environmentVariables));
         return await runTerminalSetup(context, ticket[1]!, config, terminal, controller.signal, ticket[2]?.toLowerCase());
       } catch {
-        if (!controller.signal.aborted) terminal.writeError('Terminal setup stopped. Check the widget and rerun the current command to resume.');
+        if (!controller.signal.aborted) terminal.writeError('Terminal disconnected. Copy a new command from the widget to resume.');
         return 1;
       } finally { unregister(); }
     }

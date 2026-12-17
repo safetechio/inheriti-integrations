@@ -197,9 +197,11 @@ describe('automations finish-setup', () => {
     expect(commands.automationManage).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['verify', 'later', undefined])('only tests real GitHub delivery after explicit approval (%s)', async choice => {
+  it.each([['verify', 'run'], ['verify', 'later'], ['verify', undefined], ['later', undefined], [undefined, undefined]])(
+    'only tests real GitHub delivery after explicit approval (%s, %s)', async (choice, confirmation) => {
     const { run, output } = fixture({ ...settlementJob, provider: 'GITHUB', destination: 'github-actions', workload: {} }, { interactive: true });
     commands.promptSelect.mockResolvedValueOnce('yes').mockResolvedValueOnce(choice);
+    if (choice === 'verify') commands.promptSelect.mockResolvedValueOnce(confirmation);
     commands.chooseGithubRepository.mockResolvedValueOnce('acme/payments');
     const check = vi.fn(async () => { expect(output.join()).toContain('Plan access active'); });
     commands.githubAutomationSetup.mockImplementationOnce(async (...args) => {
@@ -207,8 +209,14 @@ describe('automations finish-setup', () => {
       return 0;
     });
     expect(await run(['--setup', setupId])).toBe(0);
-    expect(check).toHaveBeenCalledTimes(choice === 'verify' ? 1 : 0);
-    if (choice !== 'verify') expect(output.join()).toContain('leave pair_inheriti unchecked');
+    expect(commands.promptSelect).toHaveBeenCalledWith('Verify secret delivery now?', [
+      expect.objectContaining({ value: 'verify', label: expect.stringContaining('(Recommended)') }), expect.anything(),
+    ], expect.any(AbortSignal));
+    if (choice === 'verify') expect(commands.promptSelect).toHaveBeenLastCalledWith(expect.stringContaining('real secrets'), [
+      expect.objectContaining({ value: 'later' }), expect.objectContaining({ value: 'run' }),
+    ], expect.any(AbortSignal));
+    expect(check).toHaveBeenCalledTimes(confirmation === 'run' ? 1 : 0);
+    if (confirmation !== 'run') expect(output.join()).toContain('leave pair_inheriti unchecked');
   });
 
   it('uses the reserved connection and repository for GitHub', async () => {

@@ -21,6 +21,10 @@ import { MESSAGES } from './errors.js';
 const usage = `Usage: ${CLI_COMMAND} automations setup github --connection ID --plan ID (--map-all | --only ASSET.FIELD ... | --map NAME=ASSET.FIELD ...) [--apply] [--retry]`;
 const MAPPING = /^([A-Za-z_][A-Za-z0-9_]*)=(.+)$/;
 const createUsage = `Usage: ${CLI_COMMAND} automations create github [--repository OWNER/REPO] [--environment GH_ENV] [--workflow FILE.yml] [--managing-team ID] [--id CONNECTION_ID]`;
+function requiresSeparateWorkflow(configuration: CliConfiguration) {
+  return configuration.deployment === 'local' || (BUILD_DEPLOYMENT === 'dev' && configuration.deployment === 'dev');
+}
+
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const workflowPattern = /^[A-Za-z0-9_.-]+\.ya?ml$/;
 const branchPattern = /^[A-Za-z0-9._/-]+$/;
@@ -110,7 +114,8 @@ export async function chooseGithubRepository(
   }
   if (linked) {
     const confirmed = await select('Use the GitHub repository linked to this setup?', [
-      { value: 'cancel', label: 'Cancel' }, { value: linked, label: linked },
+      { value: linked, label: `${linked} (Recommended)`, description: 'Linked to this setup' },
+      { value: 'cancel', label: 'Cancel' },
     ], signal);
     return confirmed === linked ? linked : undefined;
   }
@@ -185,10 +190,15 @@ export async function githubAutomationSetup(
       }
     }
     const fieldSummary = values.map(item => `${item.envName}=${item.selector}`).join(', ');
-    let connectionId = options.connection ?? await select('Which GitHub connection?', operationalConnections(await operations.listConnections())
-      .filter(item => item.provider === 'GITHUB' && item.environment === configuration.environment && ['PENDING_VERIFICATION', 'VERIFIED'].includes(item.status))
-      .map(item => ({ value: item.id, description: connectionChoice(item).name }))
-      .concat(options.apply ? [] : [{ value: 'new', description: 'Connect a new or existing workflow' }]));
+    let connectionId = options.connection;
+    if (connectionId === undefined) {
+      const connections = operationalConnections(await operations.listConnections())
+        .filter(item => item.provider === 'GITHUB' && item.environment === configuration.environment && ['PENDING_VERIFICATION', 'VERIFIED'].includes(item.status));
+      connectionId = await select('Which GitHub connection?', [
+        ...connections.map(item => ({ value: item.id, description: connectionChoice(item).name })),
+        ...(options.apply ? [] : [{ value: 'new', label: connections.length ? 'Connect a new or existing workflow' : 'Connect a new or existing workflow (Recommended)' }]),
+      ]);
+    }
     if (!connectionId) {
       if (!terminal.interactive || options.connection !== undefined) throw new Error('GitHub connection required.');
       dependencies.onPreview?.(); return 0;
@@ -198,7 +208,7 @@ export async function githubAutomationSetup(
     if (connectionId === 'new' && !options.connection && !options.apply) {
       currentRepository = await chooseGithubRepository(undefined, new AbortController().signal, run, select);
       if (!currentRepository) return 0;
-      target = await chooseWorkflow(run, select, terminal, currentRepository, values);
+      target = await chooseWorkflow(run, select, terminal, currentRepository, values, undefined, requiresSeparateWorkflow(configuration));
       if (!target) return 0;
       let created: string | undefined;
       const result = await githubAutomationCreate(context, configuration, terminal,
@@ -253,13 +263,15 @@ export async function githubAutomationSetup(
     if (target && (file !== target.file || environment !== target.environment || existingText !== target.source))
       throw new Error('The selected workflow changed. Review it again before continuing.');
     if (existing && existingText !== yaml && !replaceOwnedDev) {
-      if (!interactive || !existingText || devArtifact || file === 'inheriti.yml')
+      if (!interactive || !existingText || devArtifact)
         throw new Error(`Workflow ${path} already exists with different content; refusing to overwrite it.`);
       if (await review.matches(existingText)) {
         yaml = existingText;
         terminal.write('The previously reviewed integration is on the default branch.');
       } else {
-        target ??= await chooseWorkflow(run, select, terminal, repositoryName, values, { file, source: existingText });
+        if (file === 'inheriti.yml' && !target?.source)
+          throw new Error(`Workflow ${path} already exists with different content; refusing to overwrite it.`);
+        target ??= await chooseWorkflow(run, select, terminal, repositoryName, values, { file, source: existingText }, requiresSeparateWorkflow(configuration));
         if (!target) { dependencies.onPreview?.(); return 0; }
         if (environment !== target.environment) throw new Error('The job environment differs from the connection. Choose a matching connection.');
         yaml = integrate(existingText, target, values, yaml);
@@ -282,6 +294,10 @@ export async function githubAutomationSetup(
     }
     if (interactive && (editing || (!existing && !devArtifact))) {
       const change = { repository: repositoryName, branch, path, original: existingText, yaml, sha: existing?.sha };
+      terminal.write(editing
+        ? `Update ${target!.job} · Step ${target!.step! + 1} · Add OIDC and a separate pairing job`
+        : 'Add a manual workflow for identity verification and protected delivery.');
+      terminal.write(`Variables     ${values.map(value => value.envName).join(', ')}`);
       if (editing) terminal.write('Pairing skips the deployment. The protected command runs in Bash with output suppressed. GitHub secrets are not deleted.');
       const decision = await reviewChange(change, select, terminal, !empty, `Connection  ${connectionId}\nPlan        ${plan}\n${fieldSummary}`);
       if (decision === 'manual' || decision === 'agent')
@@ -290,14 +306,15 @@ export async function githubAutomationSetup(
         if (editing) await review.remember(yaml);
         if (decision === 'pr') await openPullRequest(change, run, terminal);
         if (decision === 'local') await saveLocal(change, run);
-        if (decision !== 'direct') terminal.write(`After ${path} reaches ${branch}, rerun setup on this machine. No pairing or grant was started.`);
+        if (decision !== 'direct') terminal.write(`After ${path} reaches ${branch}, ${context.terminalSetup ? 'copy a new command from the widget' : 'rerun setup'} on this machine.`);
       }
       if (decision !== 'direct') { dependencies.onPreview?.(); return 0; }
-    } else if (!options.apply && (!terminal.interactive || await select('Apply this GitHub workflow setup?', compact ? [
-      { value: 'no', label: 'Preview only', description: 'Stop before applying the workflow or granting access' },
-      { value: 'yes', label: 'Continue', description: dependencies.guided ? (verified ? 'Continue to plan access' : 'Verify identity and grant plan access') : 'Prepare and verify the workflow' },
+    } else if (!options.apply && (!terminal.interactive || await select('Apply this GitHub workflow setup?', devArtifact ? [
+      { value: 'no', label: 'Preview only (Recommended)', description: 'Review before uploading the DEV package' },
+      { value: 'yes', label: 'Continue', description: 'Upload the DEV package and apply the workflow' },
     ] : [
-      { value: 'no', description: 'No, preview only' }, { value: 'yes', description: 'Commit workflow and pair identity' },
+      { value: 'yes', label: 'Continue (Recommended)', description: dependencies.guided ? (verified ? 'Continue to plan access' : 'Verify identity and grant plan access') : (verified ? 'Reuse the verified workflow' : 'Verify the workflow identity') },
+      { value: 'no', label: 'Preview only', description: 'Stop before pairing or granting access' },
     ], undefined, compact ? `Connection  ${connectionId}\nPlan        ${plan}\n${fieldSummary}` : undefined) !== 'yes')) {
       dependencies.onPreview?.();
       return 0;
@@ -327,7 +344,7 @@ export async function githubAutomationSetup(
       });
     };
     const progressLabels = { preparing: compact && !devArtifact ? 'Preparing GitHub workflow…' : 'Preparing workflow and local package…', registering: 'Waiting for GitHub to register the workflow…',
-      pairing: 'Opening identity pairing window…', queued: 'Dispatching pairing job…', running: 'Pairing job running…',
+      pairing: 'Opening identity pairing window…', dispatching: 'Sending pairing job to GitHub…', queued: 'GitHub Actions · Waiting for a runner…', running: 'GitHub Actions · Verifying identity…',
       verifying: 'Verifying connection identity…', verified: 'Connection verified.' };
     const pair = async (retry: boolean) => {
       const presenter = createGithubSetupPresenter(terminal, repositoryName);
@@ -355,7 +372,7 @@ export async function githubAutomationSetup(
     if (interactive && yaml === generated) {
       dependencies.onDeliveryCheck?.(signal => checkGithubDelivery({
         repository: repositoryName, branch, path, yaml, run, signal, terminal, select,
-        ...(!context.terminalSetup && { readStatus: (abort: AbortSignal) => createAutomationStatusReader({
+        ...(context.terminalSetup ? (context.terminalSetup.readDelivery && { readDelivery: context.terminalSetup.readDelivery }) : { readStatus: (abort: AbortSignal) => createAutomationStatusReader({
           apiUrl: configuration.apiUrl, organizationId: context.organization!.id, environment: configuration.environment,
           getBearerToken: () => context.core.getAccessToken(),
         })(plan, connectionId, undefined, abort) }),
@@ -376,7 +393,7 @@ export async function githubAutomationSetup(
       return 1;
     }
     if (message === 'github_pairing_pending') {
-      terminal.writeError('Pairing is still in progress. Rerun the same setup command to resume; no new connection or job is needed.');
+      terminal.writeError(context.terminalSetup ? 'Pairing pending. Copy a new command from the widget to resume.' : 'Pairing is still in progress. Rerun the same setup command to resume; no new connection or job is needed.');
       return 1;
     }
     terminal.writeError(MESSAGES[message] ?? message);
@@ -427,7 +444,7 @@ export async function githubAutomationCreate(
       throw new Error('GitHub repository identity could not be verified.');
     const name = repo.full_name;
     if (terminal.interactive && dependencies.choose) {
-      const target = await chooseWorkflow(run, promptSelect, terminal, name, dependencies.choose.fields);
+      const target = await chooseWorkflow(run, promptSelect, terminal, name, dependencies.choose.fields, undefined, requiresSeparateWorkflow(configuration));
       dependencies.choose.onTarget(target);
       if (!target) return 0;
       environment = target.environment;

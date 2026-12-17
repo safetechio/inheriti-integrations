@@ -86,6 +86,7 @@ it('offers more time without dispatching a second run', async () => {
   run.mockResolvedValueOnce(job('completed', 'success'));
   await check();
   expect(select).toHaveBeenCalledOnce();
+  expect(select.mock.calls[0]![1][0]).toMatchObject({ value: 'watch', label: 'Keep watching (Recommended)' });
   expect(run.mock.calls.filter(([args]) => args.includes('POST'))).toHaveLength(1);
   expect(terminal.write).toHaveBeenCalledWith(expect.stringContaining('delivery verified'));
 });
@@ -141,7 +142,34 @@ it('keeps authentication and key release distinct and stops prompting on failure
     .mockResolvedValueOnce(job('in_progress')).mockResolvedValueOnce(job('completed', 'failure'));
   await check();
   const frames = region.update.mock.calls.map(([frame]) => frame.replaceAll('\n', ' '));
-  expect(frames.join(' ')).toMatch(/Check your authentication request.*moderator approval.*SafeKey Mobile.*organisation key request/);
-  expect(terminal.write.mock.calls.flat().join(' ')).not.toContain('Check your authentication request');
+  expect(frames.join(' ')).toMatch(/SafeKey Mobile · Review the authentication request.*moderator approval.*SafeKey Mobile.*organisation key request/);
+  expect(terminal.write.mock.calls.flat().join(' ')).not.toContain('SafeKey Mobile · Review the authentication request');
   expect(region.close).toHaveBeenCalledOnce();
+});
+
+it('follows only the current signed partner run and returns to the widget after success', async () => {
+  const readDelivery = vi.fn().mockResolvedValueOnce('CONFIRM_AUTHENTICATION')
+    .mockResolvedValueOnce('RELEASE_ORGANISATION_KEY').mockResolvedValueOnce('untrusted phase');
+  const { check, run, terminal } = fixture({ readDelivery });
+  run.mockResolvedValueOnce(source).mockResolvedValueOnce(dispatched)
+    .mockResolvedValueOnce(job('in_progress')).mockResolvedValueOnce(job('in_progress'))
+    .mockResolvedValueOnce(job('in_progress')).mockResolvedValueOnce(job('completed', 'success'));
+  await check();
+  expect(readDelivery.mock.calls).toEqual([['123/1'], ['123/1'], ['123/1']]);
+  const output = terminal.write.mock.calls.flat().join(' ');
+  expect(output).toMatch(/authentication request.*organisation key request.*Return to the widget/);
+  expect(output).not.toContain('untrusted phase');
+});
+
+it('keeps watching GitHub after the signed session expires without retrying the secret request', async () => {
+  const readDelivery = vi.fn().mockRejectedValue(new Error('expired'));
+  const { check, run, terminal } = fixture({ readDelivery });
+  run.mockResolvedValueOnce(source).mockResolvedValueOnce(dispatched)
+    .mockResolvedValueOnce(job('in_progress')).mockResolvedValueOnce(job('in_progress'))
+    .mockResolvedValueOnce(job('completed', 'failure'));
+  await check();
+  expect(readDelivery).toHaveBeenCalledOnce();
+  expect(run.mock.calls.filter(([args]) => args.includes('POST'))).toHaveLength(1);
+  expect(terminal.write.mock.calls.flat().join(' ')).toContain('Live approval status unavailable');
+  expect(terminal.writeError).toHaveBeenCalledWith(expect.stringContaining('failed'));
 });

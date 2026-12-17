@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { chooseWorkflow, compatibility, integrate } from '../src/commands/github-workflow-choice.js';
-import { openPullRequest, reviewedPatch, showDiff } from '../src/commands/github-workflow-review.js';
+import { openPullRequest, reviewChange, reviewedPatch, showDiff } from '../src/commands/github-workflow-review.js';
 
 const source = `name: Deploy
 on: workflow_dispatch
@@ -77,6 +77,8 @@ it('suggests matching credentials and returns a reviewed snapshot without writes
   const select = vi.fn().mockResolvedValueOnce(target.file).mockResolvedValueOnce('deploy').mockResolvedValueOnce('0').mockResolvedValueOnce('use');
   expect(await chooseWorkflow(run, select, terminal, 'a/b', fields)).toEqual({ ...target, source });
   expect(select.mock.calls[0]![1][0].description).toMatch(/Matching/);
+  expect(select.mock.calls.map(([, choices]) => choices[0].value)).toEqual([target.file, 'deploy', '0', 'use']);
+  for (const [, choices] of select.mock.calls) expect(choices[0].label).toContain('(Recommended)');
   expect(run).toHaveBeenCalledTimes(2);
 });
 it('writes the reviewed blob only on a separate branch and opens a PR against the default branch', async () => {
@@ -94,6 +96,8 @@ it('keeps occupied workflow names and selects an unused dedicated path', async (
   });
   const select = vi.fn().mockResolvedValueOnce('new').mockResolvedValueOnce('register');
   expect(await chooseWorkflow(run, select, terminal, 'a/b', fields)).toEqual({ file: 'inheriti-2.yml', environment: 'inheriti' });
+  expect(select.mock.calls.map(([, choices]) => choices[0].value)).toEqual(['new', 'register']);
+  for (const [, choices] of select.mock.calls) expect(choices[0].label).toContain('(Recommended)');
 });
 
 it('keeps agent handoff read only and never prints the original command', async () => {
@@ -146,4 +150,51 @@ it('keeps the manual guide separate and does not copy on cancel', async () => {
     expect(write).not.toHaveBeenCalled();
     expect(out.write.mock.calls.flat().join(' ')).toContain('1. Confirm the consuming step');
   } finally { write.mockRestore(); }
+});
+
+it('does not recommend one of two matching workflows', async () => {
+  const run = vi.fn().mockResolvedValueOnce(['a.yml', 'b.yml'].map(name => ({ name, type: 'file' })))
+    .mockResolvedValue({ content: Buffer.from(source).toString('base64'), encoding: 'base64' });
+  const select = vi.fn().mockResolvedValueOnce('cancel');
+  await chooseWorkflow(run, select, terminal, 'a/b', fields);
+  expect(JSON.stringify(select.mock.calls[0]![1])).not.toContain('(Recommended)');
+});
+
+it('highlights the matching job and step without changing their IDs and falls back to manual review', async () => {
+  const yaml = source.replace('jobs:', 'jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps: [{run: npm ci}]')
+    .replace('      - name: Check staging', '      - run: npm ci\n      - name: Check staging');
+  const select = vi.fn().mockResolvedValueOnce('deploy').mockResolvedValueOnce('1').mockResolvedValueOnce(undefined);
+  await chooseWorkflow(vi.fn(), select, terminal, 'a/b', fields, { file: target.file, source: yaml });
+  expect(select.mock.calls.map(([, choices]) => choices[0].value)).toEqual(['deploy', '1', 'manual']);
+  for (const [, choices] of select.mock.calls) expect(choices[0].label).toContain('(Recommended)');
+});
+
+it('prefers a compatible workflow over a partial match and avoids recommending edits for separate builds', async () => {
+  const run = vi.fn(async (args: string[]) => args[1]!.endsWith('workflows')
+    ? ['push.yml', 'deploy.yml'].map(name => ({ name, type: 'file' }))
+    : { content: Buffer.from(args[1]!.endsWith('push.yml') ? source.replace('workflow_dispatch', 'push') : source).toString('base64'), encoding: 'base64' });
+  const select = vi.fn().mockResolvedValue('cancel');
+  await chooseWorkflow(run, select, terminal, 'a/b', fields);
+  expect(select.mock.calls[0]![1][0].label).toBe('deploy.yml (Recommended)');
+  await chooseWorkflow(run, select, terminal, 'a/b', fields, undefined, true);
+  expect(select.mock.calls[1]![1][0].value).toBe('new');
+});
+
+it('opens a redacted diff only on demand and returns to the decision without writing', async () => {
+  const select = vi.fn().mockResolvedValueOnce('diff').mockResolvedValueOnce('cancel');
+  const write = vi.fn();
+  expect(await reviewChange({ repository: 'a/b', branch: 'main', path: 'test.yml', original: undefined,
+    yaml: source, sha: undefined }, select, { ...terminal, write }, true, '')).toBe('cancel');
+  expect(select).toHaveBeenCalledTimes(2);
+  expect(write.mock.calls.flat().join(' ')).toContain('Changes to test.yml');
+  expect(write.mock.calls.flat().join(' ')).not.toContain('./deploy.sh');
+});
+
+it('offers an explicitly reviewed compatible step even when its file is named inheriti.yml', async () => {
+  const run = vi.fn().mockResolvedValueOnce([{ name: 'inheriti.yml', type: 'file' }]).mockResolvedValueOnce({
+    encoding: 'base64', content: Buffer.from(source).toString('base64'),
+  });
+  const select = vi.fn().mockResolvedValueOnce('inheriti.yml').mockResolvedValueOnce('deploy').mockResolvedValueOnce('0').mockResolvedValueOnce('use');
+  expect(await chooseWorkflow(run, select, terminal, 'a/b', fields)).toEqual({ ...target, file: 'inheriti.yml', source });
+  expect(select.mock.calls[0]![1][0].label).toBe('inheriti.yml (Recommended)');
 });

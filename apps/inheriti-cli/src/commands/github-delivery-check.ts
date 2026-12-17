@@ -7,6 +7,7 @@ import type { GithubCommand } from './github-workflow-choice.js';
 
 type Check = {
   select?: typeof promptSelect;
+  readDelivery?: (runReference: string) => Promise<string | null>;
   readStatus?: (signal: AbortSignal) => Promise<AutomationStatusSnapshot>;
   repository: string; branch: string; path: string; yaml: string; run: GithubCommand;
   terminal: Terminal; signal: AbortSignal; wait?: (ms: number) => Promise<void>;
@@ -15,15 +16,18 @@ type Check = {
 function revealProgress(item: AutomationStatusSnapshot['executions']['items'][number], watching: boolean) {
   if (!watching) return `Business · ${item.stage.toLowerCase().replaceAll('_', ' ')}`;
   if (item.status !== 'IN_PROGRESS') return `Business · ${item.status}`;
-  switch (item.nextAction?.code) {
-    case 'RELEASE_ORGANISATION_KEY':
-      if (item.relayId) return 'SafeKey Mobile · Review the organisation key request';
-      break;
-    case 'CONFIRM_AUTHENTICATION': return 'Member authentication · Check your authentication request';
-    case 'APPROVE_MODERATION': return 'Waiting for moderator approval · No action needed here';
-    case 'RELEASE_CUSTODIAN_SHARE': return 'Waiting for the custodian to release the plan share';
-  }
-  switch (item.stage) {
+  const action = item.nextAction?.code;
+  if (action === 'RELEASE_CUSTODIAN_SHARE') return 'Waiting for the custodian to release the plan share';
+  if (action === 'CONFIRM_AUTHENTICATION' || action === 'APPROVE_MODERATION'
+    || (item.relayId && action === 'RELEASE_ORGANISATION_KEY')) return phaseLabel(action);
+  return phaseLabel(item.stage) ?? (item.revealId ? 'Reveal registered · Stage unknown' : 'Business · Stage unknown');
+}
+
+function phaseLabel(phase: string | null) {
+  switch (phase) {
+    case 'CONFIRM_AUTHENTICATION': return 'SafeKey Mobile · Review the authentication request';
+    case 'APPROVE_MODERATION': return 'Waiting for moderator approval';
+    case 'RELEASE_ORGANISATION_KEY': return 'SafeKey Mobile · Review the organisation key request for this run';
     case 'STARTING': return 'Opening the plan…';
     case 'WAITING_FOR_DMS': return 'Waiting for the dead man’s switch';
     case 'WAITING_FOR_PARTICIPANTS': return 'Waiting for plan participants';
@@ -36,11 +40,10 @@ function revealProgress(item: AutomationStatusSnapshot['executions']['items'][nu
     case 'ACTIONS_OPEN': return 'Plan open · Waiting for the protected command';
     case 'RECONCILIATION_REQUIRED': return 'Review the reveal in Business before retrying';
   }
-  if (item.stage === 'UNKNOWN') return item.revealId ? 'Reveal registered · Stage unknown' : 'Business · Stage unknown';
-  return `Business · ${item.stage.toLowerCase().replaceAll('_', ' ')}`;
 }
 
-export async function checkGithubDelivery({ repository, branch, path, yaml, run, terminal, signal, wait, readStatus, select = promptSelect }: Check) {
+export async function checkGithubDelivery({ repository, branch, path, yaml, run, terminal, signal, wait, readStatus, readDelivery, select = promptSelect }: Check) {
+  const partner = !!readDelivery;
   const api = async (endpoint: string, body?: object) => {
     signal.throwIfAborted();
     const response = await run(['api', `repos/${repository}/${endpoint}`, '-H', 'X-GitHub-Api-Version:2026-03-10',
@@ -59,7 +62,7 @@ export async function checkGithubDelivery({ repository, branch, path, yaml, run,
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new Error('Missing GitHub run ID');
   terminal.write(`Delivery check  https://github.com/${repository}/actions/runs/${id}`);
   if (terminal.interactive) terminal.write('Ctrl+C stops watching. The GitHub run continues.');
-  if (!readStatus) terminal.write('Only GitHub progress is available. Check Business for pending approvals.');
+  if (!readStatus && !readDelivery) terminal.write('Only GitHub progress is available. Check Business for pending approvals.');
   const started = Date.now();
   const pending = 'Waiting for GitHub Actions…';
   let presenter = createGithubSetupPresenter(terminal, repository, pending);
@@ -77,13 +80,25 @@ export async function checkGithubDelivery({ repository, branch, path, yaml, run,
       if (!Array.isArray(jobs)) throw new Error('Invalid GitHub jobs');
       const job = jobs.find(item => item?.name === 'use-secret');
       if (job?.status === 'completed' && job.conclusion === 'success') {
-        const success = 'Secret delivery verified in GitHub Actions.';
+        const success = partner ? 'Secret delivery verified. Return to the widget.' : 'Secret delivery verified in GitHub Actions.';
         if (presenter) presenter.progress(success, true);
         else terminal.write(`✓ ${success}`);
         return;
       }
       let business: string | undefined;
       let earlierRun: string | undefined;
+      if (readDelivery && job?.status === 'in_progress' && Number.isSafeInteger(job.run_attempt)) {
+        try {
+          business = phaseLabel(await readDelivery(`${id}/${job.run_attempt}`));
+        } catch {
+          signal.throwIfAborted();
+          // A failed signed request ends the terminal session. Keep watching the original GitHub run.
+          readDelivery = undefined;
+          presenter?.close();
+          terminal.write('Live approval status unavailable. Check Business for pending requests.');
+          presenter = createGithubSetupPresenter(terminal, repository, pending);
+        }
+      }
       if (readStatus && (job?.status === 'in_progress' || job?.status === 'completed') && Number.isSafeInteger(job.run_attempt)) {
         const snapshot = await readStatus(AbortSignal.any([signal, AbortSignal.timeout(4000)])).catch(() => undefined);
         signal.throwIfAborted();
@@ -129,7 +144,7 @@ export async function checkGithubDelivery({ repository, branch, path, yaml, run,
       presenter?.close();
       const seconds = Math.floor((Date.now() - started) / 1000);
       if (!terminal.interactive || await select(`Delivery pending after ${seconds}s · GitHub run #${id}`, [
-        { value: 'watch', label: 'Keep watching', description: 'Follow this run without starting another' },
+        { value: 'watch', label: 'Keep watching (Recommended)', description: 'Follow this run without starting another' },
         { value: 'stop', label: 'Stop watching', description: 'Leave the run active on GitHub' },
       ], signal) !== 'watch') {
         terminal.write('Delivery is still unconfirmed. Follow the GitHub run above. Plan access remains active.');
