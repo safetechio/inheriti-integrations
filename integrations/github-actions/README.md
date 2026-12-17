@@ -5,11 +5,8 @@ must grant `id-token: write`, use the GitHub environment bound to its Business c
 provide the connection ID and exact audience returned during setup. Keep the workflow protected
 so a human can approve the reveal in SafeKey Mobile when the plan requires it.
 
-There is no published, verified Action+CLI version pair yet. The current CLI `latest` npm tag is
-not a compatible release to assume here. A customer workflow must be generated from a tested
-pair after publication; copying a commit from this repository or using `@main` is not a release
-process. Until then, use the [CLI automation setup guide](../../apps/inheriti-cli/docs/automation-setup.md)
-for connection configuration and the isolated E2E harness for provider tests.
+Use the [CLI automation setup guide](../../apps/inheriti-cli/docs/automation-setup.md)
+to configure the connection. Choose the release manifest for the Business environment below.
 
 The command runs in one process. Values are not written to `GITHUB_ENV`; only the child process sees
 the mapped environment variables. Pin both the Action commit and `cli-version` in production.
@@ -25,21 +22,20 @@ because child logs may expose credentials. Suppression preserves command failure
 recipient retention. Pin the tested Action revision and exact CLI version together when that pair
 is published. See the [delivery policy](../README.md#delivery-and-retention).
 
-## Verified setup version
+## CLI release manifests
 
-Business dev reads `integrations/github-actions/verified-dev-release.json` from this
-repository's `main` branch to generate the plan's copyable workflow. Publish that file only
-after an end-to-end run uses the **published dev npm CLI package** with the exact Action commit,
-deployed Business dev API, and normal SafeKey Mobile reveal. Stable deployments use the separate
-`verified-release.json` file. The dev manifest format is:
+Business API reads the corresponding file from the public `main` branch when generating workflows.
 
-```json
-{
-  "actionRepository": "safetechio/inheriti-integrations",
-  "actionRef": "<40-character tested commit SHA>",
-  "cliVersion": "<published x.y.z-dev.N CLI version>"
-}
-```
+| Environment | Manifest | npm version |
+| --- | --- | --- |
+| DEV | [verified-dev-release.json](verified-dev-release.json) | `x.y.z-dev.N` |
+| STG | [verified-stg-release.json](verified-stg-release.json) | `x.y.z-stg.N` |
+| PROD | [verified-release.json](verified-release.json) | `x.y.z` |
 
-The dev file does not exist yet. Until the release gate passes, Business leaves workflow
-copying unavailable instead of suggesting `@main`, npm `latest`, or a test-only package.
+After every npm publication, set `cliVersion` in the published environment's manifest to the
+exact published version. Keep `actionRef` pinned to the full 40-character Action commit SHA.
+Reuse the existing SHA when the Action is unchanged. Never use a moving branch or npm tag.
+
+Synchronize that file to `dev` and verify the public raw file on `main` returns HTTP 200
+with the expected repository, SHA and version. Provider E2E and SafeKey Mobile tests are
+optional release checks. Report their results separately. Plan approval policies still apply at runtime.
