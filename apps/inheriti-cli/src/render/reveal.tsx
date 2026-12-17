@@ -20,11 +20,12 @@ export function createRevealPresenter(
   const region = terminal.createLiveRegion?.();
   if (!region) return undefined;
   let current: RevealProgress = { phase: 'STARTING' };
+  const started = Date.now();
   let tick = 0;
   let completed: string | undefined;
   let deviceMessage: string | undefined;
   const draw = () => region.update(renderFrame(
-    <RevealCard progress={current} moderatorNames={moderators} spinner={SPINNER[tick % SPINNER.length]!} keyOwner={keyOwner} {...(deviceMessage === undefined ? {} : { deviceMessage })} {...(completed === undefined ? {} : { completed })} />,
+    <RevealCard width={Math.min(72, terminal.columns)} elapsed={Math.floor((Date.now() - started) / 1000)} progress={current} moderatorNames={moderators} spinner={SPINNER[tick % SPINNER.length]!} keyOwner={keyOwner} {...(deviceMessage === undefined ? {} : { deviceMessage })} {...(completed === undefined ? {} : { completed })} />,
     terminal.columns,
   ));
   const timer = setInterval(() => { tick += 1; draw(); }, 90);
@@ -38,7 +39,9 @@ export function createRevealPresenter(
   };
 }
 
-function RevealCard({ progress, moderatorNames, spinner, keyOwner, deviceMessage, completed }: {
+function RevealCard({ width, elapsed, progress, moderatorNames, spinner, keyOwner, deviceMessage, completed }: {
+  width: number;
+  elapsed: number;
   progress: RevealProgress;
   moderatorNames: ReadonlyMap<string, string>;
   spinner: string;
@@ -56,8 +59,8 @@ function RevealCard({ progress, moderatorNames, spinner, keyOwner, deviceMessage
   const approved = session?.approvedModerators ?? moderatorStates.filter((one) => one.status === 'APPROVED').length;
   const required = session?.requiredModerators;
   const countdown = revealGateCountdown(progress);
-  return <Box borderStyle="round" borderColor={completed ? 'green' : 'cyan'} paddingX={1} flexDirection="column" width={Math.min(72, Math.max(36, 120))}>
-    <Text bold color={completed ? 'green' : 'cyan'}>{completed ? '✓ Reveal complete' : `${spinner} Revealing your plan`}</Text>
+  return <Box borderStyle="round" borderColor={completed ? 'green' : 'cyan'} paddingX={1} flexDirection="column" width={width}>
+    <Text bold color={completed ? 'green' : 'cyan'}>{completed ? '✓ Reveal complete' : `${spinner} Revealing your plan (${elapsed}s)`}</Text>
     <Text>{completed ?? deviceMessage ?? title(progress.phase, keyOwner)}</Text>
     {!completed && countdown && <Text color="yellow">{`Time remaining  ${countdown}`}</Text>}
     {progress.phase === 'WAITING_FOR_MODERATION' && <Box marginTop={1} flexDirection="column">
@@ -66,7 +69,7 @@ function RevealCard({ progress, moderatorNames, spinner, keyOwner, deviceMessage
         {`${statusIcon(moderator.status)} ${moderator.name}  ${moderator.status.toLowerCase()}`}
       </Text>)}
     </Box>}
-    <Text dimColor>Ctrl+C to cancel</Text>
+    {!completed && <Text dimColor>Ctrl+C to cancel</Text>}
   </Box>;
 }
 

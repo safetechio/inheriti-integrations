@@ -100,7 +100,23 @@ export async function withAutomationSecrets<T>(
       return bearer;
     };
     const { createNodeAutomationRevealClient } = await import('@safetech/inheriti-elements-core/node-base');
-    const clientOptions = { apiUrl: automationApiUrl, getBearerToken, transport };
+    // Track only failed SDK operations. Never retain URLs, headers or response bodies.
+    let failure: { status: number; operation: string } | undefined;
+    const observed: Transport = async (input, init) => {
+      const response = await transport(input, init);
+      if (!response.ok && !failure) {
+        const path = new URL(input instanceof Request ? input.url : String(input), automationApiUrl).pathname;
+        const operation = path === '/automation/reveals' ? 'start'
+          : path.includes('/reveals/by-key/') ? 'lookup'
+          : path.endsWith('/material/key-reference') ? 'key'
+          : path.includes('/master-key/relay-sessions') ? 'relay'
+          : /^\/automation\/reveals\/[^/]+$/.test(path) && init?.method === 'GET' ? 'status'
+          : undefined;
+        if (operation) failure = { status: response.status, operation };
+      }
+      return response;
+    };
+    const clientOptions = { apiUrl: automationApiUrl, getBearerToken, transport: observed };
     const client = createNodeAutomationRevealClient(clientOptions);
     const context: SecretRevealContext = {
       keyOwner: 'Organisation',
@@ -142,7 +158,12 @@ export async function withAutomationSecrets<T>(
             && (!('supportsOperationContext' in revealClient) || revealClient.supportsOperationContext !== true)) {
             throw new Error('automation_context_sdk_update_required');
           }
-          const reveal = await revealClient.openReveal(planId, options);
+          failure = undefined;
+          const reveal = await revealClient.openReveal(planId, options).catch((error: unknown) => {
+            if (failure && error instanceof Error && 'status' in error && error.status === failure.status && Object.isExtensible(error))
+              Object.assign(error, { automationOperation: failure.operation });
+            throw error;
+          });
           const result = await workReveal(reveal).catch(async (error: unknown) => {
             await reveal.close(options.signal?.aborted ? 'CANCELED' : 'ERROR');
             throw error;

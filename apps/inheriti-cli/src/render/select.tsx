@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Box, Text, render, useInput } from 'ink';
 import type { Candidate } from '../completion/candidates.js';
 import { requestCliCancel } from '../cancellation.js';
@@ -51,14 +51,18 @@ function Select({ title, candidates, details, onChoose, onCancel, onInterrupt }:
       <Text bold color="cyan">{title}</Text>
       {details && expanded ? <Text>{details}</Text> : null}
       {query ? <Text>Filter: {query}</Text> : null}
-      {matches.length === 0 ? <Text dimColor>Nothing matches.</Text> : window.map((candidate) => {
+      {matches.length === 0 ? <Text dimColor>Nothing matches.</Text> : window.map((candidate, index) => {
         const selected = candidate === matches[active];
         return (
-          <Text key={candidate.value} {...(selected ? { color: 'black', backgroundColor: 'cyan', bold: true } : {})}>
-          {selected ? '❯ ' : '  '}
-          {candidate.label ? <><Text bold>{candidate.label}</Text>{candidate.description ? ` — ${candidate.description}` : null}</>
-            : <>{candidate.description ? `${candidate.description}  ` : ''}<Text dimColor={!selected}>{candidate.value}</Text></>}
-          </Text>
+          <Fragment key={candidate.value}>
+            {candidate.section && candidate.section !== window[index - 1]?.section
+              ? <Text bold color="cyan">{candidate.section}</Text> : null}
+            <Text {...(selected ? { color: 'black', backgroundColor: 'cyan', bold: true } : {})}>
+              {selected ? '❯ ' : '  '}
+              {candidate.label ? <><Text bold>{candidate.label}</Text>{candidate.description ? ` — ${candidate.description}` : null}</>
+                : <>{candidate.description ? `${candidate.description}  ` : ''}<Text dimColor={!selected}>{candidate.value}</Text></>}
+            </Text>
+          </Fragment>
         );
       })}
       <Text color="cyan">↑↓ Move · Enter Select{details ? ` · Tab ${expanded ? 'Hide details' : 'Details'}` : ' · Type to filter'} · Esc Cancel</Text>

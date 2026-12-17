@@ -2,13 +2,13 @@ import type { Terminal } from '../output.js';
 
 const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const;
 
-export function createGithubSetupPresenter(terminal: Terminal, repository: string):
+export function createGithubSetupPresenter(terminal: Terminal, repository: string, initial = 'Preparing GitHub setup…'):
   { progress(message: string, verified?: boolean): void; run(runId: number): void; close(): void } | undefined {
   if (!terminal.interactive || !terminal.stdoutIsTTY) return undefined;
   const region = terminal.createLiveRegion?.();
   if (!region) return undefined;
   const startedAt = Date.now();
-  let message = 'Preparing GitHub setup…';
+  let message = initial;
   let runId: number | undefined;
   let tick = 0;
   let closed = false;
@@ -16,7 +16,13 @@ export function createGithubSetupPresenter(terminal: Terminal, repository: strin
   const draw = (verified = false) => {
     const status = `${verified ? '✓' : SPINNER[tick % SPINNER.length]} ${message} (${Math.floor((Date.now() - startedAt) / 1000)}s)`;
     const run = link().length < terminal.columns ? link() : `GitHub run #${runId}`;
-    region.update(status.slice(0, terminal.columns) + (runId === undefined ? '' : `\n${run}`));
+    const lines = [''];
+    for (const word of status.split(' ')) {
+      const line = lines.at(-1)!;
+      if (line && line.length + 1 + word.length >= terminal.columns) lines.push(word);
+      else lines[lines.length - 1] = line ? `${line} ${word}` : word;
+    }
+    region.update(lines.join('\n') + (runId === undefined ? '' : `\n${run}`));
   };
   const timer = setInterval(() => { tick += 1; draw(); }, 120);
   timer.unref();

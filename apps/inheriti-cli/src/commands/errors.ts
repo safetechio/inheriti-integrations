@@ -19,7 +19,17 @@ export function automationExitCode(error: unknown, portable: boolean): number {
 }
 
 export function messageFor(error: unknown, business = false, automationCommand?: string): string {
-  return withHttpDiagnostic(operatorMessageFor(error, business, automationCommand), error);
+  const message = withHttpDiagnostic(operatorMessageFor(error, business, automationCommand), error);
+  const operation = (error as { automationOperation?: unknown })?.automationOperation;
+  const stages = {
+    start: 'Starting the reveal',
+    lookup: 'Reading the newly created reveal',
+    status: 'Checking reveal authorization',
+    key: 'Checking the plan key reference',
+    relay: 'Requesting the organisation key',
+  };
+  return typeof operation === 'string' && Object.hasOwn(stages, operation)
+    ? `Inheriti®  ·  ${stages[operation as keyof typeof stages]} failed.\n${message}` : message;
 }
 
 function httpStatusFor(error: unknown): number | undefined {
@@ -184,6 +194,7 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   automation_job_denied: 'Business did not authorize the workload. Check the runner identity and active connection in Business before restarting.',
   automation_job_response_invalid: 'Business returned an invalid workload session. Check the service status before restarting.',
   automation_job_unreachable: 'Cannot reach Business. Check the runner network and retry startup. No cached secret was used.',
+  merge_process_already_active: 'A reveal is already active for this plan. Review it in Inheriti® Business and wait for it to finish or expire before retrying.',
   automation_reveal_denied: 'Business did not release the secret. Review plan access and required approvals before restarting.',
   automation_portable_key_missing: 'Runner signing key unavailable. Restore the original key and its restricted mount or approve a replacement in Business.',
   automation_portable_key_permissions_invalid: 'Use a private key file owned by the service user with mode 600 and no extra links.',

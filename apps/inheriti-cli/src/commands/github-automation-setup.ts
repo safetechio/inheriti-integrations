@@ -5,7 +5,7 @@ import { CLI_COMMAND } from '../install-identity.js';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
-import { createAutomationSetupOperations, githubAutomationWorkflowLocation, githubAutomationDevWorkflow, isManagedGithubDevWorkflow, githubDevArtifactSecretName, isGithubAutomationSelector, resolveAutomationFieldMappings } from '@safetech/inheriti-elements-core/node-base';
+import { createAutomationStatusReader, createAutomationSetupOperations, githubAutomationWorkflowLocation, githubAutomationDevWorkflow, isManagedGithubDevWorkflow, githubDevArtifactSecretName, isGithubAutomationSelector, resolveAutomationFieldMappings } from '@safetech/inheriti-elements-core/node-base';
 import type { AutomationConnection, AutomationSetupOperations } from '@safetech/inheriti-elements-core/node-base';
 import { BUILD_DEPLOYMENT, type CliConfiguration } from '../configuration.js';
 import type { CliContext } from '../session.js';
@@ -354,7 +354,11 @@ export async function githubAutomationSetup(
     }
     if (interactive && yaml === generated) {
       dependencies.onDeliveryCheck?.(signal => checkGithubDelivery({
-        repository: repositoryName, branch, path, yaml, run, signal, terminal,
+        repository: repositoryName, branch, path, yaml, run, signal, terminal, select,
+        ...(!context.terminalSetup && { readStatus: (abort: AbortSignal) => createAutomationStatusReader({
+          apiUrl: configuration.apiUrl, organizationId: context.organization!.id, environment: configuration.environment,
+          getBearerToken: () => context.core.getAccessToken(),
+        })(plan, connectionId, undefined, abort) }),
         ...(dependencies.wait && { wait: dependencies.wait }),
       }));
     }

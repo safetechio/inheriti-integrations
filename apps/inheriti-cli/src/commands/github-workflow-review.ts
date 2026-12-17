@@ -91,13 +91,34 @@ export async function openPullRequest(change: Change, run: GithubCommand, termin
 
 export async function reviewChange(change: Change, select: typeof promptSelect, terminal: Terminal, allowPr: boolean, details: string) {
   await showDiff(change, terminal);
-  terminal.write('Pushing a branch or opening a pull request can trigger other workflows. Check repository rules before proceeding.');
-  return select('How should the reviewed changes be applied?', [
-    { value: 'cancel', label: 'Stop without writing' },
-    ...(allowPr ? [{ value: 'pr', label: 'Create a pull request', description: 'Recommended for team review' }] : []),
-    { value: 'local', label: 'Save in the current checkout', description: 'No commit or push' },
-    { value: 'direct', label: `Commit to ${change.branch} and continue verification` },
-    { value: 'agent', label: 'Prepare instructions for an AI agent' },
-    { value: 'manual', label: 'Show developer instructions' },
-  ], undefined, details);
+  const { branch, repository, path } = change;
+  const publish = 'Publish to GitHub';
+  const offline = 'Work locally';
+  const guide = 'Continue without writing';
+  const choices = [
+    ...(allowPr ? [{ value: 'pr', section: publish, label: 'Create a pull request (Recommended)',
+      description: `Review before merging` }] : []),
+    { value: 'direct', section: publish,
+      label: allowPr ? `Commit directly to ${branch}` : `Initialize ${branch} (Recommended)`,
+      description: allowPr ? 'Skip review and continue setup' : 'First commit in this empty repository' },
+    { value: 'local', section: offline, label: 'Save locally', description: 'Write the file in this checkout' },
+    { value: 'manual', section: guide, label: 'Show developer checklist' },
+    { value: 'agent', section: guide, label: 'Prepare a task for an AI agent' },
+    { value: 'cancel', section: guide, label: 'Exit setup' },
+  ];
+  while (true) {
+    const action = await select('Inheriti®  ·  GitHub Actions\nHow do you want to apply this workflow?', choices, undefined, details);
+    if (action !== 'pr' && action !== 'direct') return action;
+    const pr = action === 'pr';
+    const confirm = await select([
+      `Inheriti®  ·  ${repository}  /  ${branch}`, path,
+      pr ? `Push a new branch and open a pull request against ${branch}?` : `Write directly to ${branch} and continue setup?`,
+      pr ? 'Resume setup after merging the pull request.' : 'This publishes the workflow without a pull request.',
+      'Publishing can trigger other workflows.',
+    ].join('\n'), [
+      { value: 'back', label: 'Back to options' },
+      { value: 'confirm', label: pr ? 'Create pull request' : `Commit to ${branch} and continue` },
+    ]);
+    if (confirm !== 'back') return confirm === 'confirm' ? action : 'cancel';
+  }
 }

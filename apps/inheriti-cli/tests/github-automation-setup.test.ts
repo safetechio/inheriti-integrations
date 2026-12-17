@@ -199,7 +199,7 @@ describe('GitHub workflow setup', () => {
     const choices = [id, 'account.password', id, 'no'];
     const select = vi.fn(async (_title: string) => choices.shift());
     expect(await githubAutomationSetup(f.context, f.configuration, f.terminal, [], { run: f.run, operations: f.operations, select, text: async () => '' })).toBe(0);
-    expect(select.mock.calls.map(call => call[0])).toEqual(['Which protected plan?', 'Which plan field?', 'Which GitHub connection?', 'How should the reviewed changes be applied?']);
+    expect(select.mock.calls.map(call => call[0])).toEqual(['Which protected plan?', 'Which plan field?', 'Which GitHub connection?', 'Inheriti®  ·  GitHub Actions\nHow do you want to apply this workflow?']);
     expect(f.writes).toEqual([]);
   });
   it('does not prompt again for supplied inputs', async () => {
@@ -208,7 +208,7 @@ describe('GitHub workflow setup', () => {
     const select = vi.fn(async (_title: string) => 'no');
     expect(await githubAutomationSetup(f.context, f.configuration, f.terminal, setupArgs, { run: f.run, operations: f.operations, select })).toBe(0);
     expect(select).toHaveBeenCalledOnce();
-    expect(select.mock.calls[0]?.[0]).toBe('How should the reviewed changes be applied?');
+    expect(select.mock.calls[0]?.[0]).toBe('Inheriti®  ·  GitHub Actions\nHow do you want to apply this workflow?');
   });
   it.each([{ ghMissing: true, message: 'gh_cli_required' }, { authFails: true, message: 'gh_authentication_required' }])
   ('fails before mutation when GitHub CLI preflight fails', async ({ ghMissing, authFails, message }) => {
@@ -395,7 +395,7 @@ describe('interactive GitHub workflow permission', () => {
 it('shows the workflow decision without standalone instructions during guided setup', async () => {
   const f = fixture();
   f.terminal.interactive = true;
-  const select = vi.fn(async () => 'direct');
+  const select = vi.fn().mockResolvedValueOnce('direct').mockResolvedValueOnce('confirm');
   const onDeliveryCheck = vi.fn();
   const deps = { run: f.run, operations: f.operations, guided: true, select, onDeliveryCheck };
   expect(await githubAutomationCreate(f.context, f.configuration, f.terminal, ['--workflow', 'protected.yml', '--environment', 'production'], deps)).toBe(0);
@@ -431,5 +431,33 @@ it('can register a new dedicated target from normal setup and stop before writin
   expect(operations.createConnection).toHaveBeenCalledOnce();
   expect(f.writes).toEqual([]);
   expect(pairGithubWorkflow.mock.calls.length).toBe(baseline);
+  noGrants(f);
+});
+
+it.each([false, true])('recommends one publishing path and never publishes on Escape (empty=%s)', async empty => {
+  const f = fixture({ empty });
+  f.terminal.interactive = true;
+  const action = empty ? 'direct' : 'pr';
+  const select = vi.fn().mockResolvedValueOnce(action).mockResolvedValueOnce(undefined);
+  const baseline = pairGithubWorkflow.mock.calls.length;
+  expect(await githubAutomationSetup(f.context, f.configuration, f.terminal, setupArgs,
+    { run: f.run, operations: f.operations, select })).toBe(0);
+  const options = select.mock.calls[0]![1] as { value: string; label: string }[];
+  expect(options.map(o => o.value)).toEqual([...(empty ? [] : ['pr']), 'direct', 'local', 'manual', 'agent', 'cancel']);
+  expect(options.filter(o => o.label.includes('(Recommended)'))).toEqual([options[0]]);
+  expect(select.mock.calls[1]![1][0].value).toBe('back');
+  expect(f.writes).toEqual([]);
+  expect(pairGithubWorkflow.mock.calls.length).toBe(baseline);
+  noGrants(f);
+});
+
+it('returns from direct commit confirmation to the menu before writing', async () => {
+  const f = fixture();
+  f.terminal.interactive = true;
+  const select = vi.fn().mockResolvedValueOnce('direct').mockResolvedValueOnce('back').mockResolvedValueOnce('cancel');
+  expect(await githubAutomationSetup(f.context, f.configuration, f.terminal, setupArgs,
+    { run: f.run, operations: f.operations, select })).toBe(0);
+  expect(select.mock.calls[2]).toEqual(select.mock.calls[0]);
+  expect(f.writes).toEqual([]);
   noGrants(f);
 });
