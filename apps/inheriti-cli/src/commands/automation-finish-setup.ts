@@ -1,3 +1,4 @@
+import type { WorkflowTarget } from './github-workflow-choice.js';
 import { prepareRunnerDeployment } from './runner-deployment.js';
 import { hostname } from 'node:os';
 import { guidedDeployment, nextDeploymentStep } from './guided-deployment.js';
@@ -97,7 +98,8 @@ export async function automationFinishSetup(
     const { values, planName } = await planValues(context, setup);
     const deployment = await guidedDeployment(setup, terminal.interactive, signal, options['run-as-user'], command);
     if (!deployment || signal.aborted) return 0;
-    summarize(terminal, setup, workload, values, remote);
+    const guided = terminal.interactive && !options.details && !remote;
+    const github = setup.destination === 'github-actions';
     let responsible = setup.responsibleMemberType === 'SERVICE' ? 'SafeKey Agent' : 'Organisation member';
     if (setup.responsibleMemberId) {
       const members = await operations.listMembers().catch(() => []);
@@ -105,7 +107,18 @@ export async function automationFinishSetup(
       const name = [member?.firstName, member?.lastName].filter(Boolean).join(' ');
       if (name) responsible += ` (${name})`;
     }
-    terminal.write(`Organisation: ${context.organization!.name}. Plan: ${planName}. Responsible: ${responsible}.`);
+    const details = [
+      `Organisation  ${context.organization!.id}`, `Plan          ${setup.planId}`,
+      `Connection    ${setup.connectionId}`, `Responsible   ${setup.responsibleMemberId ?? setup.responsibleMemberType}`,
+      ...values.map(value => `${value.envName} ← ${value.selector}`),
+    ].join('\n');
+    if (guided) {
+      if (github) terminal.write(`\nInheriti®  ·  GitHub Actions`);
+      terminal.write(`\nReview setup  ·  ${setup.serviceName}  ·  ${configuration.deployment?.toUpperCase() ?? configuration.environment}`);
+      terminal.write(`Organisation  ${context.organization!.name}\nPlan          ${planName}\nResponsible   ${responsible}`);
+    }
+    summarize(terminal, setup, workload, values, remote, guided);
+    if (!guided) terminal.write(`Organisation: ${context.organization!.name}. Plan: ${planName}. Responsible: ${responsible}.`);
     if (options.details) terminal.write(`Organisation: ${context.organization!.id}. Plan: ${setup.planId}. Responsible: ${setup.responsibleMemberId ?? setup.responsibleMemberType}.`);
     if (!['github-actions', 'portable-runner'].includes(setup.destination) &&
         !deployment.includes('--apply') && !deployment.includes('--install'))
@@ -116,12 +129,12 @@ export async function automationFinishSetup(
     const compose = startup?.compose;
     if (!remote && terminal.interactive && await promptSelect(setup.destination === 'portable-runner'
       ? `Register this machine as the runner for ${setup.serviceName} in ${context.organization!.name}?`
-      : 'Finish this setup?', [
-      { value: 'yes', description: 'Yes, connect the workload and give it access to the plan' },
-      { value: 'no', description: 'No, stop here' },
-    ], signal) !== 'yes') return 0;
+      : github && guided ? 'Continue to GitHub setup?' : 'Finish this setup?', [
+      { value: 'yes', label: 'Continue', description: github && guided ? 'Connect GitHub and review the workflow' : 'Connect the workload and give it access to the plan' },
+      { value: 'no', label: 'Cancel', description: 'Stop here' },
+    ], signal, guided ? details : undefined) !== 'yes') return 0;
 
-    if (!options.details && terminal.interactive) {
+    if (terminal.interactive && !options.details) {
       const original = terminal;
       terminal = Object.create(original) as Terminal;
       terminal.write = line => {
@@ -129,7 +142,7 @@ export async function automationFinishSetup(
       };
     }
     const run = async (step: string, command: Promise<number>) => {
-      terminal.write(`\n${step}…`);
+      terminal.write(guided ? `  › ${step}…` : `\n${step}…`);
       if (await command !== 0) throw new StepFailed(step);
     };
     if (remote) {
@@ -138,6 +151,7 @@ export async function automationFinishSetup(
       terminal.write('Plan access active. Use the startup command shown on the target. Check first use in Business.');
       return 0;
     }
+    let verifyDelivery: ((signal: AbortSignal) => Promise<void>) | undefined;
     let runnerKeyPath: string | undefined;
     const connection = (await operations.listConnections()).find(item => item.id === setup.connectionId);
     if (connection && (connection.provider !== setup.provider || connection.environment !== configuration.environment ||
@@ -157,21 +171,28 @@ export async function automationFinishSetup(
       }
       runnerKeyPath = runner.identity.INHERITI_AUTOMATION_PRIVATE_KEY_FILE;
     } else if (setup.destination === 'github-actions') {
+      const presentation = { guided: terminal.interactive, details: !!options.details };
       const linked = connection?.trust.method === 'GITHUB_ACTIONS_OIDC' ? connection.trust.repositoryName : setup.repository;
       if (linked && setup.repository && linked.toLowerCase() !== setup.repository.toLowerCase())
         throw new Error('The linked repository differs from the approved repository. Review this setup in Business.');
       const repository = terminal.interactive ? await chooseGithubRepository(linked, signal) : setup.repository;
       if (terminal.interactive && (!repository || signal.aborted)) return 0;
-      if (!connection) await run('Creating the GitHub connection', githubAutomationCreate(context, configuration, terminal,
-        ['--id', setup.connectionId, ...(repository ? ['--repository', repository] : [])]));
+      let target: WorkflowTarget | undefined;
+      let cancelled = false;
+      const allowChoice = terminal.interactive && (!context.terminalSetup || setup.allowGithubWorkflowSelection === true);
+      if (!connection) await run(allowChoice ? 'Reviewing GitHub workflows' : 'Creating the GitHub connection', githubAutomationCreate(context, configuration, terminal,
+        ['--id', setup.connectionId, ...(repository ? ['--repository', repository] : [])],
+        { ...presentation, ...(allowChoice && { choose: { fields: values, onTarget: item => { target = item; cancelled = !item; } } }) }));
+      if (cancelled) return 0;
       let preview = false;
-      terminal.write('\nPreparing the GitHub Actions workflow…');
+      if (!guided) terminal.write('\nPreparing the GitHub Actions workflow…');
       const result = await githubAutomationSetup(context, configuration, terminal,
         ['--connection', setup.connectionId, '--plan', setup.planId, ...values.flatMap(value => ['--map', `${value.envName}=${value.selector}`]), ...(terminal.interactive ? [] : ['--apply'])],
-        { onPreview: () => { preview = true; }, ...(repository && { selectedRepository: repository }) });
+        { ...presentation, ...(target && { target }), onPreview: () => { preview = true; },
+          onDeliveryCheck: check => { verifyDelivery = check; }, ...(repository && { selectedRepository: repository }) });
       if (result !== 0) return result;
       if (preview) {
-        terminal.write('Preview only. Run setup again to apply the workflow and grant access.');
+        terminal.write('Pairing and plan access were not changed. Resume setup after reviewing the workflow.');
         return 0;
       }
     } else {
@@ -185,6 +206,27 @@ export async function automationFinishSetup(
     if (setup.destination !== 'github-actions') await run('Preparing the workload configuration', automationSetup(context, configuration, terminal,
       ['--plan', setup.planId, '--connection', setup.connectionId, ...values.flatMap(value => ['--map', `${value.envName}=${value.selector}`]),
         ...workloadFlags(setup, workload), ...deployment], runnerKeyPath, compose));
+    if (github && terminal.interactive) {
+      terminal.write(`\n✓ ${setup.serviceName}  ·  Plan access active`);
+      if (signal.aborted) return 0;
+      if (!verifyDelivery) {
+        terminal.write('Delivery was not tested. Run your workflow in GitHub Actions with pairing off, then check the widget.');
+        return 0;
+      }
+      const choice = await promptSelect('Verify secret delivery now?', [
+        { value: 'later', label: 'Later', description: 'Keep access active without requesting secrets' },
+        { value: 'verify', label: 'Verify delivery', description: 'Run the generated GitHub Actions job with real secrets' },
+      ], signal);
+      if (choice !== 'verify' || signal.aborted) {
+        terminal.write('To verify later, select Run workflow in GitHub Actions and leave pair_inheriti unchecked.');
+        return 0;
+      }
+      try { await verifyDelivery(signal); }
+      catch {
+        if (!signal.aborted) terminal.writeError('Could not confirm delivery. Check GitHub Actions before retrying. Plan access remains active.');
+      }
+      return 0;
+    }
     terminal.write(`Plan access active for ${setup.serviceName}.`);
     if (!compose) terminal.write(startup?.start ?? nextDeploymentStep(setup.destination, deployment));
     terminal.write('Check delivery in the widget, then test an authenticated request from the application.');
@@ -243,15 +285,22 @@ function selectorsFor(assets: ReadonlyArray<{ id: string; code?: string; isBinar
   return names.map(name => `${asset.code ?? asset.id}.${name}`);
 }
 
-function summarize(terminal: Terminal, setup: ApprovedAutomationSetup, workload: Workload, values: { selector: string; envName: string }[], remote = false) {
-  terminal.write(`Approved setup: ${setup.serviceName} (${setup.destination}).`);
+function summarize(terminal: Terminal, setup: ApprovedAutomationSetup, workload: Workload, values: { selector: string; envName: string }[], remote = false, guided = false) {
+  if (guided) terminal.write(`Destination   ${setup.destination === 'github-actions' ? 'GitHub Actions' : setup.destination}`);
+  else terminal.write(`Approved setup: ${setup.serviceName} (${setup.destination}).`);
   const where = Object.entries(workload).map(([key, value]) => `${key} ${value}`).join(', ');
   if (where) terminal.write(`Workload: ${where}.`);
   if (!remote && setup.destination === 'portable-runner') {
     terminal.write(`Runner: ${JSON.stringify(hostname())}. App folder: ${JSON.stringify(process.cwd())}.`);
     terminal.write('Setup uses a local signing key, registers only its public key and saves inheriti-start.sh here.');
   }
-  if (setup.repository && setup.destination === 'github-actions') terminal.write(`Repository: ${setup.repository}.`);
+  if (setup.repository && setup.destination === 'github-actions') terminal.write(guided ? `Repository    ${setup.repository}` : `Repository: ${setup.repository}.`);
+  if (guided) {
+    if (typeof setup.credentialLabel === 'string' && setup.credentialLabel) terminal.write(`Credential    ${setup.credentialLabel.replace(/[\x00-\x1f\x7f]/g, ' ')}`);
+    terminal.write(`Variables     ${values.map(value => value.envName).join(', ')}`);
+    terminal.write(setup.destination === 'github-actions' ? 'Review the workflow before verification and plan access.' : 'Setup verifies the workload and grants plan access without displaying protected values.');
+    return;
+  }
   terminal.write(`Values: ${values.map(value => `${value.envName} ← ${value.selector}`).join(', ')}.`);
   terminal.write('Steps: connect the workload, verify its identity, give it access to the plan and prepare its configuration. No credential value is shown.');
 }

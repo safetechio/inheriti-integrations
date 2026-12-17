@@ -1,3 +1,6 @@
+import { checkGithubDelivery } from './github-delivery-check.js';
+import { chooseWorkflow, instructions, integrate, type WorkflowTarget } from './github-workflow-choice.js';
+import { openPullRequest, reviewChange, reviewedPatch, saveLocal } from './github-workflow-review.js';
 import { CLI_COMMAND } from '../install-identity.js';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -7,7 +10,7 @@ import type { AutomationConnection, AutomationSetupOperations } from '@safetech/
 import { BUILD_DEPLOYMENT, type CliConfiguration } from '../configuration.js';
 import type { CliContext } from '../session.js';
 import type { Terminal } from '../output.js';
-import { promptSelect } from '../render/select.js';
+import { promptSelect, promptText } from '../render/select.js';
 import { createGithubSetupPresenter } from '../render/github-setup.js';
 import { pairGithubWorkflow } from './github-workflow-pairing.js';
 import { loadGithubDevArtifact, uploadGithubDevArtifact } from './github-dev-artifact.js';
@@ -107,7 +110,7 @@ export async function chooseGithubRepository(
   }
   if (linked) {
     const confirmed = await select('Use the GitHub repository linked to this setup?', [
-      { value: 'cancel', description: 'Cancel' }, { value: linked, label: linked },
+      { value: 'cancel', label: 'Cancel' }, { value: linked, label: linked },
     ], signal);
     return confirmed === linked ? linked : undefined;
   }
@@ -130,7 +133,7 @@ export async function chooseGithubRepository(
 
 export async function githubAutomationSetup(
   context: CliContext, configuration: CliConfiguration, terminal: Terminal, argv: readonly string[],
-  dependencies: { run?: Gh; operations?: AutomationSetupOperations; wait?: (ms: number) => Promise<void>; select?: typeof promptSelect; onPreview?: () => void; selectedRepository?: string } = {},
+  dependencies: { guided?: boolean; details?: boolean; run?: Gh; operations?: AutomationSetupOperations; wait?: (ms: number) => Promise<void>; select?: typeof promptSelect; text?: typeof promptText; target?: WorkflowTarget; onPreview?: () => void; onDeliveryCheck?: (check: (signal: AbortSignal) => Promise<void>) => void; selectedRepository?: string } = {},
 ): Promise<number> {
   let options: { plan?: string; connection?: string; apply?: boolean; retry?: boolean; 'map-all'?: boolean; only?: string[]; map?: string[] };
   try {
@@ -150,7 +153,9 @@ export async function githubAutomationSetup(
   const operations = context.terminalSetup?.operations ?? dependencies.operations ?? createAutomationSetupOperations({ apiUrl: configuration.apiUrl,
     organizationId: context.organization!.id, environment: configuration.environment, getBearerToken: () => context.core.getAccessToken() });
   try {
-    terminal.write('Checking GitHub CLI, access and repository…');
+    const compact = terminal.interactive && !options.apply && !dependencies.details;
+    if (compact && !dependencies.guided) terminal.write('\nInheriti®  ·  GitHub Actions');
+    terminal.write(compact ? '  › Checking GitHub access and workflow…' : 'Checking GitHub CLI, access and repository…');
     await preflightGithub(run);
     if (!context.terminalSetup && !(await context.core.getAccessToken())) throw new Error('Sign in before preparing automation.');
     const select = dependencies.select ?? promptSelect;
@@ -168,21 +173,53 @@ export async function githubAutomationSetup(
         mappings: mappings.map(item => item!),
       });
     } catch { throw new Error('Selected fields are not available in the plan.'); }
+    if (chosen && !options.apply) {
+      const initial = values[0]!.envName;
+      while (true) {
+        const answer = await (dependencies.text ?? promptText)('Which variable does your workflow use?', `Name only · Enter for ${initial} · Esc cancels`);
+        if (answer === undefined) return 0;
+        try {
+          values = resolveAutomationFieldMappings(selectedPlan.assets, { mappings: [{ selector: chosen, envName: answer.trim() || initial }] });
+          break;
+        } catch { terminal.writeError('Enter a valid environment variable name.'); }
+      }
+    }
     const fieldSummary = values.map(item => `${item.envName}=${item.selector}`).join(', ');
-    const connectionId = options.connection ?? await select('Which GitHub connection?', operationalConnections(await operations.listConnections())
+    let connectionId = options.connection ?? await select('Which GitHub connection?', operationalConnections(await operations.listConnections())
       .filter(item => item.provider === 'GITHUB' && item.environment === configuration.environment && ['PENDING_VERIFICATION', 'VERIFIED'].includes(item.status))
-      .map(item => ({ value: item.id, description: connectionChoice(item).name })));
-    if (!connectionId) throw new Error('GitHub connection required.');
+      .map(item => ({ value: item.id, description: connectionChoice(item).name }))
+      .concat(options.apply ? [] : [{ value: 'new', description: 'Connect a new or existing workflow' }]));
+    if (!connectionId) {
+      if (!terminal.interactive || options.connection !== undefined) throw new Error('GitHub connection required.');
+      dependencies.onPreview?.(); return 0;
+    }
+    let target = dependencies.target;
+    let currentRepository = terminal.interactive ? dependencies.selectedRepository : undefined;
+    if (connectionId === 'new' && !options.connection && !options.apply) {
+      currentRepository = await chooseGithubRepository(undefined, new AbortController().signal, run, select);
+      if (!currentRepository) return 0;
+      target = await chooseWorkflow(run, select, terminal, currentRepository, values);
+      if (!target) return 0;
+      let created: string | undefined;
+      const result = await githubAutomationCreate(context, configuration, terminal,
+        ['--repository', currentRepository, '--workflow', target.file, '--environment', target.environment],
+        { run, operations, guided: true, onConnection: id => { created = id; } });
+      if (result || !created) return 1;
+      connectionId = created;
+    }
     const selected = await operations.getConnection(connectionId);
     if (selected.provider !== 'GITHUB' || selected.environment !== configuration.environment ||
         selected.trust.method !== 'GITHUB_ACTIONS_OIDC' || !['PENDING_VERIFICATION', 'VERIFIED'].includes(selected.status))
       throw new Error('Selected GitHub connection is not pending or verified.');
     const { repository: repositoryName, path, branch } = githubAutomationWorkflowLocation(selected.trust.repositoryName, selected.trust.workflow);
     const environment = selected.trust.environment;
-    let currentRepository = terminal.interactive ? dependencies.selectedRepository : undefined;
     if (!currentRepository) {
       try { currentRepository = value(record(await run(['repo', 'view', '--json', 'nameWithOwner'])), 'nameWithOwner'); }
-      catch { throw new Error('Run this inside the repository linked to the selected connection.'); }
+      catch {
+        if (!terminal.interactive || options.apply) throw new Error('Run this inside the repository linked to the selected connection.');
+        currentRepository = await chooseGithubRepository(repositoryName, new AbortController().signal, run, select);
+        if (!currentRepository) { dependencies.onPreview?.(); return 0; }
+      }
     }
     if (currentRepository.toLowerCase() !== repositoryName.toLowerCase())
       throw new Error('Current repository does not match the selected connection.');
@@ -194,9 +231,10 @@ export async function githubAutomationSetup(
     if (!repo.permissions || record(repo.permissions).push !== true)
       throw new Error('GitHub repository write permission is required to commit the Inheriti workflow. Check repository access for the current gh account.');
     if (branch !== value(repo, 'default_branch')) throw new Error('Initial manual dispatch requires the repository default branch.');
-    const yaml = devArtifact ? githubAutomationDevWorkflow({ environment, planId: plan, connectionId, values,
+    let yaml = devArtifact ? githubAutomationDevWorkflow({ environment, planId: plan, connectionId, values,
       artifact: { cliVersion: devArtifact.profile.cliVersion, sha256: devArtifact.profile.sha256, downloadOrigin: devArtifact.profile.downloadOrigin } })
       : await operations.prepareGithubWorkflow(connectionId, { planId: plan, values, includePairing: true }, selected.trust);
+    const generated = yaml;
     let existing: Record<string, unknown> | undefined;
     let empty = false;
     try { existing = await api(run, `repos/${repositoryName}/contents/${path}?ref=${encodeURIComponent(branch)}`); }
@@ -208,14 +246,59 @@ export async function githubAutomationSetup(
     const existingText = existing?.encoding === 'base64' && typeof existing.content === 'string'
       ? Buffer.from(existing.content, 'base64').toString('utf8') : undefined;
     const replaceOwnedDev = !!devArtifact && !!existingText && existingText !== yaml && isManagedGithubDevWorkflow(existingText, connectionId);
-    if (existing && (!existingText || existingText !== yaml && !replaceOwnedDev))
-      throw new Error(`Workflow ${path} already exists with different content; refusing to overwrite it.`);
-    terminal.write(`GitHub setup: ${repositoryName}/${path}@${branch}; environment ${environment}; plan ${plan}; values ${fieldSummary}.`);
-    terminal.write(`Use ${selected.status.toLowerCase()} connection ${connectionId}; ${replaceOwnedDev ? 'update pristine generated DEV workflow' : existing ? 'reuse generated workflow' : empty ? 'initialize empty repository with generated workflow' : 'commit generated workflow'}; ${selected.status === 'VERIFIED' ? 'skip pairing' : 'dispatch pairing-only job'}.`);
-    terminal.write('Apply may commit to the default branch and, if identity is pending, dispatch the pairing job. A commit can trigger existing push workflows. Protected usage is not dispatched.');
-    if (!options.apply && (!terminal.interactive || await select('Apply this GitHub workflow setup?', [
+    const interactive = terminal.interactive && !options.apply;
+    const file = path.split('/').at(-1)!;
+    const review = reviewedPatch([configuration.apiUrl, repositoryName, branch, path, connectionId], yaml);
+    let editing = false;
+    if (target && (file !== target.file || environment !== target.environment || existingText !== target.source))
+      throw new Error('The selected workflow changed. Review it again before continuing.');
+    if (existing && existingText !== yaml && !replaceOwnedDev) {
+      if (!interactive || !existingText || devArtifact || file === 'inheriti.yml')
+        throw new Error(`Workflow ${path} already exists with different content; refusing to overwrite it.`);
+      if (await review.matches(existingText)) {
+        yaml = existingText;
+        terminal.write('The previously reviewed integration is on the default branch.');
+      } else {
+        target ??= await chooseWorkflow(run, select, terminal, repositoryName, values, { file, source: existingText });
+        if (!target) { dependencies.onPreview?.(); return 0; }
+        if (environment !== target.environment) throw new Error('The job environment differs from the connection. Choose a matching connection.');
+        yaml = integrate(existingText, target, values, yaml);
+        editing = true;
+      }
+    }
+    const updating = editing || replaceOwnedDev;
+    const verified = selected.status === 'VERIFIED';
+    const action = updating ? 'Update' : existing ? 'Reuse' : empty ? 'Initialize repository and add' : 'Add';
+    if (compact) {
+      terminal.write(`\nReview workflow  ·  ${repositoryName}\nBranch        ${branch}\nEnvironment   ${environment}\nWorkflow      ${action} ${path}`);
+      if (!existing || updating) terminal.write(`Committing to ${branch} can trigger other push workflows.`);
+      if (repo.private === false) terminal.write('This public workflow exposes variable names and IDs. Credential values stay private.');
+      if (devArtifact) terminal.write('Setup also uploads the DEV package and saves its download URL in GitHub Secrets.');
+      terminal.write(verified ? 'Identity already verified. No pairing required.' : 'Only the identity check will run. It will not request protected values.');
+    } else {
+      terminal.write(`GitHub setup: ${repositoryName}/${path}@${branch}; environment ${environment}; plan ${plan}; values ${fieldSummary}.`);
+      terminal.write(`Use ${selected.status.toLowerCase()} connection ${connectionId}; ${replaceOwnedDev ? 'update pristine generated DEV workflow' : existing ? 'reuse generated workflow' : empty ? 'initialize empty repository with generated workflow' : 'commit generated workflow'}; ${selected.status === 'VERIFIED' ? 'skip pairing' : 'dispatch pairing-only job'}.`);
+      terminal.write('Apply may commit to the default branch and, if identity is pending, dispatch the pairing job. A commit can trigger existing push workflows. Protected usage is not dispatched.');
+    }
+    if (interactive && (editing || (!existing && !devArtifact))) {
+      const change = { repository: repositoryName, branch, path, original: existingText, yaml, sha: existing?.sha };
+      if (editing) terminal.write('Pairing skips the deployment. The protected command runs in Bash with output suppressed. GitHub secrets are not deleted.');
+      const decision = await reviewChange(change, select, terminal, !empty, `Connection  ${connectionId}\nPlan        ${plan}\n${fieldSummary}`);
+      if (decision === 'manual' || decision === 'agent')
+        await instructions(terminal, target ?? { file, environment }, values, repositoryName, decision === 'agent', select);
+      if (decision === 'pr' || decision === 'local' || decision === 'direct') {
+        if (editing) await review.remember(yaml);
+        if (decision === 'pr') await openPullRequest(change, run, terminal);
+        if (decision === 'local') await saveLocal(change, run);
+        if (decision !== 'direct') terminal.write(`After ${path} reaches ${branch}, rerun setup on this machine. No pairing or grant was started.`);
+      }
+      if (decision !== 'direct') { dependencies.onPreview?.(); return 0; }
+    } else if (!options.apply && (!terminal.interactive || await select('Apply this GitHub workflow setup?', compact ? [
+      { value: 'no', label: 'Preview only', description: 'Stop before applying the workflow or granting access' },
+      { value: 'yes', label: 'Continue', description: dependencies.guided ? (verified ? 'Continue to plan access' : 'Verify identity and grant plan access') : 'Prepare and verify the workflow' },
+    ] : [
       { value: 'no', description: 'No, preview only' }, { value: 'yes', description: 'Commit workflow and pair identity' },
-    ]) !== 'yes')) {
+    ], undefined, compact ? `Connection  ${connectionId}\nPlan        ${plan}\n${fieldSummary}` : undefined) !== 'yes')) {
       dependencies.onPreview?.();
       return 0;
     }
@@ -235,7 +318,7 @@ export async function githubAutomationSetup(
       const currentText = current?.encoding === 'base64' && typeof current.content === 'string'
         ? Buffer.from(current.content, 'base64').toString('utf8') : undefined;
       if (currentText === yaml) return;
-      if (current && (!currentText || !devArtifact || !isManagedGithubDevWorkflow(currentText, connectionId)))
+      if (currentText !== existingText || !!current !== !!existing || (current && current.sha !== existing?.sha))
         throw new Error(`Workflow ${path} changed during setup; refusing to overwrite it.`);
       await api(run, `repos/${repositoryName}/contents/${path}`, 'PUT', {
         message: 'Add Inheriti automation workflow', content: Buffer.from(yaml).toString('base64'),
@@ -243,7 +326,7 @@ export async function githubAutomationSetup(
         ...(current ? { sha: value(current, 'sha') } : {}),
       });
     };
-    const progressLabels = { preparing: 'Preparing workflow and local package…', registering: 'Waiting for GitHub to register the workflow…',
+    const progressLabels = { preparing: compact && !devArtifact ? 'Preparing GitHub workflow…' : 'Preparing workflow and local package…', registering: 'Waiting for GitHub to register the workflow…',
       pairing: 'Opening identity pairing window…', queued: 'Dispatching pairing job…', running: 'Pairing job running…',
       verifying: 'Verifying connection identity…', verified: 'Connection verified.' };
     const pair = async (retry: boolean) => {
@@ -254,7 +337,7 @@ export async function githubAutomationSetup(
           connectionId, repository: repositoryName, workflowPath: path, ref: branch, runGh: run, operations,
           workflowDigest: createHash('sha256').update(yaml).digest('hex'), prepare,
           onProgress: phase => {
-            if (presenter) presenter.progress(progressLabels[phase]);
+            if (presenter) presenter.progress(progressLabels[phase], phase === 'verified');
             else if (!shownProgress.has(phase)) { terminal.write(progressLabels[phase]); shownProgress.add(phase); }
           },
           onRun: runId => presenter?.run(runId),
@@ -269,7 +352,18 @@ export async function githubAutomationSetup(
           ]) !== 'yes') throw error;
       await pair(true);
     }
-    terminal.write(`Ready: verified connection ${connectionId}, generated workflow ${path}. Grant plan access with the separate grant commands before running protected usage.`);
+    if (interactive && yaml === generated) {
+      dependencies.onDeliveryCheck?.(signal => checkGithubDelivery({
+        repository: repositoryName, branch, path, yaml, run, signal, terminal,
+        ...(dependencies.wait && { wait: dependencies.wait }),
+      }));
+    }
+    if (dependencies.guided) {
+      terminal.write(`Workflow      https://github.com/${repositoryName}/actions/workflows/${path.split('/').pop()}`);
+    } else if (interactive) {
+      terminal.write(`✓ Identity verified · ${path} · ${environment}`);
+      terminal.write(`Connection ${connectionId}. Review plan access separately. Protected delivery was not tested.`);
+    } else terminal.write(`Ready: verified connection ${connectionId}, generated workflow ${path}. Grant plan access with the separate grant commands before running protected usage.`);
     return 0;
   } catch (error) {
     const message = error instanceof Error ? error.message : 'GitHub setup failed.';
@@ -288,7 +382,8 @@ export async function githubAutomationSetup(
 
 export async function githubAutomationCreate(
   context: CliContext, configuration: CliConfiguration, terminal: Terminal, argv: readonly string[],
-  dependencies: { run?: Gh; operations?: AutomationSetupOperations } = {},
+  dependencies: { guided?: boolean; details?: boolean; run?: Gh; operations?: AutomationSetupOperations;
+    onConnection?: (id: string) => void; choose?: { fields: { envName: string }[]; onTarget: (target?: WorkflowTarget) => void } } = {},
 ): Promise<number> {
   let options: { repository?: string; environment?: string; workflow?: string; 'managing-team'?: string; id?: string };
   try {
@@ -307,8 +402,8 @@ export async function githubAutomationCreate(
     terminal.writeError('--id must be a connection UUID.');
     return 1;
   }
-  const environment = options.environment ?? 'inheriti';
-  const filename = options.workflow ?? 'inheriti.yml';
+  let environment = options.environment ?? 'inheriti';
+  let filename = options.workflow ?? 'inheriti.yml';
   if ((options.repository && !repoPattern.test(options.repository)) || !workflowPattern.test(filename) ||
       !environment.trim() || /[\r\n]/.test(environment)) { terminal.writeError(createUsage); return 1; }
   const run = dependencies.run ?? gh;
@@ -327,6 +422,13 @@ export async function githubAutomationCreate(
     if (typeof repo.full_name !== 'string' || repo.full_name.toLowerCase() !== repository.toLowerCase() || repo.archived === true || repo.disabled === true)
       throw new Error('GitHub repository identity could not be verified.');
     const name = repo.full_name;
+    if (terminal.interactive && dependencies.choose) {
+      const target = await chooseWorkflow(run, promptSelect, terminal, name, dependencies.choose.fields);
+      dependencies.choose.onTarget(target);
+      if (!target) return 0;
+      environment = target.environment;
+      filename = target.file;
+    }
     const branch = value(repo, 'default_branch');
     if (!branchPattern.test(branch) || branch.includes('..')) throw new Error('Invalid repository default branch.');
     const trust = { method: 'GITHUB_ACTIONS_OIDC' as const, repositoryName: name, environment,
@@ -350,7 +452,10 @@ export async function githubAutomationCreate(
         if (!current || !matchesTrust(current) || !isActive(current)) throw error;
       }
     }
-    terminal.write(`${active.length ? 'Reused' : 'Created'} GitHub connection ${id} for ${trust.workflow} (environment ${environment}). Use --connection ${id} for setup.`);
+    dependencies.onConnection?.(id);
+    if (dependencies.guided) {
+      terminal.write(`  ✓ GitHub connection ${active.length ? 'reused' : 'created'}${dependencies.details ? ' · ' + id : ''}`);
+    } else terminal.write(`${active.length ? 'Reused' : 'Created'} GitHub connection ${id} for ${trust.workflow} (environment ${environment}). Use --connection ${id} for setup.`);
     return 0;
   } catch (error) { terminal.writeError(error instanceof Error ? error.message : 'GitHub connection creation failed.'); return 1; }
 }

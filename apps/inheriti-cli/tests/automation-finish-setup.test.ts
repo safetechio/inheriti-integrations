@@ -181,6 +181,36 @@ describe('automations finish-setup', () => {
     expect(commands.githubAutomationSetup.mock.calls[0]?.[4]).toMatchObject({ selectedRepository: choice });
   });
 
+  it('keeps mappings available on Tab and distinguishes access from delivery', async () => {
+    const { run, output } = fixture({ ...settlementJob, provider: 'GITHUB', destination: 'github-actions', workload: {} }, { interactive: true });
+    commands.promptSelect.mockResolvedValueOnce('yes');
+    commands.chooseGithubRepository.mockResolvedValueOnce('acme/payments');
+    expect(await run(['--setup', setupId])).toBe(0);
+    const text = output.join('\n');
+    expect(text).toContain('STRIPE_SECRET_KEY');
+    expect(text).not.toContain(planId);
+    expect(text).not.toContain('stripe.secretKey');
+    expect(commands.promptSelect).toHaveBeenCalledWith(expect.any(String), expect.any(Array), expect.any(AbortSignal),
+      expect.stringContaining('STRIPE_SECRET_KEY ← stripe.secretKey'));
+    expect(text).toContain('Plan access active');
+    expect(text).toContain('Delivery was not tested');
+    expect(commands.automationManage).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['verify', 'later', undefined])('only tests real GitHub delivery after explicit approval (%s)', async choice => {
+    const { run, output } = fixture({ ...settlementJob, provider: 'GITHUB', destination: 'github-actions', workload: {} }, { interactive: true });
+    commands.promptSelect.mockResolvedValueOnce('yes').mockResolvedValueOnce(choice);
+    commands.chooseGithubRepository.mockResolvedValueOnce('acme/payments');
+    const check = vi.fn(async () => { expect(output.join()).toContain('Plan access active'); });
+    commands.githubAutomationSetup.mockImplementationOnce(async (...args) => {
+      (args[4] as { onDeliveryCheck: (fn: typeof check) => void }).onDeliveryCheck(check);
+      return 0;
+    });
+    expect(await run(['--setup', setupId])).toBe(0);
+    expect(check).toHaveBeenCalledTimes(choice === 'verify' ? 1 : 0);
+    if (choice !== 'verify') expect(output.join()).toContain('leave pair_inheriti unchecked');
+  });
+
   it('uses the reserved connection and repository for GitHub', async () => {
     const { run } = fixture({ ...settlementJob, provider: 'GITHUB', destination: 'github-actions', repository: 'acme/payments',
       fields: [{ asset: 'stripe', field: 'secretKey', envName: 'STRIPE_SECRET_KEY' }], workload: {} });
@@ -226,7 +256,7 @@ describe('automations finish-setup', () => {
     expect(await run(['--setup', setupId])).toBe(0);
     expect(commands.githubAutomationSetup.mock.calls[0]?.[3]).not.toContain('--apply');
     expect(commands.automationManage).not.toHaveBeenCalled();
-    expect(output.join(' ')).toContain('Preview only');
+    expect(output.join(' ')).toContain('Pairing and plan access were not changed');
   });
 
   it('checks the widget code and confirms the intended machine once before pairing', async () => {
@@ -244,7 +274,7 @@ describe('automations finish-setup', () => {
       expect(await run(['--setup', 'ABCD-3A37E640'])).toBe(0);
       expect(commands.promptSelect).toHaveBeenCalledOnce();
       expect(commands.pairAutomationIdentity).toHaveBeenCalledOnce();
-      expect(output.join(' ')).toContain('Acme. Plan: Payments. Responsible: SafeKey Agent (Payments agent)');
+      expect(output.join(' ')).toMatch(/Organisation +Acme\nPlan +Payments\nResponsible +SafeKey Agent \(Payments agent\)/);
       expect(output.join(' ')).toContain(process.cwd());
       expect(output.join(' ')).not.toContain(setupId);
     } finally {

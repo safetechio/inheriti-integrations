@@ -11,13 +11,15 @@ const VISIBLE = 10;
  * Typing filters rather than jumping, because a plan id is not something anyone types from memory —
  * the filter runs over the description too, so "wallet" finds the plan whose id means nothing.
  */
-function Select({ title, candidates, onChoose, onCancel, onInterrupt }: {
+function Select({ title, candidates, details, onChoose, onCancel, onInterrupt }: {
   title: string;
+  details: string | undefined;
   candidates: readonly Candidate[];
   onChoose: (value: string) => void;
   onCancel: () => void;
   onInterrupt: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const matches = candidates.filter((candidate) => matching(candidate, query));
@@ -26,6 +28,7 @@ function Select({ title, candidates, onChoose, onCancel, onInterrupt }: {
   useInput((input, key) => {
     if (key.ctrl && input === 'c') return onInterrupt();
     if (key.escape) return onCancel();
+    if (details && key.tab) return setExpanded(value => !value);
     if (key.return) {
       const chosen = matches[active];
       return chosen ? onChoose(chosen.value) : onCancel();
@@ -44,19 +47,21 @@ function Select({ title, candidates, onChoose, onCancel, onInterrupt }: {
 
   const window = matches.slice(Math.max(0, active - VISIBLE + 1), Math.max(0, active - VISIBLE + 1) + VISIBLE);
   return (
-    <Box borderStyle="round" borderColor="cyan" paddingX={1} flexDirection="column" width={72}>
+    <Box borderStyle="round" borderColor="cyan" paddingX={1} flexDirection="column" width={Math.min(80, process.stdout.columns || 72)}>
       <Text bold color="cyan">{title}</Text>
-      <Text dimColor>{`filter: ${query || '(type to narrow)'} · ↑↓ to move · enter to choose · esc to cancel`}</Text>
+      {details && expanded ? <Text>{details}</Text> : null}
+      {query ? <Text>Filter: {query}</Text> : null}
       {matches.length === 0 ? <Text dimColor>Nothing matches.</Text> : window.map((candidate) => {
         const selected = candidate === matches[active];
         return (
-          <Text key={candidate.value} {...(selected ? { color: 'cyan' } : {})}>
+          <Text key={candidate.value} {...(selected ? { color: 'black', backgroundColor: 'cyan', bold: true } : {})}>
           {selected ? '❯ ' : '  '}
-          {candidate.label ? <><Text bold>{candidate.label}</Text>{candidate.description ? <Text dimColor>{` — ${candidate.description}`}</Text> : null}</>
-            : <>{candidate.description ? `${candidate.description}  ` : ''}<Text dimColor>{candidate.value}</Text></>}
+          {candidate.label ? <><Text bold>{candidate.label}</Text>{candidate.description ? ` — ${candidate.description}` : null}</>
+            : <>{candidate.description ? `${candidate.description}  ` : ''}<Text dimColor={!selected}>{candidate.value}</Text></>}
           </Text>
         );
       })}
+      <Text color="cyan">↑↓ Move · Enter Select{details ? ` · Tab ${expanded ? 'Hide details' : 'Details'}` : ' · Type to filter'} · Esc Cancel</Text>
     </Box>
   );
 }
@@ -70,13 +75,14 @@ function matching(candidate: Candidate, query: string): boolean {
 }
 
 /** Resolves to the chosen value, or `undefined` when the operator cancels. */
-export async function promptSelect(title: string, candidates: readonly Candidate[], signal?: AbortSignal): Promise<string | undefined> {
+export async function promptSelect(title: string, candidates: readonly Candidate[], signal?: AbortSignal, details?: string): Promise<string | undefined> {
   if (candidates.length === 0 || signal?.aborted) return undefined;
   let chosen: string | undefined;
   let stop = () => {};
   const instance = render(
     <Select
       title={title}
+      details={details}
       candidates={candidates}
       onChoose={(value) => { chosen = value; stop(); }}
       onCancel={() => { stop(); }}
@@ -174,7 +180,7 @@ function MultiSelect({ title, candidates, onChoose, onCancel, onInterrupt }: {
           <Text key={candidate.value} {...(highlighted ? { color: 'cyan' } : {})}>
             {highlighted ? '❯ ' : '  '}{checked ? '[x] ' : '[ ] '}
             {candidate.description ? `${candidate.description}  ` : ''}
-            {candidate.value === all.value ? '' : <Text dimColor>{candidate.value}</Text>}
+            {candidate.value === all.value ? '' : <Text dimColor={!selected}>{candidate.value}</Text>}
           </Text>
         );
       })}

@@ -39,3 +39,16 @@ it('does not animate or allocate a live region for redirected output', () => {
   expect(terminal.createLiveRegion).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('finishes with a checkmark and prints long run URLs once outside the live area', () => {
+  vi.useFakeTimers();
+  const { terminal, region } = fixture();
+  const presenter = createGithubSetupPresenter({ ...terminal, columns: 48 }, 'owner/repository')!;
+  presenter.run(42);
+  presenter.progress('Connection verified.', true);
+  expect(region.update.mock.lastCall?.[0]).toContain('✓ Connection verified.');
+  expect(region.update.mock.lastCall?.[0]).not.toContain('https://');
+  expect(vi.getTimerCount()).toBe(0);
+  presenter.close();
+  expect(terminal.write).toHaveBeenCalledWith('GitHub run: https://github.com/owner/repository/actions/runs/42');
+});

@@ -16,7 +16,7 @@ it('hides inactive records and gives operational choices enough context', () => 
   expect(operationalConnections([...connections] as never).map(item => item.id)).toEqual(['a']);
   expect(operationalGrants([...grants]).map(item => item.id)).toEqual(['g1', 'g3']);
   expect(operationalGrants([...grants], [...connections] as never).map(item => item.id)).toEqual(['g1']);
-  expect(connectionChoice(connections[0] as never).name).toContain('Deploy · GITHUB · TEST · VERIFIED · owner/repo · production');
+  expect(connectionChoice(connections[0] as never).name).toContain('Deploy · GITHUB · TEST · VERIFIED · owner/repo/.github/workflows/deploy.yml@main · production');
   expect(grantChoice(grants[0], [...connections] as never, [{ id: 'm', firstName: 'Ana', lastName: 'Lopez' }]).name)
     .toBe('Deploy · PENDING_VERIFICATION · Ana Lopez');
 });

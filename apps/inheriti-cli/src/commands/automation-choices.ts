@@ -9,7 +9,7 @@ export const operationalGrants = (items: AutomationGrant[], connections?: Automa
 };
 
 export function connectionChoice(item: AutomationConnection): { id: string; name: string } {
-  const target = item.trust.method === 'GITHUB_ACTIONS_OIDC' ? `${item.trust.repositoryName} · ${item.trust.environment}`
+  const target = item.trust.method === 'GITHUB_ACTIONS_OIDC' ? `${item.trust.workflow.replace('@refs/heads/', '@')} · ${item.trust.environment}`
     : item.trust.method === 'AWS_IAM_ROLE' ? item.trust.roleArn
     : item.trust.method === 'GOOGLE_CLOUD_SERVICE_ACCOUNT_OIDC' ? item.trust.serviceAccountSubject
     : item.trust.method === 'PORTABLE_SIGNED_ASSERTION' ? item.trust.runnerSubject

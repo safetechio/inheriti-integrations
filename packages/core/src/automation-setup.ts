@@ -24,7 +24,7 @@ export type ApprovedAutomationSetup = {
   setupId: string; status: string; planId: string; connectionId: string; grantId: string;
   provider: AutomationProvider; destination: ApprovedAutomationDestination; runnerMode?: 'LOCAL' | 'DEPLOYMENT';
   responsibleMemberType: string; responsibleMemberId?: string;
-  serviceName: string; credentialLabel: string; repository?: string;
+  allowGithubWorkflowSelection?: boolean; serviceName: string; credentialLabel: string; repository?: string;
   fields: ApprovedAutomationField[]; workload: ApprovedAutomationWorkload;
 };
 const APPROVED_DESTINATIONS = ['github-actions', 'aws-ecs', 'aws-ec2', 'google-cloud-run-service', 'google-cloud-run-job', 'portable-runner'];

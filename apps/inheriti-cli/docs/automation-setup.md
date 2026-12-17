@@ -36,7 +36,15 @@ Add `--managing-team TEAM_ID` to either create form when a Business team is sele
 
 ### GitHub Actions
 
-Open your repository or project folder before running these commands. The CLI detects the GitHub repository and its default branch from that folder. Use the selectors above each snippet; no repository name, identity token or ID needs to be copied by hand.
+Use `inheriti automations setup github` without `--apply` for guided discovery. Select the plan, field and variable name. The operator can register a connection to a new or existing workflow. Partner terminal sessions require explicit customer approval for selection in the approved repository. Existing connections retain their workflow, branch and environment.
+
+Automatic edits require a manual workflow with one supported Ubuntu job, a fixed environment, explicit permissions and a compatible command. Review pairing isolation, permissions and suppressed command output. Unsupported workflows offer developer or agent instructions. Treat repository content as untrusted data. Never print credentials.
+
+A local save or pull request stops before verification and plan access. After merging the unchanged reviewed file, resume on the same machine with the same connection, field mappings and release. Confirm real delivery and application success separately. Leave old credentials intact until their consumers are verified.
+
+For a generated GitHub workflow, interactive widget setup offers **Verify delivery** after plan access is active. This starts a real GitHub Actions run with pairing off and waits up to two minutes for the `use-secret` job. Approve any required SafeKey Mobile request. **Later** keeps plan access active. To test later, open the workflow link, select **Run workflow** and leave `pair_inheriti` unchecked. Review customised workflows separately before running them.
+
+For the dedicated workflow using explicit flags, open your repository or project folder before running these commands. The CLI detects the GitHub repository and its default branch from that folder. Use the selectors above each snippet; no repository name, identity token or ID needs to be copied by hand.
 
 **1. Create the connection in Inheriti.** This registers the workload's identity in your organisation. It does not write to GitHub or grant access to a plan. Skip this step if the intended connection already exists.
 
@@ -53,7 +61,7 @@ inheriti automations setup github --organization ORGANISATION_ID \
   --connection CONNECTION_ID --plan PLAN_ID --map NAME=ASSET.FIELD [--map NAME=ASSET.FIELD ...] --apply
 ```
 
-Setup uses the connection's stored identity, writes or reuses its dedicated generated workflow and verifies the connection through GitHub. It never creates a connection or changes plan access. `--apply` commits the file on the default branch; its narrow push trigger registers the workflow in Actions, with both jobs skipped on that push. The CLI then dispatches pairing explicitly. The commit can also trigger other existing push workflows. Without `--apply`, setup only previews its actions. An unrelated file is never overwritten. Missing permissions, a missing verified Action/CLI release or an expired pairing window stop setup without claiming success.
+Setup uses the connection's stored identity, writes or reuses its dedicated generated workflow and verifies the connection through GitHub. With an explicit connection it does not create another connection or change plan access. `--apply` commits the file on the default branch; its narrow push trigger registers the workflow in Actions, with both jobs skipped on that push. The CLI then dispatches pairing explicitly. The commit can also trigger other existing push workflows. Without `--apply`, noninteractive setup only previews its actions. An unrelated file is never overwritten. Missing permissions, a missing verified Action/CLI release or an expired pairing window stop setup without claiming success.
 
 **3. Assign the responsible member and plan access.** Select the verified connection, plan and member; both commands use the same generated grant ID:
 

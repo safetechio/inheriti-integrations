@@ -2,7 +2,7 @@
 
 ## Partner widget setup
 
-Follow the command shown by the widget. An eligible dedicated plan may offer `inheriti automation setup CODE --terminal` for any supported destination. Use the CLI build for the deployment shown by the widget. Keep the widget open. It detects the terminal automatically. The owner must compare the code in SafeKey Mobile with the one in the terminal and approve only a matching request. If the code expires, use the current command from the widget. Never approve on the owner's behalf or request their code. Use the widget's SafeID option if the offer is unavailable. A remote runner still needs separate machine enrollment.
+Follow the command shown by the widget. The widget uses `inheriti automation setup CODE --terminal` for any supported destination. Use the CLI build for the deployment shown by the widget. Keep the widget open. It detects the terminal automatically. The owner must compare the code in SafeKey Mobile with the one in the terminal and approve only a matching request. If the code expires, use the current command from the widget. Never approve on the owner's behalf or request their code. If the code is unavailable, retry in the widget. Do not switch to operator login. A remote runner still needs separate machine enrollment.
 
 ## Choose the responsible member
 
@@ -37,9 +37,11 @@ Inspect existing connections and grants before proposing changes. If Inheriti® 
 
 ### Finish an approved setup
 
-Run `inheriti automation setup CODE` as shown. A fresh CLI profile opens SafeID and stores an operator session. Let the user sign in. Older widgets can supply two commands: `inheriti login` and `inheriti automation setup CODE`. Run them in that order and nothing else. The customer already chose the plan, destination, responsible member, values and workload details in Inheriti® Business, so do not ask about them again and do not run the individual commands below yourself.
+Run the exact `inheriti automation setup CODE --terminal` command shown in the widget. The customer already chose the plan, destination, responsible member, values and workload details in Inheriti® Business, so do not ask about them again and do not run the individual commands below yourself.
 
-The interactive shortcut delegates to `automations finish-setup`. It reads the approved setup, shows a summary, confirms the target in an interactive terminal and then creates the connection with the ID Business reserved, verifies the workload identity, creates and activates plan access with the reserved grant ID and prepares the workload configuration with every approved value. Rerunning skips finished steps; keep rerunning the same command after fixing a reported problem.
+During interactive `inheriti automation setup CODE --terminal`, press Tab at the review prompt to inspect identifiers and field mappings. GitHub setup has a separate [workflow selection and review](github-workflow.md#interactive-workflow-selection). A local save or PR leaves verification pending until the file reaches the default branch. Preview stops before applying the workflow or granting access, but a connection may already exist. Identity verification and active access do not prove delivery. Only choose **Verify delivery** with explicit approval to run the generated GitHub Actions job with real secrets. Otherwise choose **Later**.
+
+The terminal session reads the approved setup, shows a summary, confirms the target in an interactive terminal and then creates the connection with the ID Business reserved, verifies the workload identity, creates and activates plan access with the reserved grant ID and prepares the workload configuration with every approved value. Rerunning skips finished steps; keep rerunning the same command after fixing a reported problem.
 
 - When it reports a missing workload detail, pass it as a flag (`--project`, `--region`, `--cluster`, `--service`, `--job` or `--instance`). Ask the user only if the detail cannot be found with read-only provider tools in the intended account.
 - Outside a terminal, pairing needs the reviewed `--expect-revision` (ECS, Cloud Run) or `--expect-role` (EC2). Show the inspected value to the user before passing it.
@@ -60,7 +62,7 @@ For Compose, run interactive setup or enrollment from the target Compose folder.
 
 When both Compose and a package start script are present, ask which one actually starts the service. Never run project scripts to detect the entry point. Review the suggested launcher with the customer. A Dockerfile alone requires manual integration.
 
-For a guided portable setup, run the widget's `inheriti automation setup CODE` on the intended Linux or macOS runner, in the application directory. Confirm this is the intended host first. The CLI creates a restricted Ed25519 identity or uses the existing runner key file, pairs it and saves the launcher. Start the app with `./inheriti-start.sh` followed by its normal command. Never copy the private key or move an operator session to another host. If the target cannot accept an interactive operator login, use separate operator and runner steps.
+For a guided portable setup, run the widget's `inheriti automation setup CODE --terminal` on the intended Linux or macOS runner, in the application directory. Confirm this is the intended host first. The CLI creates a restricted Ed25519 identity or uses the existing runner key file, pairs it and saves the launcher. Start the app with `./inheriti-start.sh` followed by its normal command. Never copy the private key or move an operator session to another host. If the target cannot accept an interactive operator login, use separate operator and runner steps.
 
 For a manually configured portable runner, keep the approved `--organization ID` on `automations create`, `automations pair start` and `automations setup`. Run `automations pair redeem` inside the workload without an organisation flag.
 

@@ -198,8 +198,8 @@ describe('GitHub workflow setup', () => {
     f.terminal.interactive = true;
     const choices = [id, 'account.password', id, 'no'];
     const select = vi.fn(async (_title: string) => choices.shift());
-    expect(await githubAutomationSetup(f.context, f.configuration, f.terminal, [], { run: f.run, operations: f.operations, select })).toBe(0);
-    expect(select.mock.calls.map(call => call[0])).toEqual(['Which protected plan?', 'Which plan field?', 'Which GitHub connection?', 'Apply this GitHub workflow setup?']);
+    expect(await githubAutomationSetup(f.context, f.configuration, f.terminal, [], { run: f.run, operations: f.operations, select, text: async () => '' })).toBe(0);
+    expect(select.mock.calls.map(call => call[0])).toEqual(['Which protected plan?', 'Which plan field?', 'Which GitHub connection?', 'How should the reviewed changes be applied?']);
     expect(f.writes).toEqual([]);
   });
   it('does not prompt again for supplied inputs', async () => {
@@ -208,7 +208,7 @@ describe('GitHub workflow setup', () => {
     const select = vi.fn(async (_title: string) => 'no');
     expect(await githubAutomationSetup(f.context, f.configuration, f.terminal, setupArgs, { run: f.run, operations: f.operations, select })).toBe(0);
     expect(select).toHaveBeenCalledOnce();
-    expect(select.mock.calls[0]?.[0]).toBe('Apply this GitHub workflow setup?');
+    expect(select.mock.calls[0]?.[0]).toBe('How should the reviewed changes be applied?');
   });
   it.each([{ ghMissing: true, message: 'gh_cli_required' }, { authFails: true, message: 'gh_authentication_required' }])
   ('fails before mutation when GitHub CLI preflight fails', async ({ ghMissing, authFails, message }) => {
@@ -390,4 +390,46 @@ describe('interactive GitHub workflow permission', () => {
     const f = fixture({ scopes: 'X-OAuth-Scopes: repo' });
     await expect(preflightGithub(f.run, signal, async () => 'authorize', async () => {})).rejects.toThrow('did not confirm');
   });
+});
+
+it('shows the workflow decision without standalone instructions during guided setup', async () => {
+  const f = fixture();
+  f.terminal.interactive = true;
+  const select = vi.fn(async () => 'direct');
+  const onDeliveryCheck = vi.fn();
+  const deps = { run: f.run, operations: f.operations, guided: true, select, onDeliveryCheck };
+  expect(await githubAutomationCreate(f.context, f.configuration, f.terminal, ['--workflow', 'protected.yml', '--environment', 'production'], deps)).toBe(0);
+  expect(await githubAutomationSetup(f.context, f.configuration, f.terminal, setupArgs, deps)).toBe(0);
+  expect(onDeliveryCheck).toHaveBeenCalledWith(expect.any(Function));
+  const text = f.output.join('\n');
+  expect(text).toContain('Review workflow');
+  expect(text).toContain('https://github.com/owner/repo/actions/workflows/protected.yml');
+  expect(text).not.toContain(id);
+  expect(text).not.toContain('--connection');
+  expect(text).not.toContain('separate grant');
+  expect(select).toHaveBeenCalledWith(expect.any(String), expect.arrayContaining([
+    expect.objectContaining({ value: 'cancel' }), expect.objectContaining({ value: 'direct' }),
+  ]), undefined, expect.stringContaining(id));
+  noGrants(f);
+});
+
+it('can register a new dedicated target from normal setup and stop before writing or pairing', async () => {
+  const f = fixture({ connections: [] });
+  const { run, operations, context, configuration, terminal } = f;
+  terminal.interactive = true;
+  const select = vi.fn().mockResolvedValueOnce('new').mockResolvedValueOnce('new')
+    .mockResolvedValueOnce('register').mockResolvedValueOnce('cancel');
+  const baseline = pairGithubWorkflow.mock.calls.length;
+  vi.mocked(operations.getConnection).mockImplementation(async connectionId => ({
+    ...selected, id: connectionId, status: 'PENDING_VERIFICATION',
+    trust: { ...trust, environment: 'inheriti', workflow: 'owner/repo/.github/workflows/inheriti.yml@refs/heads/main' },
+  }));
+  const github = vi.fn(async (args: string[], body?: unknown) =>
+    args[1] === 'repos/owner/repo/contents/.github/workflows' ? [] : run(args, body));
+  expect(await githubAutomationSetup(context, configuration, terminal, setupArgs.slice(2),
+    { run: github, operations, select })).toBe(0);
+  expect(operations.createConnection).toHaveBeenCalledOnce();
+  expect(f.writes).toEqual([]);
+  expect(pairGithubWorkflow.mock.calls.length).toBe(baseline);
+  noGrants(f);
 });
