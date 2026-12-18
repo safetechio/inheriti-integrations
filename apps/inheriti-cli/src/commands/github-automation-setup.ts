@@ -389,7 +389,7 @@ export async function githubAutomationSetup(
   } catch (error) {
     const message = error instanceof Error ? error.message : 'GitHub setup failed.';
     if (message === 'automation_verified_release_unavailable' && configuration.deployment === 'local') {
-      terminal.writeError('GitHub Actions needs a verified release. Local setup cannot generate the workflow. No commit or pairing job was sent to GitHub. Use a hosted Business environment and its matching CLI to complete setup.');
+      terminal.writeError('GitHub Actions needs a verified release. Local setup cannot generate the workflow. No commit or pairing job was sent to GitHub. Use a hosted Inheriti® Business environment and its matching CLI to complete setup.');
       return 1;
     }
     if (message === 'github_pairing_pending') {

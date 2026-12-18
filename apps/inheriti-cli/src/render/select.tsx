@@ -11,9 +11,10 @@ const VISIBLE = 10;
  * Typing filters rather than jumping, because a plan id is not something anyone types from memory —
  * the filter runs over the description too, so "wallet" finds the plan whose id means nothing.
  */
-function Select({ title, candidates, details, onChoose, onCancel, onInterrupt }: {
+function Select({ title, candidates, details, requireSelection, onChoose, onCancel, onInterrupt }: {
   title: string;
   details: string | undefined;
+  requireSelection: boolean;
   candidates: readonly Candidate[];
   onChoose: (value: string) => void;
   onCancel: () => void;
@@ -21,7 +22,7 @@ function Select({ title, candidates, details, onChoose, onCancel, onInterrupt }:
 }) {
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState('');
-  const [cursor, setCursor] = useState(0);
+  const [cursor, setCursor] = useState(requireSelection ? -1 : 0);
   const matches = candidates.filter((candidate) => matching(candidate, query));
   const active = Math.min(cursor, Math.max(matches.length - 1, 0));
 
@@ -30,13 +31,14 @@ function Select({ title, candidates, details, onChoose, onCancel, onInterrupt }:
     if (key.escape) return onCancel();
     if (details && key.tab) return setExpanded(value => !value);
     if (key.return) {
+      if (active < 0) return;
       const chosen = matches[active];
       return chosen ? onChoose(chosen.value) : onCancel();
     }
     if (key.upArrow) return setCursor(Math.max(active - 1, 0));
     if (key.downArrow) return setCursor(Math.min(active + 1, Math.max(matches.length - 1, 0)));
     if (key.backspace || key.delete) {
-      setCursor(0);
+      setCursor(requireSelection && query.length <= 1 ? -1 : 0);
       return setQuery(query.slice(0, -1));
     }
     if (input && !key.ctrl && !key.meta) {
@@ -65,7 +67,7 @@ function Select({ title, candidates, details, onChoose, onCancel, onInterrupt }:
           </Fragment>
         );
       })}
-      <Text color="cyan">↑↓ Move · Enter Select{details ? ` · Tab ${expanded ? 'Hide details' : 'Details'}` : ' · Type to filter'} · Esc Cancel</Text>
+      <Text color="cyan">{active < 0 ? '↑↓ Choose an option' : '↑↓ Move · Enter Select'}{details ? ` · Tab ${expanded ? 'Hide details' : 'Details'}` : ' · Type to filter'} · Esc Cancel</Text>
     </Box>
   );
 }
@@ -79,14 +81,15 @@ function matching(candidate: Candidate, query: string): boolean {
 }
 
 /** Resolves to the chosen value, or `undefined` when the operator cancels. */
-export async function promptSelect(title: string, candidates: readonly Candidate[], signal?: AbortSignal, details?: string): Promise<string | undefined> {
+export async function promptSelect(title: string, candidates: readonly Candidate[], signal?: AbortSignal, details?: string | { requireSelection: true }): Promise<string | undefined> {
   if (candidates.length === 0 || signal?.aborted) return undefined;
   let chosen: string | undefined;
   let stop = () => {};
   const instance = render(
     <Select
       title={title}
-      details={details}
+      details={typeof details === 'string' ? details : undefined}
+      requireSelection={typeof details === 'object' && details.requireSelection}
       candidates={candidates}
       onChoose={(value) => { chosen = value; stop(); }}
       onCancel={() => { stop(); }}

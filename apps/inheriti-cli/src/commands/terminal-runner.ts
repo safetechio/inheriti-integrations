@@ -18,7 +18,7 @@ export async function runTerminalSetup(context: CliContext, code: string, config
   if (!config.business || !config.deployment || !terminal.interactive ||
       config.environment !== BUSINESS_DEPLOYMENTS[config.deployment].environment ||
       (config.deployment !== 'local' && config.apiUrl !== BUSINESS_DEPLOYMENTS[config.deployment].apiUrl))
-    throw new Error('Use an interactive terminal and the Business CLI for this deployment.');
+    throw new Error('Use an interactive terminal and the Inheriti® Business CLI for this deployment.');
   const post = async <T>(path: string, body: object): Promise<T> => {
     const url = new URL('v1/automation-terminals/' + path, config.apiUrl);
     const response = await fetch(url, { method: 'POST', redirect: 'error', credentials: 'omit',

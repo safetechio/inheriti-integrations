@@ -14,13 +14,13 @@ type Check = {
 };
 
 function revealProgress(item: AutomationStatusSnapshot['executions']['items'][number], watching: boolean) {
-  if (!watching) return `Business · ${item.stage.toLowerCase().replaceAll('_', ' ')}`;
-  if (item.status !== 'IN_PROGRESS') return `Business · ${item.status}`;
+  if (!watching) return `Inheriti® Business · ${item.stage.toLowerCase().replaceAll('_', ' ')}`;
+  if (item.status !== 'IN_PROGRESS') return `Inheriti® Business · ${item.status}`;
   const action = item.nextAction?.code;
   if (action === 'RELEASE_CUSTODIAN_SHARE') return 'Waiting for the custodian to release the plan share';
   if (action === 'CONFIRM_AUTHENTICATION' || action === 'APPROVE_MODERATION'
     || (item.relayId && action === 'RELEASE_ORGANISATION_KEY')) return phaseLabel(action);
-  return phaseLabel(item.stage) ?? (item.revealId ? 'Reveal registered · Stage unknown' : 'Business · Stage unknown');
+  return phaseLabel(item.stage) ?? (item.revealId ? 'Reveal registered · Stage unknown' : 'Inheriti® Business · Stage unknown');
 }
 
 function phaseLabel(phase: string | null) {
@@ -31,14 +31,14 @@ function phaseLabel(phase: string | null) {
     case 'STARTING': return 'Opening the plan…';
     case 'WAITING_FOR_DMS': return 'Waiting for the dead man’s switch';
     case 'WAITING_FOR_PARTICIPANTS': return 'Waiting for plan participants';
-    case 'AUTHORIZED': return 'Business · authorized · Waiting for secret delivery';
+    case 'AUTHORIZED': return 'Inheriti® Business · authorized · Waiting for secret delivery';
     case 'ORGANISATION_KEY_READY': return 'Organisation key ready · Waiting for the runner';
     case 'ORGANISATION_KEY_DELIVERED': return 'Organisation key delivered · Reveal in progress';
     case 'MATERIAL_AUTHORIZED': return 'Encrypted shares authorized';
     case 'MATERIAL_RELEASED': return 'Encrypted shares released · Waiting for reconstruction';
     case 'RECONSTRUCTED': return 'Plan reconstructed · Waiting for GitHub';
     case 'ACTIONS_OPEN': return 'Plan open · Waiting for the protected command';
-    case 'RECONCILIATION_REQUIRED': return 'Review the reveal in Business before retrying';
+    case 'RECONCILIATION_REQUIRED': return 'Review the reveal in Inheriti® Business before retrying';
   }
 }
 
@@ -62,7 +62,7 @@ export async function checkGithubDelivery({ repository, branch, path, yaml, run,
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new Error('Missing GitHub run ID');
   terminal.write(`Delivery check  https://github.com/${repository}/actions/runs/${id}`);
   if (terminal.interactive) terminal.write('Ctrl+C stops watching. The GitHub run continues.');
-  if (!readStatus && !readDelivery) terminal.write('Only GitHub progress is available. Check Business for pending approvals.');
+  if (!readStatus && !readDelivery) terminal.write('Only GitHub progress is available. Check Inheriti® Business for pending approvals.');
   const started = Date.now();
   const pending = 'Waiting for GitHub Actions…';
   let presenter = createGithubSetupPresenter(terminal, repository, pending);
@@ -95,7 +95,7 @@ export async function checkGithubDelivery({ repository, branch, path, yaml, run,
           // A failed signed request ends the terminal session. Keep watching the original GitHub run.
           readDelivery = undefined;
           presenter?.close();
-          terminal.write('Live approval status unavailable. Check Business for pending requests.');
+          terminal.write('Live approval status unavailable. Check Inheriti® Business for pending requests.');
           presenter = createGithubSetupPresenter(terminal, repository, pending);
         }
       }
@@ -121,9 +121,9 @@ export async function checkGithubDelivery({ repository, branch, path, yaml, run,
         const reason = job.conclusion === 'timed_out' ? 'timed out' : job.conclusion === 'cancelled' ? 'was cancelled'
           : job.conclusion === 'skipped' ? 'was skipped' : 'failed';
         terminal.writeError(`Delivery was not verified. The use-secret job ${reason}.`);
-        if (business) terminal.write(`Business snapshot at job completion · ${business}`);
+        if (business) terminal.write(`Status at job completion · ${business}`);
         if (earlierRun && /^\d+\/\d+$/.test(earlierRun))
-          terminal.write(`Earlier run ${earlierRun} still has an authorized reveal. Check it in Business before retrying.`);
+          terminal.write(`Earlier run ${earlierRun} still has an authorized reveal. Check it in Inheriti® Business before retrying.`);
         if (Number.isSafeInteger(job.id) && job.id > 0)
           terminal.write(`Review job  https://github.com/${repository}/actions/runs/${id}/job/${job.id}`);
         else terminal.write('Review the GitHub run above before retrying.');

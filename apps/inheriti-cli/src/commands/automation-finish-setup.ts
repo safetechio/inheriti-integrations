@@ -47,8 +47,8 @@ const WORKLOAD_LABELS: Record<WorkloadDetail, string> = {
 class StepFailed extends Error {}
 
 /**
- * Finishes an automation the customer approved in Business. Every step reuses the matching CLI command and
- * is safe to rerun: the connection and plan access keep the IDs Business reserved for this setup.
+ * Finishes an automation the customer approved in Inheriti® Business. Every step reuses the matching CLI command and
+ * is safe to rerun: the connection and plan access keep the IDs Inheriti® Business reserved for this setup.
  */
 export async function automationFinishSetup(
   context: CliContext, configuration: CliConfiguration, terminal: Terminal, argv: readonly string[], signal: AbortSignal,
@@ -148,7 +148,7 @@ export async function automationFinishSetup(
     if (remote) {
       if (!await prepareRunnerDeployment(setup, values, configuration, operations, terminal, signal)) return 0;
       await ensurePlanAccess(operations, setup, run, context, configuration, terminal, signal);
-      terminal.write('Plan access active. Use the startup command shown on the target. Check first use in Business.');
+      terminal.write('Plan access active. Use the startup command shown on the target. Check first use in Inheriti® Business.');
       return 0;
     }
     let verifyDelivery: ((signal: AbortSignal) => Promise<void>) | undefined;
@@ -156,7 +156,7 @@ export async function automationFinishSetup(
     const connection = (await operations.listConnections()).find(item => item.id === setup.connectionId);
     if (connection && (connection.provider !== setup.provider || connection.environment !== configuration.environment ||
         !['VERIFIED', 'PENDING_VERIFICATION'].includes(connection.status)))
-      throw new Error('The reserved connection is unavailable or does not match this deployment. Review it in Business.');
+      throw new Error('The reserved connection is unavailable or does not match this deployment. Review it in Inheriti® Business.');
     if (setup.destination === 'portable-runner') {
       const keyPath = process.env.INHERITI_AUTOMATION_PRIVATE_KEY_FILE;
       if (signal.aborted) return 0;
@@ -174,7 +174,7 @@ export async function automationFinishSetup(
       const presentation = { guided: terminal.interactive, details: !!options.details };
       const linked = connection?.trust.method === 'GITHUB_ACTIONS_OIDC' ? connection.trust.repositoryName : setup.repository;
       if (linked && setup.repository && linked.toLowerCase() !== setup.repository.toLowerCase())
-        throw new Error('The linked repository differs from the approved repository. Review this setup in Business.');
+        throw new Error('The linked repository differs from the approved repository. Review this setup in Inheriti® Business.');
       const repository = terminal.interactive ? await chooseGithubRepository(linked, signal) : setup.repository;
       if (terminal.interactive && (!repository || signal.aborted)) return 0;
       let target: WorkflowTarget | undefined;
@@ -213,17 +213,14 @@ export async function automationFinishSetup(
         terminal.write('Delivery was not tested. Run your workflow in GitHub Actions with pairing off, then check the widget.');
         return 0;
       }
-      const choice = await promptSelect('Verify secret delivery now?', [
-        { value: 'verify', label: 'Verify delivery (Recommended)' },
-        { value: 'later', label: 'Later' },
-      ], signal);
-      const confirmed = choice === 'verify' && !signal.aborted && await promptSelect(
+      const choice = await promptSelect(
         `Run use-secret for ${setup.serviceName} in GitHub Actions with real secrets?`, [
-          { value: 'later', label: 'Later' },
-          { value: 'run', label: 'Run with real secrets' },
-        ], signal) === 'run';
-      if (!confirmed || signal.aborted) {
-        terminal.write('To verify later, select Run workflow in GitHub Actions and leave pair_inheriti unchecked.');
+          { value: 'run', label: 'Run with real secrets (Recommended)', description: 'Verify delivery now' },
+          { value: 'later', label: 'Later', description: 'The widget will wait for the first delivery' },
+        ], signal, { requireSelection: true });
+      if (choice !== 'run' || signal.aborted) {
+        terminal.write('Plan access remains active. The widget is waiting for the first delivery.');
+        terminal.write('To finish, select Run workflow in GitHub Actions and leave pair_inheriti unchecked.');
         return 0;
       }
       try { await verifyDelivery(signal); }
@@ -251,7 +248,7 @@ async function completeWorkload(setup: ApprovedAutomationSetup, options: Options
   const workload: Workload = {};
   for (const detail of WORKLOAD_DETAILS[setup.destination]) {
     if (setup.workload[detail] && options[detail] && setup.workload[detail] !== options[detail])
-      throw new Error(`${WORKLOAD_LABELS[detail]} differs from the approved setup. Review the destination in Business.`);
+      throw new Error(`${WORKLOAD_LABELS[detail]} differs from the approved setup. Review the destination in Inheriti® Business.`);
     let value = setup.workload[detail] || options[detail];
     if (!value && terminal.interactive) value = (await promptText(WORKLOAD_LABELS[detail], 'Type the value · Esc cancels'))?.trim();
     if (!value) throw new Error(`${WORKLOAD_LABELS[detail]} is missing. Pass --${detail} VALUE.`);
@@ -270,7 +267,7 @@ export function approvedPlanValues(plan: { name: string; assets: Parameters<type
   const selectors: string[] = [];
   const overrides = setup.fields.flatMap(field => {
     const own = selectorsFor(plan.assets, field);
-    if (!own.length) throw new Error('The values approved for this setup are no longer in the plan. Approve the setup again in Business.');
+    if (!own.length) throw new Error('The values approved for this setup are no longer in the plan. Approve the setup again in Inheriti® Business.');
     selectors.push(...own);
     return field.envName && own.length === 1 ? [{ selector: own[0]!, envName: field.envName }] : [];
   });
@@ -279,7 +276,7 @@ export function approvedPlanValues(plan: { name: string; assets: Parameters<type
       ? { onlyFields: [...new Set(selectors)], mappings: overrides }
       : { mapAll: true }) };
   } catch {
-    throw new Error('The values approved for this setup are no longer in the plan. Approve the setup again in Business.');
+    throw new Error('The values approved for this setup are no longer in the plan. Approve the setup again in Inheriti® Business.');
   }
 }
 

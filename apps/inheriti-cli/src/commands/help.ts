@@ -26,7 +26,7 @@ ${CLI_COMMAND} <command>
   automations examples list|show|init Discover and generate automation starters
   automations grants PLAN_ID List safe grant metadata for one plan
   automations status  Show setup and execution progress
-  automations finish-setup  Finish an automation approved in Business
+  automations finish-setup  Finish an automation approved in Inheriti® Business
   automations create|verify|trust|disable|usage|runtime Manage connections and runtime guidance
   automations pair start|redeem|aws|google Verify a workload without copying its proof
   secrets publish aws|google Copy approved plan fields to cloud secret stores (optional)
@@ -55,7 +55,7 @@ ${CLI_COMMAND} <command>
   secrets resolve [id] --field asset.field --allow-plaintext-output
                      Resolve one field for a machine wrapper. Raw output is intended for a pipe.
   automation setup CODE_OR_ID [--organization ID] [--on-runner|--prepare-deployment] [--details]  Review an approved automation
-  setup CODE_OR_ID   Review an approved automation from Business
+  setup CODE_OR_ID   Review an approved automation from Inheriti® Business
   setup [--yes|--no-completion] [--shell bash|zsh|fish]
                      Enable shell autocomplete (Yes is the default)
   completion <shell> Print the tab-completion script for bash, zsh or fish
@@ -112,7 +112,7 @@ Read readiness from a running starter at an HTTP loopback origin, for example ht
     'safekey-agent policy': `Usage: inheriti safekey-agent policy init [FILE] [--mode basic|advanced]
        inheriti safekey-agent policy <edit|validate> [FILE]
 
-Basic is the default and accepts every request authorised by Inheriti Business. Advanced lets you set conditions such as a schedule. The default file is SAFEKEY_AGENT_POLICY_FILE or policy.json in the Agent data directory.`,
+Basic is the default and accepts every request authorised by Inheriti® Business. Advanced lets you set conditions such as a schedule. The default file is SAFEKEY_AGENT_POLICY_FILE or policy.json in the Agent data directory.`,
     skill: `Usage: inheriti skill install [--target codex|claude|all | --directory ABSOLUTE_PATH]\n\nChoose where to install the bundled agent skill. Regular commands never ask you to install a skill. Run skill install again to choose a target. Scripts must specify a target or directory.`,
     login: `Usage: inheriti login\n\nSign in using the system browser. Requires an interactive terminal.`,
     logout: `Usage: inheriti logout\n\nSign out and clear the locally stored operator session. This does not delete plans or plan data.`,
@@ -128,10 +128,10 @@ Basic is the default and accepts every request authorised by Inheriti Business. 
     'automations finish-setup': `Usage: inheriti automations finish-setup --setup CODE_OR_ID [--organization ID] [--on-runner|--prepare-deployment] [--details] [--project ID] [--region REGION] [--cluster NAME] [--service NAME] [--job NAME] [--instance ID] [--expect-revision REVISION] [--expect-role IAM_ROLE_ARN]\n\n` +
       `Finish an automation the customer approved in Inheriti® Business. Reads the approved destination, plan, responsible member, values and workload details, then creates the connection with its reserved ID, verifies the workload identity, gives it access to the plan and prepares its configuration. A terminal asks for missing details and confirms provider changes separately. EC2 scripts pass --run-as-user USER -- /path/to/app ARGS... for a systemd preview. Container previews do not deploy an image. GitHub runs inside a clone of the approved repository. Interactive setup offers an optional delivery check for generated workflows after access is active. For portable setups, pass --on-runner only on the trusted Linux or macOS runner. This registers a local signing key and writes inheriti-start.sh in the current directory without overwriting existing files. Rerunning skips finished steps. No credential value is shown.`,
     'automations status': `Usage: inheriti automations status [--organization ID] [--plan ID] [--connection ID] [--job ID] [--watch] [--json]\n\nRead setup and recent execution progress for any automation provider. A terminal can select a missing plan or connection; scripts must pass both. --job narrows to one known attempt. --watch polls every five seconds until Ctrl+C; combined with --json it emits one JSON object per line. It never starts an action or verifies the external provider run.`,
-    'automations list': `Usage: inheriti automations list [--all]\n\nPrint safe operational connection metadata for the selected Inheriti® Business Organisation. Includes the managing team ID when supplied by Business. Use --all to include disabled connections.`,
+    'automations list': `Usage: inheriti automations list [--all]\n\nPrint safe operational connection metadata for the selected Inheriti® Business Organisation. Includes the managing team ID when supplied by Inheriti® Business. Use --all to include disabled connections.`,
     'automations grants': `Usage: inheriti automations grants PLAN_ID [--all]\n\nPrint safe operational grant metadata for one plan in the selected Inheriti® Business Organisation. Use --all to include revoked grants and grants linked to inactive connections.`,
     'automations create': `GitHub: inheriti automations create github [--organization ID] [--repository OWNER/REPO] [--environment GH_ENV] [--workflow FILE.yml] [--managing-team ID]\nRun inside the intended repository with gh installed and authenticated. Classic OAuth tokens need the workflow scope; use gh auth refresh -h github.com -s workflow if prompted. With --managing-team, GitHub reuses only an active match assigned to that team. A disabled match stays disabled and a fresh connection is created. Setup and plan grant are separate.\n\nUsage: inheriti automations create [--organization ID] --name NAME --provider GITHUB|GOOGLE_CLOUD|AWS|PORTABLE ` +
-      `--deployment-environment TEST|LIVE [--id ID] [--managing-team ID] PROVIDER_FIELDS\n\nFor either create form, --managing-team takes a Business team UUID. Pass it when a team has been selected or Business requires a choice among eligible teams. Business validates eligibility.\n\nGITHUB: --repository OWNER/REPO ` +
+      `--deployment-environment TEST|LIVE [--id ID] [--managing-team ID] PROVIDER_FIELDS\n\nFor either create form, --managing-team takes an Inheriti® Business team UUID. Pass it when a team has been selected or Inheriti® Business requires a choice among eligible teams. Inheriti® Business validates eligibility.\n\nGITHUB: --repository OWNER/REPO ` +
       `from the repository URL; --environment NAME from Settings > Environments and the job; ` +
       `--workflow 'OWNER/REPO/.github/workflows/FILE.yml@refs/heads/BRANCH' for the file and branch ` +
       `that run it. GOOGLE_CLOUD: --audience-base URI is a stable nonsecret value you choose; ` +
@@ -270,11 +270,11 @@ Basic is the default and accepts every request authorised by Inheriti Business. 
     'plans abort': `Usage: inheriti plans abort PLAN_ID\n\nAbandon the current access request for this operator. The next reveal starts a new access flow.`,
     automation: 'Usage: inheriti automation setup CODE_OR_ID | --enroll',
     'automation setup': `Usage: inheriti automation setup CODE_OR_ID [--organization ID] [--on-runner|--prepare-deployment] [--details]\n\nUsage: inheriti automation setup --enroll\n\nKeep the widget open. If the widget includes --terminal, the widget detects your terminal automatically. Approve the CLI session in SafeKey Mobile only if the code matches your terminal. Otherwise a fresh profile opens SafeID. The approved runner location determines where setup runs. On a workstation, --prepare-deployment writes inheriti-runner.json. Deploy this file and run inheriti automation setup --enroll on the target using the same CLI version. Compare fingerprints in both terminals before confirming. For Docker Compose, run in the folder with one Compose file. Choose a service and review compose.inheriti.yaml before applying the printed command. For a fixed service image with Node.js 22+ and /bin/sh, choose Add the runtime automatically. Existing builds or pull policies require the matching CLI in the image. Add --details to see IDs. Use --on-runner only on the intended custom runner. See inheriti automations finish-setup --help for scripts.`,
-    setup: `Usage: inheriti setup CODE_OR_ID [--details]\n\nReview an approved automation in an interactive terminal. Press Tab at the review prompt to see IDs and field mappings. Use the exact command from Business for terminal approval.\n\nUsage: inheriti setup [--yes|--no-completion] [--shell bash|zsh|fish]\n\nOffer to enable shell ` +
+    setup: `Usage: inheriti setup CODE_OR_ID [--details]\n\nReview an approved automation in an interactive terminal. Press Tab at the review prompt to see IDs and field mappings. Use the exact command from Inheriti® Business for terminal approval.\n\nUsage: inheriti setup [--yes|--no-completion] [--shell bash|zsh|fish]\n\nOffer to enable shell ` +
       `autocomplete, with Yes selected by default. --yes installs without prompting; --no-completion ` +
       `skips. No configuration or sign-in is required.`,
     completion: `Usage: inheriti completion <bash|zsh|fish>\n\nPrint a shell-completion script. This command does not require configuration or sign-in.`,
-    update: `Usage: inheriti update [--install]\n\nCheck for an update in this build's channel. --install confirms and installs it with npm. A newer Business CLI build is required after sign-in and before authenticated commands.`,
+    update: `Usage: inheriti update [--install]\n\nCheck for an update in this build's channel. --install confirms and installs it with npm. A newer Inheriti® Business CLI build is required after sign-in and before authenticated commands.`,
     help: `Usage: inheriti help [COMMAND [SUBCOMMAND]]\n\nExamples:\n  inheriti help plans reveal\n  inheriti plans reveal --help`,
   };
   return details[command] ?? usage(environmentVariables);

@@ -38,7 +38,7 @@ function checkTrust(actual: AutomationConnection, expected: AutomationConnection
       !['VERIFIED', 'PENDING_VERIFICATION'].includes(actual.status) || trust.method !== 'PORTABLE_SIGNED_ASSERTION' ||
       expected.trust.method !== 'PORTABLE_SIGNED_ASSERTION' || trust.publicKey.trim() !== expected.trust.publicKey.trim() ||
       trust.runnerSubject !== expected.id || trust.keyId !== expected.trust.keyId || trust.environment !== expected.environment)
-    throw new Error('Runner identity differs from the reserved connection. Restore the original key or review access in Business.');
+    throw new Error('Runner identity differs from the reserved connection. Restore the original key or review access in Inheriti® Business.');
 }
 
 export async function prepareRunnerDeployment(setup: ApprovedAutomationSetup, mappings: Mapping[], config: CliConfiguration,
@@ -69,7 +69,7 @@ export async function prepareRunnerDeployment(setup: ApprovedAutomationSetup, ma
   if (existing && replacing) {
     if (!operations.changeTrust || setup.runnerMode !== 'DEPLOYMENT' || existing.trust.method !== 'PORTABLE_SIGNED_ASSERTION' ||
         existing.revision === undefined || !Number.isSafeInteger(existing.revision) || existing.revision < 1)
-      throw new Error('Runner identity changed. Review access in Business before replacing this target.');
+      throw new Error('Runner identity changed. Review access in Inheriti® Business before replacing this target.');
     checkTrust(existing, connectionFor(manifest, existing.trust.publicKey));
     terminal.write('A different key is registered. Stop unless you are replacing a lost or retired runner.');
     terminal.write('Replacement invalidates the old key and suspends all linked grants. Only this plan will be reactivated.');
@@ -92,7 +92,7 @@ export async function prepareRunnerDeployment(setup: ApprovedAutomationSetup, ma
     const window = await operations.startPairing(expected.id);
     terminal.write(`Choose Verify on the target before ${window.expiresAt}. Then continue here.`);
     if (await promptSelect('Has the target completed verification?', [
-      { value: 'verified', description: 'Check verification in Business' },
+      { value: 'verified', description: 'Check verification in Inheriti® Business' },
       { value: 'pause', description: 'Pause and rerun setup later' },
     ], signal) !== 'verified' || signal.aborted) return false;
   }
@@ -103,7 +103,7 @@ export async function prepareRunnerDeployment(setup: ApprovedAutomationSetup, ma
 }
 
 export async function enrollRunner(config: CliConfiguration, terminal: Terminal) {
-  if (!terminal.interactive || !config.business) throw new Error('Open an interactive Business CLI on the target.');
+  if (!terminal.interactive || !config.business) throw new Error('Open an interactive Inheriti® Business CLI on the target.');
   const stat = await lstat(file);
   if (!stat.isFile() || stat.size > 65536) throw new Error('Invalid runner manifest.');
   const content = await readFile(file, 'utf8');
@@ -133,7 +133,7 @@ export async function enrollRunner(config: CliConfiguration, terminal: Terminal)
   terminal.write(`Fingerprint: ${fingerprint(content, runner.publicKey)}`);
   terminal.write('Compare both consoles. Wait for the operator to open pairing before verifying.');
   const action = await promptSelect('Next step', [
-    { value: 'cancel', description: 'Stop' }, { value: 'verify', description: 'Verify with Business' },
+    { value: 'cancel', description: 'Stop' }, { value: 'verify', description: 'Verify with Inheriti® Business' },
     { value: 'restore', description: 'Restore launcher only for an already verified runner' },
   ]);
   if (action !== 'verify' && action !== 'restore') return 0;
@@ -142,7 +142,7 @@ export async function enrollRunner(config: CliConfiguration, terminal: Terminal)
     try {
       await pairAutomationIdentity(config.apiUrl, runner.identity);
     } catch {
-      throw new Error('Verification failed. Check that Business supports target enrollment and the operator opened pairing for this key. Rerun automation setup --enroll with the same key.');
+      throw new Error('Verification failed. Check that Inheriti® Business supports target enrollment and the operator opened pairing for this key. Rerun automation setup --enroll with the same key.');
     }
   }
   if (compose) {

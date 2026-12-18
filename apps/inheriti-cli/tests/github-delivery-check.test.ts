@@ -62,7 +62,7 @@ it('reports only the exact run attempt and requires a pending relay before menti
   await check();
   const output = terminal.write.mock.calls.flat();
   expect(output.filter(line => line.includes('SafeKey Mobile'))).toHaveLength(1);
-  expect(output.join(' ')).toContain('Business · authorized');
+  expect(output.join(' ')).toContain('Inheriti® Business · authorized');
 });
 
 it('uses GitHub progress when Business is unavailable and closes the live region', async () => {

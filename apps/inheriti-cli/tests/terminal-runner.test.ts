@@ -81,7 +81,7 @@ it.each([
   const fetch = vi.spyOn(globalThis, 'fetch')
   try {
     await expect(runTerminalSetup({} as never, 'ABCD-3A37E640', { business: true, ...config } as never,
-      { interactive: true } as never, new AbortController().signal)).rejects.toThrow('Business CLI')
+      { interactive: true } as never, new AbortController().signal)).rejects.toThrow('Inheriti® Business CLI')
     expect(fetch).not.toHaveBeenCalled()
   } finally { fetch.mockRestore() }
 })

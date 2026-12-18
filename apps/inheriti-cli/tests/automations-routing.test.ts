@@ -153,7 +153,7 @@ it.each(['automation', ''])('routes remote setup and enrollment with prefix %s',
   context.mockClear();
   const { code, output } = await run('dev', [...route, '--enroll'], false);
   expect(code).toBe(1);
-  expect(output.writeError).toHaveBeenCalledWith(expect.stringContaining('interactive Business CLI'));
+  expect(output.writeError).toHaveBeenCalledWith(expect.stringContaining('interactive Inheriti® Business CLI'));
   expect(context).not.toHaveBeenCalled();
 });
 

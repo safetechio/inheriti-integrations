@@ -1,12 +1,12 @@
-# Configure Business automations with the CLI
+# Configure Inheriti® Business automations with the CLI
 
-This guide covers the local and dev TEST builds. A Business operator configures the connection and a plan editor grants access. The workload later runs the normal reveal: SafeKey Mobile custody, authentication, plan policy, and audit still apply. On dev, install the published CLI with `npm install -g @safetech/inheriti-cli@dev` after the dev package has been released; it points to the deployed Business dev API. The Business UI and API must also be deployed to dev before testing this guide there.
+This guide covers the local and dev TEST builds. An Inheriti® Business operator configures the connection and a plan editor grants access. The workload later runs the normal reveal: SafeKey Mobile custody, authentication, plan policy, and audit still apply. On dev, install the published CLI with `npm install -g @safetech/inheriti-cli@dev` after the dev package has been released; it points to the deployed Inheriti® Business dev API. The Inheriti® Business UI and API must also be deployed to dev before testing this guide there.
 
 ## Start here
 
 This walkthrough uses a plan with fields such as `database.username` and `database.password`. These selectors are **not** secret values. Map each field to the environment variable your application already reads, for example `DB_USER=database.username` and `DB_PASSWORD=database.password`. Inheriti supplies the values to the application process when it starts; the values do not belong in the cloud service configuration. Choose real fields from your plan's **Data** tab.
 
-1. [Check Business permissions](#1-check-access-before-collecting-provider-details).
+1. [Check Inheriti® Business permissions](#1-check-access-before-collecting-provider-details).
 2. Choose where the command will actually run: [GitHub Actions](#github-actions), [Google Cloud Run](#google-cloud-run), [AWS ECS](#aws-ecs), an [AWS EC2 instance](#aws-ec2-instance), or a [custom runner / Ansible](#custom-runner-and-ansible). Create a connection for that workload's identity.
 3. [Verify the connection and grant it access to a plan](#3-verify-identity-then-grant-plan-access).
 4. [Run the provider's example and check the plan logs](#4-execute-and-check-the-result). An approval in SafeKey Mobile may be required by the plan's reveal policy.
@@ -24,15 +24,15 @@ inheriti organizations use
 inheriti automations list
 ```
 
-Select the organization in the terminal. If `automations list` says you cannot manage automation, stop here and ask an organization settings manager to create the connection. To grant access, you must also be able to edit the protected plan. The Business API checks both permissions again when you save. These commands are available in local, dev, stg, and prod CLI builds; the UI hides setup sections when the member lacks the required permission.
+Select the organization in the terminal. If `automations list` says you cannot manage automation, stop here and ask an organization settings manager to create the connection. To grant access, you must also be able to edit the protected plan. The Inheriti® Business API checks both permissions again when you save. These commands are available in local, dev, stg, and prod CLI builds; the UI hides setup sections when the member lacks the required permission.
 
 No provider API key, private key, password, or identity token belongs in CLI arguments or an agent conversation. The only setup window asks for a short-lived identity proof.
 
 ## 2. Create one connection
 
-Pick the provider whose identity the **running workload** will use. `--deployment-environment TEST` selects the Business connection environment; a provider's `--environment` is a separate exact-match identity field. The command prints a connection ID. For GitHub and Google Cloud it also prints the exact audience to request; copy that output into the workload configuration.
+Pick the provider whose identity the **running workload** will use. `--deployment-environment TEST` selects the Inheriti® Business connection environment; a provider's `--environment` is a separate exact-match identity field. The command prints a connection ID. For GitHub and Google Cloud it also prints the exact audience to request; copy that output into the workload configuration.
 
-Add `--managing-team TEAM_ID` to either create form when a Business team is selected. If Business offers multiple eligible teams, choose the intended team and use its UUID. Business verifies eligibility. With this flag, GitHub creation only reuses a matching active connection assigned to that team. Check a connection’s assignment with `inheriti automations list`.
+Add `--managing-team TEAM_ID` to either create form when an Inheriti® Business team is selected. If Inheriti® Business offers multiple eligible teams, choose the intended team and use its UUID. Inheriti® Business verifies eligibility. With this flag, GitHub creation only reuses a matching active connection assigned to that team. Check a connection’s assignment with `inheriti automations list`.
 
 ### GitHub Actions
 
@@ -42,7 +42,7 @@ Automatic edits require a manual workflow with one supported Ubuntu job, a fixed
 
 A local save or pull request stops before verification and plan access. After merging the unchanged reviewed file, resume on the same machine with the same connection, field mappings and release. Confirm real delivery and application success separately. Leave old credentials intact until their consumers are verified.
 
-For a generated GitHub workflow, interactive widget setup offers **Verify delivery** after plan access is active. This starts a real GitHub Actions run with pairing off and waits up to two minutes for the `use-secret` job. Approve any required SafeKey Mobile request. **Later** keeps plan access active. To test later, open the workflow link, select **Run workflow** and leave `pair_inheriti` unchecked. Review customised workflows separately before running them.
+For a generated GitHub workflow, interactive widget setup offers **Run with real secrets (Recommended)** after plan access is active. This starts a real GitHub Actions run with pairing off and waits up to two minutes for the `use-secret` job. Approve any required SafeKey Mobile request. Use the arrow keys to choose an option and Enter to confirm. **Later** keeps plan access active and leaves the widget waiting for the first delivery. To test later, open the workflow link, select **Run workflow** and leave `pair_inheriti` unchecked. Review customised workflows separately before running them.
 
 For the dedicated workflow using explicit flags, open your repository or project folder before running these commands. The CLI detects the GitHub repository and its default branch from that folder. Use the selectors above each snippet; no repository name, identity token or ID needs to be copied by hand.
 
@@ -138,15 +138,15 @@ inheriti automations create --name 'EC2 application' --provider AWS \
   --deployment-environment TEST --region REGION --instance i-INSTANCE_ID
 ```
 
-This creates the pending connection. The instance later obtains its own temporary credentials through IMDSv2. It must be able to reach the Business API, and its service user must have access to the installed Inheriti CLI. The CLI does not change the EC2 instance or its application at this step.
+This creates the pending connection. The instance later obtains its own temporary credentials through IMDSv2. It must be able to reach the Inheriti® Business API, and its service user must have access to the installed Inheriti CLI. The CLI does not change the EC2 instance or its application at this step.
 
-For the initial identity check, use the operator's computer. Its AWS CLI needs `ec2:DescribeInstances`, `iam:GetInstanceProfile`, `ssm:DescribeInstanceInformation`, `ssm:SendCommand`, and `ssm:GetCommandInvocation`. The instance must be an online SSM managed Linux instance with the CLI installed at `/usr/local/bin/inheriti` and network access to Business. The wrapper checks the attached role, opens the pairing window, and runs the proof once through Systems Manager:
+For the initial identity check, use the operator's computer. Its AWS CLI needs `ec2:DescribeInstances`, `iam:GetInstanceProfile`, `ssm:DescribeInstanceInformation`, `ssm:SendCommand`, and `ssm:GetCommandInvocation`. The instance must be an online SSM managed Linux instance with the CLI installed at `/usr/local/bin/inheriti` and network access to Inheriti® Business. The wrapper checks the attached role, opens the pairing window, and runs the proof once through Systems Manager:
 
 ```bash
 inheriti automations pair ec2 --connection CONNECTION_ID --region REGION --instance i-INSTANCE_ID
 ```
 
-The instance profile supplies the AWS proof; the command sends it directly to Business without printing credentials or remote output. After Business shows the connection as verified, continue with the plan grant and systemd preparation below.
+The instance profile supplies the AWS proof; the command sends it directly to Inheriti® Business without printing credentials or remote output. After Inheriti® Business shows the connection as verified, continue with the plan grant and systemd preparation below.
 
 ### Custom runner and Ansible
 
@@ -162,7 +162,7 @@ inheriti automations create --name 'Custom deployment runner' --provider PORTABL
   --environment "$RUNNER_ENV"
 ```
 
-This command reads only the public key. Shell command substitution removes its final newline; the CLI restores that newline and validates the canonical Ed25519 PEM before sending it to Business. Its PEM content is an argument, so use this only with a public key file; never substitute a private key file. The local TEST E2E created and verified a Custom runner connection with a fresh signed assertion.
+This command reads only the public key. Shell command substitution removes its final newline; the CLI restores that newline and validates the canonical Ed25519 PEM before sending it to Inheriti® Business. Its PEM content is an argument, so use this only with a public key file; never substitute a private key file. The local TEST E2E created and verified a Custom runner connection with a fresh signed assertion.
 
 ## 3. Verify identity, then grant plan access
 
@@ -172,7 +172,7 @@ The connection created in step 2 is initially pending. The Cloud Run, ECS, and E
 inheriti automations pair start --connection CONNECTION_ID
 ```
 
-The image must already contain Inheriti CLI and be able to reach Business. The Cloud Run wrapper reads the selected service or job, creates a temporary job with its pinned image and service account, opens the pairing window, executes it once, and deletes it. It does not change the source workload. It refuses network or volume settings it cannot safely carry over. The ECS wrapper uses the image digest of a healthy running task, registers a temporary task definition with its task role and network settings, then removes it. The EC2 wrapper uses Systems Manager to run the proof with the instance role. Do not use your desktop's `gcloud` or `aws` identity to redeem.
+The image must already contain Inheriti CLI and be able to reach Inheriti® Business. The Cloud Run wrapper reads the selected service or job, creates a temporary job with its pinned image and service account, opens the pairing window, executes it once, and deletes it. It does not change the source workload. It refuses network or volume settings it cannot safely carry over. The ECS wrapper uses the image digest of a healthy running task, registers a temporary task definition with its task role and network settings, then removes it. The EC2 wrapper uses Systems Manager to run the proof with the instance role. Do not use your desktop's `gcloud` or `aws` identity to redeem.
 
 ```bash
 # Cloud Run service (use --job JOB for an existing Cloud Run job).
@@ -184,7 +184,7 @@ inheriti automations pair aws --connection CONNECTION_ID --region REGION \
   --cluster CLUSTER --service SERVICE
 ```
 
-The wrappers set the nonsecret provider and connection settings, including the exact Google Cloud audience. The job/task must run with the configured identity; GitHub Actions uses its native OIDC variables and expected audience without setting the provider variable. The CLI obtains a fresh native proof and sends it directly to Business; the proof never belongs in command arguments, chat, logs, or source control. If the window expires, retry the appropriate pairing command. The normal service is configured in the next section, after verification and grant activation.
+The wrappers set the nonsecret provider and connection settings, including the exact Google Cloud audience. The job/task must run with the configured identity; GitHub Actions uses its native OIDC variables and expected audience without setting the provider variable. The CLI obtains a fresh native proof and sends it directly to Inheriti® Business; the proof never belongs in command arguments, chat, logs, or source control. If the window expires, retry the appropriate pairing command. The normal service is configured in the next section, after verification and grant activation.
 
 After the connection is verified, run these commands on the **operator's desktop** with the same organization selected in step 1. The CLI shows a selector whenever an ID is omitted; it does not automatically choose a plan, connection, member, or grant.
 
@@ -193,14 +193,14 @@ inheriti automations grant create
 inheriti automations grant activate
 ```
 
-1. **Create the grant:** choose the **protected Business plan** whose data the workload needs, choose that same connection, then choose the **responsible organization member**. This member is accountable for the automation. The CLI prints the new grant ID, and its status remains pending.
+1. **Create the grant:** choose the **protected Inheriti® Business plan** whose data the workload needs, choose that same connection, then choose the **responsible organization member**. This member is accountable for the automation. The CLI prints the new grant ID, and its status remains pending.
 2. **Activate:** choose the **same plan**, then the **grant just created**. Review the choices before activation. A plan editor must perform the grant steps if your account lacks plan edit permission. Use `inheriti automations grants PLAN_ID` to inspect the plan's grants and IDs afterward.
 
-The short commands above depend on terminal selectors. If you already know the nonsecret IDs, you can pass them explicitly: `inheriti automations grant create --plan PLAN_ID --connection CONNECTION_ID --member MEMBER_ID`, then `inheriti automations grant activate --plan PLAN_ID --grant GRANT_ID`. Get `PLAN_ID` from Business plan details, `CONNECTION_ID` from step 2 or `inheriti automations list`, `MEMBER_ID` from the organization's members, and `GRANT_ID` from the create output or `inheriti automations grants PLAN_ID`. For workloads unable to run the CLI in a pairing window, `inheriti automations verify --connection CONNECTION_ID` remains an advanced manual fallback requiring an interactive desktop and secure proof transfer.
+The short commands above depend on terminal selectors. If you already know the nonsecret IDs, you can pass them explicitly: `inheriti automations grant create --plan PLAN_ID --connection CONNECTION_ID --member MEMBER_ID`, then `inheriti automations grant activate --plan PLAN_ID --grant GRANT_ID`. Get `PLAN_ID` from Inheriti® Business plan details, `CONNECTION_ID` from step 2 or `inheriti automations list`, `MEMBER_ID` from the organization's members, and `GRANT_ID` from the create output or `inheriti automations grants PLAN_ID`. For workloads unable to run the CLI in a pairing window, `inheriti automations verify --connection CONNECTION_ID` remains an advanced manual fallback requiring an interactive desktop and secure proof transfer.
 
 **Only after verification and activation** can the workload request the plan field. These commands configure Inheriti access; they do not create a GitHub repository, Cloud Run job, ECS task, or provider identity. `inheriti automations trust` changes nonsecret provider identity settings and requires fresh verification. `inheriti automations grant revoke` or `inheriti automations disable` ends access.
 
-To correct a mistake, use `inheriti automations trust --connection ID --provider ...` (MCP: `change_automation_trust`) for the provider identity, or `inheriti automations grant member --plan PLAN_ID --grant GRANT_ID --member MEMBER_ID` (MCP: `replace_automation_responsible_member`) for the responsible member. To stop access for one plan, use `inheriti automations grant revoke --plan PLAN_ID --grant GRANT_ID` (MCP: `revoke_automation_grant`); you can create a fresh grant for the same connection and plan after revocation once the Business API migration is deployed. To stop the connection for every plan, use `inheriti automations disable --connection ID` (MCP: `disable_automation_connection`). Disabling and revoking retain audit history; a disabled connection cannot be reactivated, so create a new one if needed.
+To correct a mistake, use `inheriti automations trust --connection ID --provider ...` (MCP: `change_automation_trust`) for the provider identity, or `inheriti automations grant member --plan PLAN_ID --grant GRANT_ID --member MEMBER_ID` (MCP: `replace_automation_responsible_member`) for the responsible member. To stop access for one plan, use `inheriti automations grant revoke --plan PLAN_ID --grant GRANT_ID` (MCP: `revoke_automation_grant`); you can create a fresh grant for the same connection and plan after revocation once the Inheriti® Business API migration is deployed. To stop the connection for every plan, use `inheriti automations disable --connection ID` (MCP: `disable_automation_connection`). Disabling and revoking retain audit history; a disabled connection cannot be reactivated, so create a new one if needed.
 
 ### Configure the workload once
 
@@ -236,7 +236,7 @@ Choose the verified connection when prompted, or pass `--connection CONNECTION_I
 
 `--apply` remains available for an optional immediate ECS update: it registers a new task definition, updates the service, waits for stability, and restores the previous task definition if rollout fails. It does not update your deployment configuration. Each new task or instance starts the application through the launcher, which obtains the current approved field values and injects the mapped variables into that process. A running process keeps its startup values; deploy or restart it to pick up changed values. To prepare a VM or Kubernetes workload, omit the managed target flags: the CLI prints a launcher and nonsecret configuration, but does not install them on the server or cluster. A standalone ECS task definition and a custom runner still need their scheduler or service configured by their owner. Use `inheriti help automations setup` for the exact flags and [AWS ECS task definition permissions](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html) or [Cloud Run service permissions](https://docs.cloud.google.com/run/docs/reference/iam/permissions) for the deployment account.
 
-For an ECS service, the preview shows its configured `healthCheckGracePeriodSeconds` when present. If the service uses container, load balancer, or VPC Lattice health checks, manual SafeKey approval can outlast that grace period. Check the plan's approval policy and choose a grace period appropriate for your actual authorization window in your ECS deployment configuration. The CLI does not change this service setting. During replacement, the new task waits for approval before the app starts; health checks may mark it unhealthy while the old task continues serving. If the task stops, an ECS service with a positive desired count starts another task, which repeats the injection and SafeKey request; stop or scale the service to zero when ending a test after a denial. If `--apply` reports an update, wait, or unstable deployment failure, inspect ECS service events, stopped task reasons, and Business plan logs. Confirm which task definition the service currently uses before retrying: the CLI attempts rollback only when the service still points at its new revision. Retry with a fresh preview and expected revision after fixing the cause; redeploy the corrected task definition through your normal pipeline so later replacements use the same configuration.
+For an ECS service, the preview shows its configured `healthCheckGracePeriodSeconds` when present. If the service uses container, load balancer, or VPC Lattice health checks, manual SafeKey approval can outlast that grace period. Check the plan's approval policy and choose a grace period appropriate for your actual authorization window in your ECS deployment configuration. The CLI does not change this service setting. During replacement, the new task waits for approval before the app starts; health checks may mark it unhealthy while the old task continues serving. If the task stops, an ECS service with a positive desired count starts another task, which repeats the injection and SafeKey request; stop or scale the service to zero when ending a test after a denial. If `--apply` reports an update, wait, or unstable deployment failure, inspect ECS service events, stopped task reasons, and Inheriti® Business plan logs. Confirm which task definition the service currently uses before retrying: the CLI attempts rollback only when the service still points at its new revision. Retry with a fresh preview and expected revision after fixing the cause; redeploy the corrected task definition through your normal pipeline so later replacements use the same configuration.
 
 The CLI can wait for the reveal session's reported expiry, but the Client SDK also controls its internal custodian wait. Ensure the deployed CLI includes a Client SDK release that waits against the session expiry; an older pinned SDK can end the SafeKey approval wait earlier even when ECS health settings allow more time.
 
@@ -248,11 +248,11 @@ inheriti automations setup --plan PLAN_ID --connection CONNECTION_ID --map-all \
   --run-as-user app --install -- /usr/bin/node /opt/my-app/server.js
 ```
 
-The CLI checks that the attached instance profile role matches the connection, shows the mappings and target paths, then asks before installing the launcher, run script and `systemd` unit through AWS Systems Manager. **Replace the application command after `--` with the real startup command on the instance; the sample Node path is not discovered by the CLI.** The instance must be an online SSM managed Linux host with the matching CLI already executable at `/usr/local/bin/inheriti`. Setup checks that the executable exists, and checks an absolute script path for common interpreters. Existing target files are not replaced. If the application command was wrong, rerun with `--install --replace` after correcting it; this only updates the run script when the launcher and unit still match and the service is stopped. Setup reloads `systemd` but does not enable or start the service. Review the new unit and disable the old application service before running `sudo systemctl enable --now my-app.service`, so the app does not start twice. Omit `--install` to print the scripts without changing EC2. Each boot or restart then runs `inheriti secrets exec` and waits for the existing Business authorization, Organisation Key and custodian share flow. A running process retains its startup values until restarted.
+The CLI checks that the attached instance profile role matches the connection, shows the mappings and target paths, then asks before installing the launcher, run script and `systemd` unit through AWS Systems Manager. **Replace the application command after `--` with the real startup command on the instance; the sample Node path is not discovered by the CLI.** The instance must be an online SSM managed Linux host with the matching CLI already executable at `/usr/local/bin/inheriti`. Setup checks that the executable exists, and checks an absolute script path for common interpreters. Existing target files are not replaced. If the application command was wrong, rerun with `--install --replace` after correcting it; this only updates the run script when the launcher and unit still match and the service is stopped. Setup reloads `systemd` but does not enable or start the service. Review the new unit and disable the old application service before running `sudo systemctl enable --now my-app.service`, so the app does not start twice. Omit `--install` to print the scripts without changing EC2. Each boot or restart then runs `inheriti secrets exec` and waits for the existing Inheriti® Business authorization, Organisation Key and custodian share flow. A running process retains its startup values until restarted.
 
 ## 4. Execute and check the result
 
-The configured service runs the CLI **inside its own workload** before starting your application. The protected plan ID comes from Business, the connection ID and expected audience come from `automations create`, and field selectors such as `database.username` and `database.password` come from the plan's **Data** tab. Those are nonsecret references. Configure them in the workload; never put the revealed values in GitHub YAML, Cloud Run environment settings, or an ECS task definition.
+The configured service runs the CLI **inside its own workload** before starting your application. The protected plan ID comes from Inheriti® Business, the connection ID and expected audience come from `automations create`, and field selectors such as `database.username` and `database.password` come from the plan's **Data** tab. Those are nonsecret references. Configure them in the workload; never put the revealed values in GitHub YAML, Cloud Run environment settings, or an ECS task definition.
 
 The command below is useful on an interactive custom runner. It prompts for nonsecret references and checks that the mapped variable reached the child process without printing it. A headless cloud service uses the setup command above instead of prompts.
 
@@ -306,8 +306,8 @@ In your Cloud Run **service or job**, attach the **same service account** whose 
 | Name | Value | Where it comes from |
 | --- | --- | --- |
 | `INHERITI_AUTOMATION_PROVIDER` | `GOOGLE_CLOUD` | Fixed CLI provider name. |
-| `INHERITI_AUTOMATION_CONNECTION_ID` | Connection ID | Output of `automations create` or Business connection details. |
-| `INHERITI_AUTOMATION_AUDIENCE` | Exact Expected audience | Output of `automations create` or Business connection details. |
+| `INHERITI_AUTOMATION_CONNECTION_ID` | Connection ID | Output of `automations create` or Inheriti® Business connection details. |
+| `INHERITI_AUTOMATION_AUDIENCE` | Exact Expected audience | Output of `automations create` or Inheriti® Business connection details. |
 
 The generated launcher contains the protected plan ID and field selectors; it contains no secret values. [Cloud Run service identity settings](https://cloud.google.com/run/docs/configuring/services/service-identity) explain where to attach the service account. To check the mapping inside a test container without printing either value, use:
 
@@ -326,7 +326,7 @@ In your ECS task definition, set the **task role** to the ARN configured in the 
 | Name | Value | Where it comes from |
 | --- | --- | --- |
 | `INHERITI_AUTOMATION_PROVIDER` | `AWS` | Fixed CLI provider name. |
-| `INHERITI_AUTOMATION_CONNECTION_ID` | Connection ID | Output of `automations create` or Business connection details. |
+| `INHERITI_AUTOMATION_CONNECTION_ID` | Connection ID | Output of `automations create` or Inheriti® Business connection details. |
 | `AWS_REGION` | Task's AWS region | ECS task location. |
 
 The generated launcher contains the protected plan ID and field selectors; it contains no secret values. The [ECS task role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html) provides short-lived credentials to the task. The [task definition environment](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/taskdef-envfiles.html) holds only the nonsecret references above. To check the mapping inside a test task without printing either value, use:
@@ -351,9 +351,9 @@ inheriti secrets exec "$INHERITI_SECRETS_PLAN" --automation \
 
 The CLI reveals the field, starts `psql` with `PGPASSWORD` only in that child process, and exits with its status. The query checks that the credential works without displaying it. Your application can use the same pattern with its own environment variable and process.
 
-The child receives only the selected field; normal plan access and SafeKey Mobile custody still run. Review the plan's **Logs** and the organization **Audit trail** in Business. A successful smoke check means the child received a nonempty value; it does not prove that your application consumed it correctly. A connection marked `VERIFIED` proves only the initial identity check; it does not prove that a deployed job, Action package, or cloud task has completed the reveal.
+The child receives only the selected field; normal plan access and SafeKey Mobile custody still run. Review the plan's **Logs** and the organization **Audit trail** in Inheriti® Business. A successful smoke check means the child received a nonempty value; it does not prove that your application consumed it correctly. A connection marked `VERIFIED` proves only the initial identity check; it does not prove that a deployed job, Action package, or cloud task has completed the reveal.
 
-The separate local E2E report records a successful public GitHub Action wrapper run with a locally packed CLI, Google-signed identity with a local metadata adapter, mobile custody, plan logs, and audit. These results do not prove the published dev CLI and deployed Business API work together. The Google metadata adapter is test equipment.
+The separate local E2E report records a successful public GitHub Action wrapper run with a locally packed CLI, Google-signed identity with a local metadata adapter, mobile custody, plan logs, and audit. These results do not prove the published dev CLI and deployed Inheriti® Business API work together. The Google metadata adapter is test equipment.
 
 ## Publish plan fields to AWS secrets
 

@@ -24,7 +24,7 @@ export async function requireCliUpdate(context: CliContext, terminal: Terminal, 
     if (availabilityCodeFor(error)) { terminal.writeError(messageFor(error, true)); return 1; }
     if (status === 401) throw Object.assign(new Error('operator_reauthentication_required'), { code: 'operator_reauthentication_required' });
     if (status === 403 || ['operator_reauthentication_required', 'operator_not_signed_in', 'reauthentication_required'].includes(String(failure?.code))) throw error;
-    terminal.writeError('Could not check for a required update. Retry when Inheriti Business is available.');
+    terminal.writeError('Could not check for a required update. Retry when Inheriti® Business is available.');
     return 1;
   }
   return build ? installCliBuild(context, terminal, version, build, true, true) : 0;
@@ -49,7 +49,7 @@ async function installCliBuild(context: CliContext, terminal: Terminal, version:
   const channel = /^safetech-inheriti-cli-(dev|stg)-[0-9]/u.exec(build.fileName)?.[1];
   const command = channel ? `inheriti-${channel}` : 'inheriti';
   if (CLI_COMMAND !== 'inheriti' && command !== CLI_COMMAND) {
-    terminal.writeError(`The offered update cannot replace ${CLI_COMMAND}. Download the current package for this environment from Inheriti Business.`);
+    terminal.writeError(`The offered update cannot replace ${CLI_COMMAND}. Download the current package for this environment from Inheriti® Business.`);
     return 1;
   }
   if (!install) { terminal.write(`Run ${CLI_COMMAND} update --install to install it.`); return 0; }

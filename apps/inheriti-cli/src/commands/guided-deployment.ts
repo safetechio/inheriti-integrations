@@ -9,7 +9,7 @@ export async function guidedDeployment(
 ) {
   if (setup.destination === 'aws-ec2') {
     const name = setup.serviceName.replace(/\.service$/, '');
-    if (!/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}$/.test(name)) throw new Error('Choose a valid systemd service name in Business.');
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}$/.test(name)) throw new Error('Choose a valid systemd service name in Inheriti® Business.');
     const account = user ?? (interactive ? (await promptText('Linux service account', 'Existing non-root username on the instance'))?.trim() : undefined);
     if (!account || account === 'root' || !/^[a-z_][a-z0-9_-]{0,31}$/.test(account))
       throw new Error('Provide an existing non-root Linux account with --run-as-user USER.');

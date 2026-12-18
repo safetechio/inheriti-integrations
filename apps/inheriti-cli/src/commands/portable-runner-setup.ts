@@ -15,7 +15,7 @@ export async function portableRunnerSetup(setup: Pick<ApprovedAutomationSetup, '
   if (setup.provider !== 'PORTABLE' || !/^[a-f0-9-]{36}$/i.test(setup.connectionId))
     throw new Error('Invalid portable runner setup.');
   if (connection && !['VERIFIED', 'PENDING_VERIFICATION'].includes(connection.status))
-    throw new Error('This runner connection is not active. Review it in Business.');
+    throw new Error('This runner connection is not active. Review it in Inheriti® Business.');
   const path = runnerKeyPath(setup.connectionId, existingPath);
   const directory = dirname(path);
   if (!path.startsWith('/') || /[\r\n]/.test(path)) throw new Error('Use an absolute runner key path.');

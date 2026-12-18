@@ -75,7 +75,7 @@ export async function instructions(terminal: Terminal, target: WorkflowTarget, f
       '4. Review the diff and test identity before protected use.',
       '5. Check delivery and app success before retiring old secrets.',
     ]),
-    'Use the verified Action and CLI versions from Business.',
+    'Use the verified Action and CLI versions from Inheriti® Business.',
     'Keep the runner, triggers and error handling. Never print secrets.',
     'Limit id-token write to jobs that need it. Isolate manual pairing.',
     'Skip ordinary jobs during pairing. Do not grant access or delete secrets.',

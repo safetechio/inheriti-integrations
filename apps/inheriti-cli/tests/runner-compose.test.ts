@@ -242,12 +242,12 @@ it.runIf(process.env.INHERITI_TEST_COMPOSE === '1')('starts the packaged API onl
     const result = await compose('up', '--build', '--no-deps', '--exit-code-from', 'api', 'api').catch(error => error);
     built = true;
     expect(result.stdout).toContain('SIGNED_REQUEST_DENIED');
-    expect(result.stdout + result.stderr).toContain('Business did not authorize the workload');
+    expect(result.stdout + result.stderr).toContain('Inheriti® Business did not authorize the workload');
     expect(await readFile('probe', 'utf8')).toBe('');
     expect(result.code).toBe(1);
     const offline = await compose('run', '--rm', '--no-deps', '-T', '-e', 'TEST_SCOPE=offline', 'api').catch(error => error);
     expect(offline.code).toBe(1);
-    expect(offline.stdout + offline.stderr).toContain('Cannot reach Business');
+    expect(offline.stdout + offline.stderr).toContain('Cannot reach Inheriti® Business');
     expect(await readFile('probe', 'utf8')).toBe('');
     const mismatch = await compose('run', '--rm', '--no-deps', '-T', '-e', 'TEST_SCOPE=mismatch', 'api').catch(error => error);
     expect(mismatch.stdout).toContain('MISMATCHED_JOB_ENDED');
